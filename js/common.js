@@ -155,6 +155,7 @@
                             <li><a href="${E.esc(E.waLink('היי, יש לי שאלה'))}" target="_blank" rel="noopener">וואטסאפ: ${E.esc(s.whatsappDisplay)}</a></li>
                             ${s.email ? `<li><a href="mailto:${E.esc(s.email)}">${E.esc(s.email)}</a></li>` : ''}
                             ${s.hours ? `<li>${E.esc(s.hours)}</li>` : ''}
+                            <li><a href="track.html">מעקב הזמנה</a></li>
                         </ul></div>
                     </div>
                     <div class="footer-bottom"><span id="copyright">© ${new Date().getFullYear()} ${E.esc(s.storeName)} · כל הזכויות שמורות</span></div>

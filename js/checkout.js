@@ -120,6 +120,7 @@
                 <p>ניצור איתך קשר בקרוב לתיאום התשלום ${d === 'pickup' ? 'ומועד האיסוף' : 'והמשלוח'}.${mailed ? `<br>סיכום ההזמנה נשלח אל ${esc(c.email)}.` : ''}</p>
                 <div class="actions" style="justify-content:center;margin-top:16px">
                     <a class="btn btn-primary" href="index.html">חזרה לחנות</a>
+                    <a class="btn btn-ghost" href="track.html?o=${encodeURIComponent(data.order_number)}">מעקב אחרי ההזמנה</a>
                     <a class="btn btn-ghost" href="${esc(E.waLink(waText))}" target="_blank" rel="noopener">שאלה? כתבו לנו בוואטסאפ</a>
                 </div>
             </div>`;

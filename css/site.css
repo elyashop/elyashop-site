@@ -251,3 +251,14 @@ s.was { font-size: .6em; font-weight: 400; color: var(--muted); margin-inline-st
     .price-tag { right: 8px; }
     .summary { position: static; }
 }
+
+/* מעקב הזמנה */
+.timeline { list-style: none; margin: 20px 0 0; padding: 0; display: grid; gap: 0; }
+.timeline li { display: flex; gap: 14px; align-items: flex-start; position: relative; padding-bottom: 18px; color: var(--muted); }
+.timeline li:not(:last-child)::before { content: ""; position: absolute; right: 10px; top: 24px; bottom: 0; width: 2px; background: var(--line-strong); }
+.timeline li.done:not(:last-child)::before { background: var(--green); }
+.timeline .dot { width: 22px; height: 22px; flex: none; border-radius: 50%; border: 2px solid var(--line-strong); background: #fff; margin-top: 2px; }
+.timeline li.done .dot { background: var(--green); border-color: var(--green); }
+.timeline li.current .dot { border-color: var(--green); box-shadow: 0 0 0 5px var(--green-soft); background: var(--honey); }
+.timeline li.done, .timeline li.current { color: var(--ink); }
+.timeline small { display: block; color: var(--muted); }

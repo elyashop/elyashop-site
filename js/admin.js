@@ -123,10 +123,98 @@
             <div class="order-actions">
                 <select data-status>${Object.entries(STATUS).map(([k, v]) => `<option value="${k}" ${k === o.status ? 'selected' : ''}>${v}</option>`).join('')}</select>
                 <a class="btn small" target="_blank" rel="noopener" href="${esc(waLink(o.phone, `היי ${o.customer_name}, לגבי הזמנה ${o.order_number} מ-Elyashop`))}">💬 וואטסאפ ללקוח</a>
+                <button type="button" class="btn small primary" data-compose>✉️ הודעה ללקוח</button>
                 <input data-notes placeholder="הערה פנימית" value="${esc(o.admin_notes || '')}" style="flex:1;min-width:160px">
-            </div>`}
+            </div>
+            <div class="order-actions">
+                <input data-track-num placeholder="מספר מעקב משלוח" value="${esc(o.tracking_number || '')}" dir="ltr" style="flex:1;min-width:160px">
+                <input data-track-url placeholder="קישור למעקב (לא חובה)" value="${esc(o.tracking_url || '')}" dir="ltr" style="flex:2;min-width:200px">
+            </div>
+            ${statusLogHtml(o)}
+            ${messagesHtml(o)}
+            <div class="composer" hidden></div>`}
         </div>`;
     }
+    function statusLogHtml(o) {
+        const log = Array.isArray(o.status_log) ? o.status_log : [];
+        if (log.length < 2) return '';
+        return `<div class="small muted" style="margin-top:.4rem">היסטוריה: ${log.map(x => `${esc(STATUS[x.status] || x.status)} ${esc(fmtDate(x.at))}`).join(' ← ')}</div>`;
+    }
+    function messagesHtml(o) {
+        const m = Array.isArray(o.messages) ? o.messages : [];
+        if (!m.length) return '';
+        const tpl = id => ((state.templates || []).find(t => t.id === id) || {}).title || id || 'הודעה';
+        return `<div class="small muted">הודעות שנשלחו: ${m.map(x => `${x.channel === 'email' ? '✉️' : '💬'} ${esc(tpl(x.template))} (${esc(fmtDate(x.at))})`).join(' · ')}</div>`;
+    }
+
+    // ---------- הודעות ללקוח מתבנית ----------
+    function fillTemplate(t, o) {
+        const s = state.settings || {};
+        const site = String(s.siteUrl || 'https://www.elyashop.net').replace(/\/$/, '');
+        const vars = {
+            name: String(o.customer_name || '').split(' ')[0], fullName: o.customer_name || '', order: o.order_number || '',
+            total: money(o.total), items: (o.items || []).map(i => `• ${i.name} · ${i.option} ×${i.qty}`).join('\n'),
+            tracking: o.tracking_number || '—', trackingUrl: o.tracking_url || '',
+            statusLink: `${site}/track.html?o=${o.order_number}`, store: s.storeName || 'Elyashop',
+            whatsapp: s.whatsappDisplay || '', pickupAddress: s.pickupAddress || 'נקודת האיסוף'
+        };
+        return String(t || '').replace(/\{(\w+)\}/g, (m, k) => vars[k] ?? m);
+    }
+    function openComposer(orderEl, preferId) {
+        const o = state.orders.find(x => x.id === Number(orderEl.dataset.id));
+        const box = $('.composer', orderEl);
+        const list = state.templates || [];
+        const pick = list.find(t => t.id === preferId) || list.find(t => t.autoStatus === o.status) || list[0];
+        box.hidden = false;
+        box.innerHTML = `
+            <div class="grid-form" style="margin-top:.6rem">
+                <label>תבנית<select data-tpl>${list.map(t => `<option value="${esc(t.id)}" ${pick && t.id === pick.id ? 'selected' : ''}>${esc(t.title)}</option>`).join('')}<option value="">— הודעה חופשית —</option></select></label>
+                <label>נושא (למייל)<input data-subj></label>
+                <label class="wide">תוכן ההודעה (אפשר לערוך לפני שליחה)<textarea data-body rows="7"></textarea></label>
+            </div>
+            <div class="order-actions">
+                <button type="button" class="btn small primary" data-send-wa>💬 שליחה בוואטסאפ</button>
+                <button type="button" class="btn small primary" data-send-mail ${o.email ? '' : 'disabled title="ללקוח אין אימייל"'}>✉️ שליחה במייל${o.email ? '' : ' (אין אימייל)'}</button>
+                <button type="button" class="btn small" data-close-composer>סגירה</button>
+            </div>`;
+        const apply = () => {
+            const t = list.find(x => x.id === $('[data-tpl]', box).value);
+            $('[data-subj]', box).value = t ? fillTemplate(t.subject, o) : '';
+            $('[data-body]', box).value = t ? fillTemplate(t.body, o) : '';
+        };
+        $('[data-tpl]', box).addEventListener('change', apply);
+        apply();
+    }
+    $('#orders-list').addEventListener('click', async e => {
+        const orderEl = e.target.closest('.order');
+        if (!orderEl) return;
+        const o = state.orders.find(x => x.id === Number(orderEl.dataset.id));
+        const box = $('.composer', orderEl);
+        if (e.target.closest('[data-compose]')) { box.hidden ? openComposer(orderEl) : (box.hidden = true); return; }
+        if (e.target.closest('[data-close-composer]')) { box.hidden = true; return; }
+        const tplId = box && $('[data-tpl]', box) ? $('[data-tpl]', box).value || 'custom' : 'custom';
+        if (e.target.closest('[data-send-wa]')) {
+            const body = $('[data-body]', box).value.trim();
+            if (!body) { toast('ההודעה ריקה', true); return; }
+            window.open(waLink(o.phone, body), '_blank', 'noopener');
+            const { error } = await db.rpc('admin_log_message', { p_order_id: o.id, p_channel: 'whatsapp', p_template: tplId });
+            if (!error) { (o.messages = o.messages || []).push({ channel: 'whatsapp', template: tplId, at: new Date().toISOString() }); }
+            box.hidden = true; renderOrders();
+            return;
+        }
+        if (e.target.closest('[data-send-mail]')) {
+            const btn = e.target.closest('[data-send-mail]');
+            const subject = $('[data-subj]', box).value.trim(), body = $('[data-body]', box).value.trim();
+            if (!subject || !body) { toast('חסר נושא או תוכן', true); return; }
+            await busy(btn, async () => {
+                const { error } = await db.rpc('admin_send_email', { p_order_id: o.id, p_subject: subject, p_body: body, p_template: tplId });
+                if (error) return fail(error, 'שליחת המייל');
+                (o.messages = o.messages || []).push({ channel: 'email', template: tplId, at: new Date().toISOString() });
+                toast('המייל נשלח ללקוח');
+                renderOrders();
+            });
+        }
+    });
     function renderOrders() {
         const f = $('#orders-filter').value;
         const q = $('#orders-search').value.trim().toLowerCase();
@@ -138,14 +226,32 @@
     $('#orders-search').addEventListener('input', renderOrders);
     $('#orders-refresh').addEventListener('click', e => busy(e.target, loadOrders));
     $('#orders-list').addEventListener('change', async e => {
-        const el = e.target.closest('[data-status],[data-notes]');
+        const el = e.target.closest('[data-status],[data-notes],[data-track-num],[data-track-url]');
         if (!el) return;
         const id = Number(el.closest('.order').dataset.id);
-        const patch = el.matches('[data-status]') ? { status: el.value } : { admin_notes: el.value.trim() || null };
+        const val = el.value.trim() || null;
+        const patch = el.matches('[data-status]') ? { status: el.value }
+            : el.matches('[data-notes]') ? { admin_notes: val }
+            : el.matches('[data-track-num]') ? { tracking_number: val } : { tracking_url: val };
+        if (patch.tracking_url && !/^https?:\/\//.test(patch.tracking_url)) { toast('הקישור צריך להתחיל ב-https://', true); return; }
         const { error } = await db.from('orders').update(patch).eq('id', id);
         if (error) return fail(error, 'עדכון הזמנה');
+        if (patch.status) {
+            // רענון כדי לקבל את יומן הסטטוסים וההודעות שנשלחו אוטומטית
+            const { data } = await db.from('orders').select('*').eq('id', id);
+            if (data && data[0]) Object.assign(state.orders.find(o => o.id === id), data[0]);
+            else Object.assign(state.orders.find(o => o.id === id), patch);
+            renderOrders();
+            const o = state.orders.find(x => x.id === id);
+            const auto = (state.templates || []).find(t => t.autoStatus === patch.status);
+            const sentNow = auto && o.email && state.settings.customerEmails;
+            toast(sentNow ? `נשמר, ונשלח ללקוח מייל: ${auto.title}` : 'נשמר');
+            const tpl = (state.templates || []).find(t => t.autoStatus === patch.status || t.id === patch.status);
+            const orderEl = $(`#orders-list .order[data-id="${id}"]`);
+            if (tpl && orderEl && !sentNow) openComposer(orderEl, tpl.id);
+            return;
+        }
         Object.assign(state.orders.find(o => o.id === id), patch);
-        if (patch.status) renderOrders();
         toast('נשמר');
     });
 
@@ -475,6 +581,7 @@
         for (const r of data) state[r.key] = r.value;
         renderContent();
         renderSettings();
+        renderTemplates();
     }
     function renderContent() {
         $('#content-fields').innerHTML = CONTENT_FIELDS.map(([k, label, wide, type]) => `
@@ -528,7 +635,44 @@
         toast('נשמר! השינויים כבר באתר');
     }));
 
-    const SETTING_KEYS = ['storeName', 'whatsapp', 'whatsappDisplay', 'email', 'notifyEmail', 'mailFrom', 'hours', 'shippingCost', 'freeShippingFrom',
+    // ---------- עורך תבניות ----------
+    function templateRow(t) {
+        return `
+        <div class="card" data-template="${esc(t.id)}">
+            <div class="grid-form">
+                <label>שם התבנית<input data-t="title" value="${esc(t.title)}"></label>
+                <label>שליחה אוטומטית במייל כשהסטטוס משתנה ל-
+                    <select data-t="autoStatus"><option value="">— לא אוטומטי —</option>${Object.entries(STATUS).map(([k, v]) => `<option value="${k}" ${t.autoStatus === k ? 'selected' : ''}>${v}</option>`).join('')}</select>
+                </label>
+                <label class="wide">נושא המייל<input data-t="subject" value="${esc(t.subject)}"></label>
+                <label class="wide">תוכן<textarea data-t="body" rows="6">${esc(t.body)}</textarea></label>
+            </div>
+            <button type="button" class="btn small danger" data-remove-template style="margin-top:.5rem">מחיקת התבנית</button>
+        </div>`;
+    }
+    function renderTemplates() {
+        $('#templates-editor').innerHTML = (state.templates || []).map(templateRow).join('');
+    }
+    $('#add-template').addEventListener('click', () => {
+        $('#templates-editor').insertAdjacentHTML('beforeend', templateRow({ id: 't' + Date.now().toString(36), title: 'תבנית חדשה', autoStatus: '', subject: '', body: 'היי {name}, ' }));
+    });
+    $('#templates-editor').addEventListener('click', e => {
+        if (e.target.closest('[data-remove-template]') && confirm('למחוק את התבנית?')) e.target.closest('[data-template]').remove();
+    });
+    $('#save-templates').addEventListener('click', e => busy(e.target, async () => {
+        const list = $$('[data-template]').map(c => {
+            const g = k => $(`[data-t="${k}"]`, c).value.trim();
+            return { id: c.dataset.template, title: g('title') || 'ללא שם', autoStatus: g('autoStatus'), subject: g('subject'), body: g('body') };
+        });
+        const used = list.filter(t => t.autoStatus).map(t => t.autoStatus);
+        if (new Set(used).size !== used.length) { toast('אפשר רק תבנית אוטומטית אחת לכל סטטוס', true); return; }
+        const { error } = await db.from('site_config').upsert({ key: 'templates', value: list, updated_at: new Date().toISOString() });
+        if (error) return fail(error, 'שמירת התבניות');
+        state.templates = list;
+        toast('התבניות נשמרו');
+    }));
+
+    const SETTING_KEYS = ['storeName', 'siteUrl', 'whatsapp', 'whatsappDisplay', 'email', 'notifyEmail', 'mailFrom', 'hours', 'shippingCost', 'freeShippingFrom',
         'deliveryTime', 'pickupAddress', 'warranty', 'returnDays', 'businessName', 'businessId', 'businessAddress'];
     function renderSettings() {
         SETTING_KEYS.forEach(k => { $('#s-' + k).value = state.settings[k] ?? ''; });

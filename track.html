@@ -1,0 +1,43 @@
+<!DOCTYPE html>
+<html lang="he" dir="rtl">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>מעקב הזמנה · Elyashop</title>
+    <meta name="description" content="מעקב אחרי סטטוס ההזמנה והמשלוח ב-Elyashop.">
+    <meta name="robots" content="noindex">
+    <meta name="theme-color" content="#2E6B4A">
+    <meta property="og:title" content="מעקב הזמנה · Elyashop">
+    <meta property="og:description" content="מעקב אחרי סטטוס ההזמנה והמשלוח ב-Elyashop.">
+    <meta property="og:type" content="website">
+    <meta property="og:image" content="images/products/SW-W-RECT-3.jpg">
+    <link rel="icon" href="favicon.svg" type="image/svg+xml">
+    <link rel="apple-touch-icon" href="images/logo.jpg">
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Rubik:wght@500;600;700&family=Assistant:wght@400;600;700&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="css/site.css">
+    <script async src="https://www.googletagmanager.com/gtag/js?id=G-JYFHZY0Q2X"></script>
+    <script>window.dataLayer=window.dataLayer||[];function gtag(){dataLayer.push(arguments);}gtag('js',new Date());gtag('config','G-JYFHZY0Q2X');</script>
+</head>
+<body>
+<div id="site-header"></div>
+<main id="main" class="wrap" style="padding:32px 24px 64px;max-width:760px">
+    <h1 style="font-size:clamp(28px,4vw,36px)">מעקב הזמנה</h1>
+    <form class="card" id="track-form" style="padding:24px;margin-bottom:20px" novalidate>
+        <div class="fields">
+            <label class="field">מספר הזמנה<input id="t-order" placeholder="E1001" autocomplete="off" dir="ltr" style="text-align:right" maxlength="20"></label>
+            <label class="field">הטלפון שהזנתם בהזמנה<input id="t-phone" type="tel" inputmode="tel" autocomplete="tel" dir="ltr" style="text-align:right" maxlength="20" placeholder="050-1234567"></label>
+        </div>
+        <div class="form-error" id="t-error" role="alert" style="margin-top:10px"></div>
+        <button class="btn btn-primary" type="submit" id="t-submit">הצגת סטטוס</button>
+    </form>
+    <div id="t-result" aria-live="polite"></div>
+</main>
+<div id="site-footer"></div>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.min.js"></script>
+<script src="js/config.js"></script>
+<script src="js/common.js"></script>
+<script src="js/track.js"></script>
+</body>
+</html>

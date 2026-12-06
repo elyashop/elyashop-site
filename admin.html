@@ -32,6 +32,7 @@
                 <button data-tab="orders">הזמנות</button>
                 <button data-tab="products">מוצרים</button>
                 <button data-tab="coupons">קופונים</button>
+                <button data-tab="messages">הודעות</button>
                 <button data-tab="content">תוכן האתר</button>
                 <button data-tab="settings">הגדרות</button>
             </nav>
@@ -96,6 +97,19 @@
                 <div class="card"><h2>קופונים קיימים</h2><div id="coupons-list"></div></div>
             </section>
 
+            <!-- תבניות הודעה -->
+            <section data-panel="messages" hidden>
+                <div class="card">
+                    <h2>תבניות הודעה ללקוח</h2>
+                    <p class="muted small">בהזמנה לוחצים "✉️ הודעה ללקוח", בוחרים תבנית, ושולחים בוואטסאפ או במייל. המשתנים מוחלפים אוטומטית:
+                    {name} שם פרטי · {fullName} שם מלא · {order} מספר הזמנה · {total} סכום · {items} רשימת מוצרים · {tracking} מספר מעקב · {trackingUrl} קישור מעקב · {statusLink} עמוד המעקב באתר · {store} שם החנות · {whatsapp} הטלפון שלך · {pickupAddress} כתובת איסוף</p>
+                    <p class="muted small">"שליחה אוטומטית": כשמשנים את ההזמנה לסטטוס הזה, הלקוח מקבל את המייל לבד. זה עובד רק אם בהגדרות מסומן "לשלוח ללקוח מייל עם סיכום ההזמנה" ולקוח השאיר אימייל.</p>
+                </div>
+                <div id="templates-editor"></div>
+                <button class="btn small" id="add-template">+ תבנית</button>
+                <div class="sticky-save"><button class="btn primary big" id="save-templates">💾 שמירת התבניות</button></div>
+            </section>
+
             <!-- תוכן -->
             <section data-panel="content" hidden>
                 <div class="card">
@@ -130,6 +144,7 @@
                         <label>שם החנות<input id="s-storeName" required></label>
                         <label>וואטסאפ להזמנות (בינלאומי, בלי +)<input id="s-whatsapp" required placeholder="972501234567"></label>
                         <label>וואטסאפ לתצוגה באתר<input id="s-whatsappDisplay" required placeholder="050-123-4567"></label>
+                        <label>כתובת האתר (לקישורי מעקב)<input id="s-siteUrl" dir="ltr" placeholder="https://www.elyashop.net"></label>
                         <label>אימייל לפניות<input id="s-email" type="email"></label>
                         <label>אימייל להתראות על הזמנות<input id="s-notifyEmail" type="email"></label>
                         <label style="flex-direction:row;align-items:center;gap:.5rem" title="להפעיל רק אחרי אימות הדומיין ב-Resend"><input id="s-customerEmails" type="checkbox" style="width:auto"> לשלוח ללקוח מייל עם סיכום ההזמנה</label>
