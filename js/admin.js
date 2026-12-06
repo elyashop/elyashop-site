@@ -49,11 +49,14 @@
             return showLogin('המשתמש הזה אינו מנהל בחנות.');
         }
         $('#me-email').textContent = session.user.email;
+        $('#me-email-side').textContent = session.user.email;
         $('#login-view').hidden = true;
         $('#app-view').hidden = false;
         await Promise.all([loadOrders(), loadProducts(), loadConfig(), loadCoupons()]);
         await loadReviews();
         renderDashboard();
+        renderCustomers();
+        updateBadges();
     }
     function showLogin(msg) {
         $('#app-view').hidden = true;
@@ -83,14 +86,43 @@
     });
 
     // ---------- לשוניות ----------
-    $('#tabs').addEventListener('click', e => {
-        const b = e.target.closest('button[data-tab]');
+    function goTab(tab) {
+        const b = $(`#tabs button[data-tab="${tab}"]`);
         if (!b) return;
         $$('#tabs button').forEach(x => x.classList.toggle('active', x === b));
-        $$('[data-panel]').forEach(p => { p.hidden = p.dataset.panel !== b.dataset.tab; });
-        if (b.dataset.tab === 'dashboard') renderDashboard();
-        location.hash = b.dataset.tab;
+        $$('[data-panel]').forEach(p => { p.hidden = p.dataset.panel !== tab; });
+        $('#page-title').textContent = $('span', b).textContent;
+        if (tab === 'dashboard') renderDashboard();
+        if (tab === 'customers') renderCustomers();
+        closeMenu();
+        window.scrollTo(0, 0);
+        history.replaceState(null, '', '#' + tab);
+    }
+    $('#tabs').addEventListener('click', e => {
+        const b = e.target.closest('button[data-tab]');
+        if (b) goTab(b.dataset.tab);
     });
+    document.addEventListener('click', e => {
+        const g = e.target.closest('[data-goto]');
+        if (!g) return;
+        if (g.dataset.filter !== undefined) { $('#orders-filter').value = g.dataset.filter; renderOrders(); }
+        goTab(g.dataset.goto);
+    });
+    const closeMenu = () => { $('#sidebar').classList.remove('open'); $('#scrim').hidden = true; };
+    $('#menu-btn').addEventListener('click', () => { $('#sidebar').classList.add('open'); $('#scrim').hidden = false; });
+    $('#scrim').addEventListener('click', closeMenu);
+
+    function updateBadges() {
+        const set = (k, n) => { const el = $(`[data-badge="${k}"]`); if (!el) return; el.textContent = n; el.hidden = !n; };
+        set('orders', state.orders.filter(o => o.status === 'new').length);
+        set('reviews', state.pendingReviews || 0);
+        set('products', lowStock().length);
+    }
+    function lowStock() {
+        const th = Number((state.settings || {}).lowStockThreshold ?? 2);
+        return state.products.flatMap(p => p.product_variants.filter(v => v.active !== false && v.stock !== null && v.stock !== undefined && v.stock <= th)
+            .map(v => ({ p, v })));
+    }
 
     // ---------- הזמנות ----------
     async function loadOrders() {
@@ -109,7 +141,7 @@
         <div class="order s-${esc(o.status)}" data-id="${o.id}">
             <div class="order-head">
                 <div><strong>${esc(o.order_number)}</strong> · ${esc(o.customer_name)} · <span class="muted">${esc(fmtDate(o.created_at))}</span></div>
-                <div><strong>${esc(money(o.total))}</strong> <span class="badge">${esc(STATUS[o.status])}</span></div>
+                <div><strong>${esc(money(o.total))}</strong> <span class="pill ${esc(o.status)}">${esc(STATUS[o.status])}</span></div>
             </div>
             ${compact ? '' : `
             <ul class="order-items">
@@ -224,7 +256,15 @@
         const list = state.orders.filter(o => (!f || o.status === f) &&
             (!q || [o.order_number, o.customer_name, o.phone, o.email || ''].some(x => String(x).toLowerCase().includes(q))));
         $('#orders-list').innerHTML = list.length ? list.map(o => orderHtml(o)).join('') : '<p class="muted">אין הזמנות להצגה</p>';
+        const cnt = k => state.orders.filter(o => !k || o.status === k).length;
+        $('#orders-chips').innerHTML = [['', 'הכול'], ...Object.entries(STATUS)].map(([k, v]) =>
+            `<button type="button" data-chip="${k}" class="${f === k ? 'on' : ''}">${v}<b>${cnt(k)}</b></button>`).join('');
+        updateBadges();
     }
+    $('#orders-chips').addEventListener('click', e => {
+        const b = e.target.closest('[data-chip]'); if (!b) return;
+        $('#orders-filter').value = b.dataset.chip; renderOrders();
+    });
     $('#orders-filter').addEventListener('change', renderOrders);
     $('#orders-search').addEventListener('input', renderOrders);
     $('#orders-refresh').addEventListener('click', e => busy(e.target, loadOrders));
@@ -285,21 +325,131 @@
         toast('נשמר');
     });
 
-    function renderDashboard() {
-        const now = new Date();
-        const monthStart = new Date(now.getFullYear(), now.getMonth(), 1);
-        const live = state.orders.filter(o => o.status !== 'cancelled');
-        const month = live.filter(o => new Date(o.created_at) >= monthStart);
-        const stats = [
-            ['הזמנות חדשות לטיפול', state.orders.filter(o => o.status === 'new').length],
-            ['הזמנות החודש', month.length],
-            ['מכירות החודש', money(month.reduce((s, o) => s + Number(o.total), 0))],
-            ['ממוצע להזמנה', money(live.length ? live.reduce((s, o) => s + Number(o.total), 0) / live.length : 0)]
-        ];
-        $('#stats').innerHTML = stats.map(([l, n]) => `<div class="stat"><div class="muted small">${l}</div><div class="num">${esc(n)}</div></div>`).join('');
-        const recent = state.orders.slice(0, 8);
-        $('#recent-orders').innerHTML = recent.length ? recent.map(o => orderHtml(o, true)).join('') : '<p class="muted">עדיין אין הזמנות</p>';
+    // ---------- דשבורד ----------
+    let periodDays = 30;
+    $('#period').addEventListener('click', e => {
+        const b = e.target.closest('button[data-days]'); if (!b) return;
+        periodDays = Number(b.dataset.days);
+        $$('#period button').forEach(x => x.classList.toggle('on', x === b));
+        renderDashboard();
+    });
+    function costMap() {
+        const m = new Map();
+        state.products.forEach(p => p.product_variants.forEach(v => { if (v._priv && v._priv.cost !== null && v._priv.cost !== undefined) m.set(v.id, Number(v._priv.cost)); }));
+        return m;
     }
+    function periodStats(from, to) {
+        const list = state.orders.filter(o => o.status !== 'cancelled' && new Date(o.created_at) >= from && new Date(o.created_at) < to);
+        const revenue = list.reduce((a, o) => a + Number(o.total), 0);
+        const costs = costMap();
+        let cogs = 0, known = 0, units = 0;
+        list.forEach(o => o.items.forEach(i => { units += i.qty; if (costs.has(i.variant_id)) { cogs += costs.get(i.variant_id) * i.qty; known += Number(i.price) * i.qty; } }));
+        const phones = new Set(list.map(o => String(o.phone).replace(/\D/g, '').slice(-9)));
+        return { list, revenue, count: list.length, avg: list.length ? revenue / list.length : 0, units, cogs, known, customers: phones.size };
+    }
+    function delta(cur, prev) {
+        if (!prev) return cur ? '<span class="delta up">חדש בתקופה</span>' : '<span class="delta flat">—</span>';
+        const d = Math.round((cur - prev) / prev * 100);
+        return `<span class="delta ${d > 0 ? 'up' : d < 0 ? 'down' : 'flat'}">${d > 0 ? '▲' : d < 0 ? '▼' : ''} ${Math.abs(d)}% מהתקופה הקודמת</span>`;
+    }
+    function renderDashboard() {
+        const now = new Date(), day = 864e5;
+        const from = new Date(now - periodDays * day), prevFrom = new Date(now - 2 * periodDays * day);
+        const cur = periodStats(from, new Date(now.getTime() + 1000)), prev = periodStats(prevFrom, from);
+        $('#period-note').textContent = `${from.toLocaleDateString('he-IL')} – ${now.toLocaleDateString('he-IL')}`;
+        const profit = cur.known ? cur.known - cur.cogs : null;
+        const kpis = [
+            ['מכירות', money(cur.revenue), delta(cur.revenue, prev.revenue)],
+            ['הזמנות', cur.count, delta(cur.count, prev.count)],
+            ['ממוצע להזמנה', money(cur.avg), delta(cur.avg, prev.avg)],
+            ['רווח גולמי משוער', profit === null ? '—' : money(profit),
+                profit === null ? '<span class="delta flat">מלא עלויות בדגמים כדי לראות</span>' : `<span class="delta flat">על ${Math.round(cur.known / (cur.revenue || 1) * 100)}% מהמכירות שיש להן עלות</span>`]
+        ];
+        $('#kpis').innerHTML = kpis.map(([l, v, d]) => `<div class="kpi"><div class="lbl">${l}</div><div class="val">${esc(v)}</div>${d}</div>`).join('');
+
+        // גרף מכירות: יומי עד 30 יום, שבועי עד 90, חודשי בשנה
+        const bucket = periodDays <= 30 ? 1 : periodDays <= 90 ? 7 : 30;
+        const n = Math.ceil(periodDays / bucket), bars = Array.from({ length: n }, (_, i) => ({ start: new Date(from.getTime() + i * bucket * day), sum: 0, cnt: 0 }));
+        cur.list.forEach(o => { const k = Math.min(n - 1, Math.floor((new Date(o.created_at) - from) / (bucket * day))); if (k >= 0) { bars[k].sum += Number(o.total); bars[k].cnt++; } });
+        const max = Math.max(1, ...bars.map(b => b.sum)), W = 640, H = 210, pad = 44, bw = (W - pad) / n;
+        const lbl = d => bucket === 30 ? d.toLocaleDateString('he-IL', { month: 'short' }) : d.toLocaleDateString('he-IL', { day: 'numeric', month: 'numeric' });
+        const every = Math.ceil(n / 8);
+        $('#sales-chart').innerHTML = `<svg viewBox="0 0 ${W} ${H + 20}" role="img" aria-label="גרף מכירות">
+            ${[0, .5, 1].map(f => `<line class="grid" x1="${pad}" x2="${W}" y1="${H - f * (H - 10)}" y2="${H - f * (H - 10)}"/><text class="axis" x="${pad - 4}" y="${H - f * (H - 10) + 4}" text-anchor="end">${f ? Math.round(max * f) : 0}</text>`).join('')}
+            ${bars.map((b, i) => { const h = b.sum / max * (H - 10); const x = W - (i + 1) * bw + 2;
+                return `<rect class="bar" x="${x}" y="${H - h}" width="${Math.max(2, bw - 4)}" height="${Math.max(0, h)}" rx="3"><title>${lbl(b.start)}: ${money(b.sum)} · ${b.cnt} הזמנות</title></rect>
+                ${i % every === 0 ? `<text class="axis" x="${x + bw / 2}" y="${H + 15}" text-anchor="middle">${lbl(b.start)}</text>` : ''}`; }).join('')}
+        </svg>`;
+        $('#chart-note').textContent = bucket === 1 ? 'לפי יום' : bucket === 7 ? 'לפי שבוע' : 'לפי חודש';
+
+        // לטיפול עכשיו
+        const cnt = st => state.orders.filter(o => o.status === st).length;
+        const short = state.orders.filter(o => ['new', 'confirmed', 'paid'].includes(o.status) && Array.isArray(o.stock_alert) && o.stock_alert.some(a => a.kind === 'short')).length;
+        const todo = [
+            [cnt('new'), 'הזמנות חדשות לאשר', 'orange', 'orders', 'new'],
+            [cnt('confirmed'), 'ממתינות לתשלום', 'blue', 'orders', 'confirmed'],
+            [cnt('paid'), 'שולמו, צריך לשלוח', 'green', 'orders', 'paid'],
+            [short, 'הזמנות עם מוצר שחסר במלאי', 'red', 'orders', ''],
+            [state.pendingReviews || 0, 'ביקורות לאישור', 'purple', 'reviews', null]
+        ];
+        $('#todo').innerHTML = todo.map(([n, t, c, tab, f]) => `<button type="button" class="todo-item${n ? '' : ' zero'}" data-goto="${tab}"${f !== null ? ` data-filter="${f}"` : ''}><b class="n ${c}">${n}</b><span>${t}</span>←</button>`).join('');
+
+        // מוצרים מובילים בתקופה
+        const agg = new Map();
+        cur.list.forEach(o => o.items.forEach(i => { const k = i.name; const a = agg.get(k) || { qty: 0, sum: 0 }; a.qty += i.qty; a.sum += Number(i.price) * i.qty; agg.set(k, a); }));
+        const top = [...agg.entries()].sort((a, b) => b[1].sum - a[1].sum).slice(0, 6);
+        const topMax = top.length ? top[0][1].sum : 1;
+        $('#top-products').innerHTML = top.length ? top.map(([name, a]) => `<div class="rank"><span>${esc(name)}</span><b>${money(a.sum)} · ${a.qty} יח'</b><div class="meter"><i style="width:${Math.round(a.sum / topMax * 100)}%"></i></div></div>`).join('') : '<p class="muted">אין מכירות בתקופה</p>';
+
+        // מלאי
+        const ls = lowStock();
+        const tracked = state.products.reduce((a, p) => a + p.product_variants.filter(v => v.stock !== null && v.stock !== undefined).length, 0);
+        $('#stock-watch').innerHTML = ls.length ? ls.slice(0, 8).map(({ p, v }) => `<div class="mini-row"><span>${esc(p.name)} · ${esc(v.option)}</span><b style="color:${v.stock <= 0 ? 'var(--red)' : '#8A5A0B'}">${v.stock}</b></div>`).join('') + (ls.length > 8 ? `<p class="muted small">ועוד ${ls.length - 8}</p>` : '')
+            : `<p class="muted">${tracked ? 'אין מוצרים במלאי נמוך 👍' : 'עוד לא הזנת מלאי לאף דגם. אפשר בלשונית מוצרים.'}</p>`;
+
+        // פילוח לפי סטטוס (כל הזמנים)
+        $('#status-split').innerHTML = Object.entries(STATUS).map(([k, v]) => `<div class="mini-row"><span class="pill ${k}">${v}</span><b>${cnt(k)}</b></div>`).join('')
+            + `<div class="mini-row"><span>לקוחות בתקופה</span><b>${cur.customers}</b></div>`;
+
+        const recent = state.orders.slice(0, 6);
+        $('#recent-orders').innerHTML = recent.length ? recent.map(o => orderHtml(o, true)).join('') : '<p class="muted">עדיין אין הזמנות</p>';
+        const rv = (state.reviews || []).slice(0, 4);
+        $('#recent-reviews').innerHTML = rv.length ? rv.map(r => `<div class="mini-row"><span>${'★'.repeat(r.rating)} ${esc(r.display_name)}<br><span class="muted small">${esc(String(r.text).slice(0, 60))}${String(r.text).length > 60 ? '…' : ''}</span></span>${r.approved ? '' : '<span class="pill new">לאישור</span>'}</div>`).join('') : '<p class="muted">עדיין אין ביקורות</p>';
+    }
+
+    // ---------- לקוחות ----------
+    function renderCustomers() {
+        const map = new Map();
+        state.orders.forEach(o => {
+            const key = String(o.phone).replace(/\D/g, '').slice(-9);
+            const c = map.get(key) || { name: o.customer_name, phone: o.phone, email: o.email, city: o.city, orders: 0, spent: 0, last: o.created_at, first: o.created_at };
+            c.orders++;
+            if (o.status !== 'cancelled') c.spent += Number(o.total);
+            if (o.created_at > c.last) { c.last = o.created_at; c.name = o.customer_name; c.email = o.email || c.email; c.city = o.city || c.city; }
+            if (o.created_at < c.first) c.first = o.created_at;
+            map.set(key, c);
+        });
+        const q = ($('#customers-search').value || '').trim().toLowerCase();
+        const sort = $('#customers-sort').value;
+        const list = [...map.values()].filter(c => !q || [c.name, c.phone, c.email || ''].some(x => String(x).toLowerCase().includes(q)))
+            .sort((a, b) => sort === 'last' ? (b.last > a.last ? 1 : -1) : sort === 'count' ? b.orders - a.orders : b.spent - a.spent);
+        $('#customers-list').innerHTML = list.length ? `
+            <table>
+                <thead><tr><th>לקוח</th><th>טלפון</th><th>אימייל</th><th>עיר</th><th>הזמנות</th><th>סך קניות</th><th>הזמנה אחרונה</th><th></th></tr></thead>
+                <tbody>${list.map(c => `<tr>
+                    <td><b>${esc(c.name)}</b>${c.orders > 1 ? ' <span class="pill paid">חוזר</span>' : ''}</td>
+                    <td dir="ltr" style="text-align:right">${esc(c.phone)}</td>
+                    <td>${c.email ? `<a href="mailto:${esc(c.email)}">${esc(c.email)}</a>` : '<span class="muted">—</span>'}</td>
+                    <td>${esc(c.city || '')}</td>
+                    <td>${c.orders}</td>
+                    <td><b>${money(c.spent)}</b></td>
+                    <td>${esc(new Date(c.last).toLocaleDateString('he-IL'))}</td>
+                    <td><a class="btn small" target="_blank" rel="noopener" href="${esc(waLink(c.phone, `היי ${String(c.name).split(' ')[0]}, `))}">💬</a></td>
+                </tr>`).join('')}</tbody>
+            </table>` : '<p class="muted" style="padding:1.2rem">עדיין אין לקוחות</p>';
+    }
+    $('#customers-search').addEventListener('input', renderCustomers);
+    $('#customers-sort').addEventListener('change', renderCustomers);
 
     // ---------- מוצרים ----------
     async function loadProducts() {
@@ -308,14 +458,15 @@
         if (error) return fail(error, 'טעינת מוצרים');
         const priv = await db.from('variant_private').select('*');
         const pmap = new Map((priv.data || []).map(x => [x.variant_id, x]));
-        state.products = data.map(p => ({ ...p, product_variants: p.product_variants.sort((a, b) => a.sort_order - b.sort_order)
+        const wasOpen = new Set((state.products || []).filter(p => p._open).map(p => p.id));
+        state.products = data.map(p => ({ ...p, _open: wasOpen.has(p.id), product_variants: p.product_variants.sort((a, b) => a.sort_order - b.sort_order)
             .map(v => ({ ...v, _priv: pmap.get(v.id) || {} })) }));
         renderProducts();
     }
     function variantRow(v) {
         return `
         <tr data-vid="${esc(v.id || '')}">
-            <td><input data-f="option" value="${esc(v.option)}" required></td>
+            <td><input data-f="option" value="${esc(v.option)}" required style="min-width:130px"></td>
             <td><input data-f="price" type="number" min="0" step="0.01" value="${esc(v.price)}" style="width:90px"></td>
             <td><input data-f="compare_at_price" type="number" min="0" step="0.01" value="${v.compare_at_price ?? ''}" placeholder="—" title="מחיר לפני מבצע. ריק = אין מבצע" style="width:90px"></td>
             <td><input data-f="sku" value="${esc(v.sku || '')}" style="width:130px"></td>
@@ -334,9 +485,27 @@
             <td><button type="button" class="btn small danger" data-del-variant title="מחק">✕</button></td>
         </tr>`;
     }
+    function productSummary(p) {
+        const vs = p.product_variants || [];
+        const prices = vs.map(v => Number(v.price)).filter(n => !isNaN(n));
+        const min = prices.length ? Math.min(...prices) : 0, max = prices.length ? Math.max(...prices) : 0;
+        const tracked = vs.filter(v => v.stock !== null && v.stock !== undefined);
+        const th = Number((state.settings || {}).lowStockThreshold ?? 2);
+        const low = tracked.filter(v => v.stock <= th).length;
+        return `
+            <button type="button" class="prod-sum" data-toggle-product aria-expanded="${p._open ? 'true' : 'false'}">
+                <img src="${esc(p.image_url || (vs[0] && vs[0].image_url) || 'images/placeholder.svg')}" alt="" onerror="this.src='images/placeholder.svg'">
+                <span class="ps-name"><b>${esc(p.name || 'מוצר חדש')}</b><small>${esc(CATS[p.category] || '')} · ${vs.length} ${vs.length === 1 ? 'דגם' : 'דגמים'}${p.active ? '' : ' · מוסתר'}</small></span>
+                <span class="ps-price">${min === max ? money(min) : money(min) + '–' + money(max)}</span>
+                <span class="ps-stock">${tracked.length ? (low ? `<span class="pill new">${low} במלאי נמוך</span>` : '<span class="pill paid">מלאי תקין</span>') : '<span class="muted small">בלי מעקב מלאי</span>'}</span>
+                <span class="ps-chev" aria-hidden="true">▾</span>
+            </button>`;
+    }
     function productHtml(p) {
         return `
-        <div class="product ${p.active ? '' : 'inactive'}" data-pid="${esc(p.id)}">
+        <div class="product ${p.active ? '' : 'inactive'}${p._open ? ' open' : ''}" data-pid="${esc(p.id)}">
+            ${productSummary(p)}
+            <div class="product-body"${p._open ? '' : ' hidden'}>
             <div class="product-top">
                 <div class="main-img">
                     <img data-main-preview src="${esc(p.image_url || '')}" alt="" onerror="this.style.visibility='hidden'" onload="this.style.visibility=''">
@@ -375,6 +544,7 @@
                 <button type="button" class="btn small danger" data-del-product>מחק מוצר</button>
             </div>
             <p class="muted small">🔒 מלאי, ספק ועלות גלויים רק לך. מלאי ריק = לא עוקבים. כשמוזמן מוצר שחסר או כמעט נגמר, יגיע אליך מייל. הלקוח יכול להזמין גם כשהמלאי 0.</p>
+            </div>
         </div>`;
     }
     function galleryThumbs(list) {
@@ -386,12 +556,20 @@
             </div>`).join('');
     }
     function renderProducts() {
-        $('#products-list').innerHTML = state.products.map(productHtml).join('') || '<p class="muted">אין מוצרים</p>';
+        const q = ($('#products-search') && $('#products-search').value || '').trim().toLowerCase();
+        const cat = $('#products-cat') ? $('#products-cat').value : '';
+        const list = state.products.filter(p => (!cat || p.category === cat) &&
+            (!q || [p.name, ...(p.product_variants || []).map(v => v.sku || '')].some(x => String(x).toLowerCase().includes(q))));
+        $('#products-list').innerHTML = list.map(productHtml).join('') || '<p class="muted">אין מוצרים</p>';
+        if (typeof updateBadges === 'function' && state.orders) updateBadges();
     }
+    $('#products-search').addEventListener('input', renderProducts);
+    $('#products-cat').addEventListener('change', renderProducts);
+    $('#products-cat').innerHTML = '<option value="">כל הקטגוריות</option>' + Object.entries(CATS).map(([k, v]) => `<option value="${k}">${v}</option>`).join('');
     $('#add-product').addEventListener('click', () => {
         const pid = 'p-' + Date.now().toString(36);
         const p = { id: pid, name: '', description: '', image_url: '', sort_order: state.products.length, category: 'other', group_id: pid,
-                    features: [], specs: [], images: [], featured: false, badge: '', color: '',
+                    features: [], specs: [], images: [], featured: false, badge: '', color: '', _open: true,
                     active: true, _new: true, product_variants: [{ option: 'דגם סטנדרטי', price: 0, active: true }] };
         state.products.push(p);
         $('#products-list').insertAdjacentHTML('beforeend', productHtml(p));
@@ -400,6 +578,15 @@
     $('#products-list').addEventListener('click', async e => {
         const card = e.target.closest('.product');
         if (!card) return;
+        if (e.target.closest('[data-toggle-product]')) {
+            const p = state.products.find(x => x.id === card.dataset.pid);
+            const body = $('.product-body', card);
+            body.hidden = !body.hidden;
+            if (p) p._open = !body.hidden;
+            card.classList.toggle('open', !body.hidden);
+            e.target.closest('[data-toggle-product]').setAttribute('aria-expanded', String(!body.hidden));
+            return;
+        }
         if (e.target.closest('[data-add-variant]')) {
             $('tbody', card).insertAdjacentHTML('beforeend', variantRow({ option: '', price: 0, active: true }));
         } else if (e.target.closest('[data-gal-remove]') || e.target.closest('[data-gal-main]')) {
@@ -702,7 +889,9 @@
                 </div>
             </div>`).join('') : '<p class="muted">עדיין אין ביקורות. הן יגיעו מהקוד שבתעודת המשלוח.</p>';
         const pending = data.filter(r => !r.approved).length;
-        $('#tabs button[data-tab="reviews"]').textContent = pending ? `ביקורות (${pending})` : 'ביקורות';
+        state.pendingReviews = pending;
+        state.reviews = data;
+        updateBadges();
     }
     $('#reviews-list').addEventListener('click', async e => {
         const card = e.target.closest('[data-review]'); if (!card) return;
@@ -787,8 +976,7 @@
     // פתיחה בלשונית מהכתובת (#orders וכו')
     window.addEventListener('load', () => {
         const tab = location.hash.slice(1);
-        const b = tab && $(`#tabs button[data-tab="${tab}"]`);
-        if (b) b.click();
+        if (tab && $(`#tabs button[data-tab="${tab}"]`)) goTab(tab);
     });
 
     boot().catch(err => { console.error(err); showLogin('לא הצלחנו להתחבר לשרת. בדקו את הגדרות החיבור.'); });
