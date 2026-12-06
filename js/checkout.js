@@ -130,7 +130,7 @@
 
     E.boot('checkout', async () => {
         const s = E.settings;
-        document.title = `סל וקופה · ${s.storeName}`;
+        document.title = `סל וקופה | ${s.storeName}`;
         if (!items().length) { renderEmpty(); return; }
         $('#delivery-note').textContent = s.deliveryTime && !/^\[/.test(s.deliveryTime) ? `${s.deliveryTime} ימי עסקים` : `חינם בהזמנה מעל ${money(s.freeShippingFrom)}`;
         if (s.pickupEnabled) { $('#pickup-choice').hidden = false; $('#pickup-note').textContent = s.pickupAddress || ''; }

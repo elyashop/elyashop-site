@@ -68,7 +68,7 @@
     }
 
     E.boot('review', async () => {
-        document.title = `ביקורת · ${E.settings.storeName}`;
+        document.title = `ביקורת | ${E.settings.storeName}`;
         const bad = '<div class="card empty"><h1 style="font-size:26px">הקישור לא תקין</h1><p>נסו לסרוק שוב את הקוד מהחבילה, או כתבו לנו בוואטסאפ.</p></div>';
         if (!order || !token) { $('#rv').innerHTML = bad; return; }
         const { data, error } = await E.db.rpc('review_info', { p_order_number: order, p_token: token });

@@ -5,7 +5,7 @@
     const cat = E.CATEGORIES.find(c => c.id === catId);
     E.boot(cat ? cat.id : 'shop', async () => {
         const title = cat ? cat.name : 'כל המוצרים';
-        document.title = `${title} · ${E.settings.storeName}`;
+        document.title = `${title} | ${E.settings.storeName}`;
         $('#shop-title').textContent = title;
         $('#crumb').textContent = title;
         $('#filters').innerHTML = `<a href="shop"${!cat ? ' aria-current="page"' : ''}>הכול</a>` +

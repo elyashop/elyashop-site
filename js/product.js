@@ -8,7 +8,7 @@
         const features = Array.isArray(p.features) ? p.features : [];
         const specs = (Array.isArray(p.specs) ? p.specs : []).filter(x => Array.isArray(x) && x[1] && !/^\[/.test(x[1]));
         const cat = E.CATEGORIES.find(c => c.id === p.category);
-        document.title = `${p.name} · ${s.storeName}`;
+        document.title = `${p.name} | ${s.storeName}`;
         $('#crumb-name').textContent = p.name;
         if (cat) { $('#crumb-cat').textContent = cat.name; $('#crumb-cat').href = 'shop?cat=' + cat.id; }
 
