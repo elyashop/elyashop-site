@@ -1,0 +1,157 @@
+/* סל וקופה */
+(function () {
+    const { $, $$, esc, money } = E;
+    let coupon = null;   // { code, discount, subtotal }
+
+    const delivery = () => ($('input[name="delivery"]:checked') || {}).value || 'delivery';
+    function items() {
+        return E.cart.map(i => { const f = E.findVariant(i.variant_id); return f ? { ...i, p: f.p, v: f.v } : null; }).filter(Boolean);
+    }
+    function totals() {
+        const s = E.settings, list = items();
+        const sub = list.reduce((a, i) => a + i.v.price * i.qty, 0);
+        const disc = coupon ? Math.min(sub, coupon.discount) : 0;
+        const ship = !list.length || delivery() === 'pickup' || sub - disc >= Number(s.freeShippingFrom) ? 0 : Number(s.shippingCost);
+        return { sub, disc, ship, total: sub - disc + ship, list };
+    }
+
+    function renderEmpty() {
+        $('#checkout-root').innerHTML = `
+            <div class="card empty">
+                <h1 style="font-size:28px">הסל ריק</h1>
+                <p class="muted">עוד לא הוספתם מוצרים.</p>
+                <a class="btn btn-primary" href="shop.html">לכל המוצרים</a>
+            </div>`;
+    }
+
+    function render() {
+        const t = totals(), s = E.settings;
+        if (!t.list.length) { renderEmpty(); return; }
+        if (coupon && coupon.subtotal !== t.sub) recheckCoupon();
+        $('#lines').innerHTML = t.list.map(i => `
+            <div class="line-item" data-id="${esc(i.v.id)}">
+                <img src="${esc(i.v.image_url || i.p.image_url)}" alt="">
+                <div class="li-body">
+                    <b>${esc(i.p.name)}</b><small>${esc(i.v.option)}</small>
+                    <div class="mini-qty">
+                        <button type="button" data-q="-1" aria-label="הפחתת כמות של ${esc(i.p.name)}">−</button>
+                        <span aria-live="polite">${i.qty}</span>
+                        <button type="button" data-q="1" aria-label="הוספת כמות של ${esc(i.p.name)}">+</button>
+                        <button type="button" class="link-btn" data-remove>הסרה</button>
+                    </div>
+                </div>
+                <b>${money(i.v.price * i.qty)}</b>
+            </div>`).join('');
+        $('#t-items').textContent = money(t.sub);
+        $('#t-disc-row').hidden = !t.disc;
+        $('#t-disc').textContent = '-' + money(t.disc);
+        $('#t-ship').textContent = t.ship ? money(t.ship) : 'חינם';
+        $('#t-total').textContent = money(t.total);
+        $('#delivery-price').textContent = t.sub - t.disc >= Number(s.freeShippingFrom) ? 'חינם' : money(s.shippingCost);
+        const left = Number(s.freeShippingFrom) - (t.sub - t.disc);
+        $('#free-hint').textContent = delivery() === 'delivery' && left > 0 ? `עוד ${money(left)} ומשלוח חינם` : '';
+        $('#submit').textContent = `שליחת ההזמנה · ${money(t.total)}`;
+    }
+
+    // ---------- קופון ----------
+    async function applyCoupon(code, quiet) {
+        const msg = $('#coupon-msg');
+        if (!code) { coupon = null; msg.textContent = ''; render(); return; }
+        const sub = totals().sub;
+        const { data, error } = await E.db.rpc('check_coupon', { p_code: code, p_subtotal: sub });
+        if (error) { msg.className = 'msg-err'; msg.textContent = 'שגיאה בבדיקת הקופון'; return; }
+        if (data.valid) {
+            coupon = { code: data.code, discount: Number(data.discount), subtotal: sub };
+            msg.className = 'msg-ok'; msg.textContent = `✓ הקופון ${data.code} הופעל`;
+        } else {
+            coupon = null;
+            msg.className = 'msg-err'; msg.textContent = data.message;
+        }
+        render();
+    }
+    function recheckCoupon() { const c = coupon.code; coupon.subtotal = totals().sub; applyCoupon(c, true); }
+
+    // ---------- שליחה ----------
+    async function submit(e) {
+        e.preventDefault();
+        const err = $('#form-error'); err.textContent = '';
+        const d = delivery();
+        const c = {
+            name: $('#f-name').value.trim(), phone: $('#f-phone').value.trim(), email: $('#f-email').value.trim(),
+            delivery: d, city: $('#f-city').value.trim(), street: $('#f-street').value.trim(), notes: $('#f-notes').value.trim()
+        };
+        const fail = (m, el) => { err.textContent = m; if (el) { el.focus(); el.setAttribute('aria-invalid', 'true'); } };
+        $$('[aria-invalid]').forEach(x => x.removeAttribute('aria-invalid'));
+        if (c.name.length < 2) return fail('נא למלא שם מלא', $('#f-name'));
+        if (!/^(0|972)\d{8,9}$/.test(c.phone.replace(/\D/g, ''))) return fail('נא למלא מספר טלפון תקין', $('#f-phone'));
+        if (c.email && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(c.email)) return fail('כתובת האימייל לא תקינה', $('#f-email'));
+        if (d === 'delivery' && c.city.length < 2) return fail('נא למלא עיר', $('#f-city'));
+        if (d === 'delivery' && c.street.length < 2) return fail('נא למלא רחוב ומספר בית', $('#f-street'));
+        if (!$('#f-terms').checked) return fail('יש לאשר את התקנון ומדיניות ההחזרות', $('#f-terms'));
+
+        const btn = $('#submit'); btn.disabled = true; btn.textContent = 'שולח...';
+        const { data, error } = await E.db.rpc('place_order', {
+            p_items: E.cart.map(i => ({ variant_id: i.variant_id, qty: i.qty })),
+            p_customer: c, p_coupon: coupon ? coupon.code : null
+        });
+        btn.disabled = false;
+        if (error) {
+            render();
+            fail(error.message || 'משהו השתבש. נסו שוב או כתבו לנו בוואטסאפ.');
+            if (/לא זמין|מלאי/.test(error.message || '')) { await E.loadProducts(); E.syncCart(); render(); }
+            return;
+        }
+        E.track('purchase', { transaction_id: data.order_number, currency: 'ILS', value: Number(data.total), shipping: Number(data.shipping),
+            coupon: data.coupon_code || undefined,
+            items: data.items.map(i => ({ item_id: i.sku || i.variant_id, item_name: i.name, item_variant: i.option, price: Number(i.price), quantity: i.qty })) });
+
+        const lines = [
+            `שלום, שלחתי הזמנה ${data.order_number} באתר`, '',
+            ...data.items.map(i => `• ${i.name} (${i.option}) ×${i.qty} = ${money(i.price * i.qty)}`), '',
+            ...(Number(data.discount) > 0 ? [`הנחה (${data.coupon_code}): -${money(data.discount)}`] : []),
+            `משלוח: ${Number(data.shipping) ? money(data.shipping) : (d === 'pickup' ? 'איסוף עצמי' : 'חינם')}`,
+            `סה"כ לתשלום: ${money(data.total)}`, '',
+            `שם: ${c.name}`, `טלפון: ${c.phone}`,
+            ...(d === 'delivery' ? [`כתובת: ${c.street}, ${c.city}`] : ['איסוף עצמי']),
+            ...(c.notes ? [`הערות: ${c.notes}`] : [])
+        ];
+        E.cart = []; E.saveCart();
+        $('#checkout-root').innerHTML = `
+            <div class="card success">
+                <div class="check"><svg width="36" height="36" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12l4 4 10-10"/></svg></div>
+                <h1 style="font-size:30px" tabindex="-1" id="ok-title">תודה! ההזמנה התקבלה</h1>
+                <p style="font-size:19px">מספר הזמנה: <b>${esc(data.order_number)}</b> · סה"כ ${money(data.total)}</p>
+                <p class="muted">שלחו לנו את פרטי ההזמנה בוואטסאפ, ונחזור אליכם לתיאום התשלום והמשלוח.</p>
+                <a class="btn btn-primary" style="margin-top:12px" href="${esc(E.waLink(lines.join('\n')))}" target="_blank" rel="noopener">שליחת ההזמנה בוואטסאפ</a>
+                <p style="margin-top:20px"><a href="index.html">חזרה לחנות</a></p>
+            </div>`;
+        $('#ok-title').focus();
+        window.scrollTo(0, 0);
+    }
+
+    E.boot('checkout', async () => {
+        const s = E.settings;
+        document.title = `סל וקופה · ${s.storeName}`;
+        if (!items().length) { renderEmpty(); return; }
+        $('#delivery-note').textContent = s.deliveryTime && !/^\[/.test(s.deliveryTime) ? `${s.deliveryTime} ימי עסקים` : `חינם בהזמנה מעל ${money(s.freeShippingFrom)}`;
+        if (s.pickupEnabled) { $('#pickup-choice').hidden = false; $('#pickup-note').textContent = s.pickupAddress || ''; }
+        $$('input[name="delivery"]').forEach(r => r.addEventListener('change', () => {
+            $('#address-fields').hidden = delivery() === 'pickup'; render();
+        }));
+        $('#lines').addEventListener('click', ev => {
+            const row = ev.target.closest('.line-item'); if (!row) return;
+            const it = E.cart.find(i => i.variant_id === row.dataset.id); if (!it) return;
+            const q = ev.target.closest('[data-q]');
+            if (q) it.qty = Math.min(99, Math.max(1, it.qty + Number(q.dataset.q)));
+            else if (ev.target.closest('[data-remove]')) E.cart = E.cart.filter(i => i !== it);
+            else return;
+            E.saveCart(); render();
+        });
+        $('#apply-coupon').addEventListener('click', () => applyCoupon($('#f-coupon').value.trim()));
+        $('#f-coupon').addEventListener('keydown', ev => { if (ev.key === 'Enter') { ev.preventDefault(); applyCoupon(ev.target.value.trim()); } });
+        $('#order-form').addEventListener('submit', submit);
+        render();
+        const t = totals();
+        E.track('begin_checkout', { currency: 'ILS', value: t.total });
+    });
+})();

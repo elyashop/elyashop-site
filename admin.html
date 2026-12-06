@@ -112,6 +112,11 @@
                     <div id="testimonials-editor"></div>
                     <button class="btn small" id="add-testimonial">+ המלצה</button>
                 </div>
+                <div class="card">
+                    <h2>עמודי מידע ומדיניות</h2>
+                    <p class="muted small">אפשר להשתמש ב-{businessName}, {businessId}, {email}, {whatsappDisplay}, {shippingCost}, {freeShippingFrom}, {deliveryTime}, {returnDays}, {warranty} והם יוחלפו בערכים מההגדרות. מומלץ שעורך דין יעבור על הנוסח.</p>
+                    <div id="policies-editor" class="grid-form"></div>
+                </div>
                 <div class="sticky-save">
                     <button class="btn primary big" id="save-content">💾 שמור — יופיע באתר מיד</button>
                 </div>
@@ -125,8 +130,18 @@
                         <label>שם החנות<input id="s-storeName" required></label>
                         <label>וואטסאפ להזמנות (בינלאומי, בלי +)<input id="s-whatsapp" required placeholder="972501234567"></label>
                         <label>וואטסאפ לתצוגה באתר<input id="s-whatsappDisplay" required placeholder="050-123-4567"></label>
+                        <label>אימייל לפניות<input id="s-email" type="email"></label>
+                        <label>שעות פעילות<input id="s-hours"></label>
                         <label>מחיר משלוח (₪)<input id="s-shippingCost" type="number" min="0" step="1" required></label>
                         <label>משלוח חינם מעל (₪)<input id="s-freeShippingFrom" type="number" min="0" step="1" required></label>
+                        <label>זמן אספקה (ימי עסקים)<input id="s-deliveryTime" placeholder="למשל: 2–4"></label>
+                        <label style="flex-direction:row;align-items:center;gap:.5rem"><input id="s-pickupEnabled" type="checkbox" style="width:auto"> לאפשר איסוף עצמי</label>
+                        <label class="wide">כתובת לאיסוף עצמי<input id="s-pickupAddress"></label>
+                        <label>אחריות<input id="s-warranty" placeholder="למשל: שנה"></label>
+                        <label>ימים לביטול עסקה<input id="s-returnDays" type="number" min="14" step="1"></label>
+                        <label>שם העסק (לתקנון)<input id="s-businessName"></label>
+                        <label>מספר עוסק<input id="s-businessId"></label>
+                        <label class="wide">כתובת העסק<input id="s-businessAddress"></label>
                         <button class="btn primary" type="submit">שמור הגדרות</button>
                     </form>
                 </div>

@@ -1,0 +1,224 @@
+/* Elyashop — קוד משותף לכל עמודי החנות */
+(function () {
+    'use strict';
+    const cfg = window.ELYA_CONFIG || {};
+    const db = window.supabase.createClient(cfg.SUPABASE_URL, cfg.SUPABASE_KEY);
+
+    const CATEGORIES = [
+        { id: 'lighting', name: 'מתגי תאורה', img: 'images/products/SW-W-RECT-2.jpg' },
+        { id: 'shutters', name: 'תריסים', img: 'images/products/SH-W-RECT.jpg' },
+        { id: 'boiler', name: 'דוד חשמלי', img: 'images/products/BOILER-NORMAL.jpg' },
+        { id: 'shabbat', name: 'שבת וחיישנים', img: 'images/products/PLUG-SHABBAT.jpg' }
+    ];
+    const COLOR_HEX = { 'לבן': '#FFFFFF', 'שחור': '#1E1E1E' };
+
+    const E = {
+        db, CATEGORIES, COLOR_HEX,
+        settings: { storeName: 'Elyashop', whatsapp: '972796948073', whatsappDisplay: '079-694-8073',
+                    shippingCost: 35, freeShippingFrom: 250, currency: '₪', email: '', hours: '' },
+        content: {}, faq: [], testimonials: [], policies: [],
+        products: [],
+
+        $: (s, r = document) => r.querySelector(s),
+        $$: (s, r = document) => Array.from(r.querySelectorAll(s)),
+        esc: s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])),
+        money(n) { return '₪' + (Math.round(Number(n) * 100) / 100).toLocaleString('he-IL'); },
+        param: k => new URLSearchParams(location.search).get(k),
+        fill(tpl) { return String(tpl || '').replace(/\{(\w+)\}/g, (m, k) => E.settings[k] ?? m); },
+        waLink(text) {
+            return 'https://wa.me/' + String(E.settings.whatsapp).replace(/\D/g, '') + (text ? '?text=' + encodeURIComponent(text) : '');
+        },
+        track(ev, p) { try { if (window.gtag) window.gtag('event', ev, p); } catch (e) { /* ignore */ } },
+        toast(html, ms = 2600) {
+            let t = E.$('#toast');
+            if (!t) { t = document.createElement('div'); t.id = 'toast'; t.className = 'toast'; t.setAttribute('role', 'status'); document.body.appendChild(t); }
+            t.innerHTML = html;
+            t.classList.add('show');
+            clearTimeout(E._tt);
+            E._tt = setTimeout(() => t.classList.remove('show'), ms);
+        },
+
+        // ---------- נתונים ----------
+        async loadConfig() {
+            const { data, error } = await db.from('site_config').select('key,value');
+            if (error) throw error;
+            for (const r of data) {
+                if (r.key === 'settings') Object.assign(E.settings, r.value);
+                else E[r.key] = r.value;
+            }
+        },
+        async loadProducts() {
+            const { data, error } = await db.from('products')
+                .select('id,name,description,color,image_url,sort_order,category,group_id,featured,badge,features,specs,product_variants(id,option,price,sku,image_url,stock,sort_order,active)')
+                .eq('active', true).order('sort_order');
+            if (error) throw error;
+            E.products = data.map(p => ({
+                ...p,
+                variants: (p.product_variants || []).filter(v => v.active).sort((a, b) => a.sort_order - b.sort_order)
+                    .map(v => ({ ...v, price: Number(v.price) }))
+            })).filter(p => p.variants.length);
+            return E.products;
+        },
+        groups(list = E.products) {
+            const map = new Map();
+            for (const p of list) {
+                const g = p.group_id || p.id;
+                if (!map.has(g)) map.set(g, []);
+                map.get(g).push(p);
+            }
+            return Array.from(map.values()).map(members => {
+                const first = members[0];
+                const prices = members.flatMap(m => m.variants.map(v => v.price));
+                const min = Math.min(...prices), max = Math.max(...prices);
+                return {
+                    id: first.id, members, first,
+                    name: members.length > 1 ? first.name.replace(/\s*(לבן|שחור),?/, '').replace(/\s+,/, ',').replace(/[,\s]+$/, '').trim() : first.name,
+                    category: first.category, featured: members.some(m => m.featured), badge: first.badge,
+                    img: first.variants[0].image_url || first.image_url,
+                    minPrice: min, hasRange: min !== max,
+                    colors: members.map(m => m.color).filter(c => COLOR_HEX[c]),
+                    optionsNote: first.variants.length > 1 ? first.variants[0].option + ' עד ' + first.variants[first.variants.length - 1].option : ''
+                };
+            });
+        },
+        findVariant(id) {
+            for (const p of E.products) for (const v of p.variants) if (v.id === id) return { p, v };
+            return null;
+        },
+
+        // ---------- סל ----------
+        cart: [],
+        loadCart() { try { E.cart = JSON.parse(localStorage.getItem('elyashop_cart_v3') || '[]'); } catch (e) { E.cart = []; } },
+        saveCart() {
+            try { localStorage.setItem('elyashop_cart_v3', JSON.stringify(E.cart)); } catch (e) { /* ignore */ }
+            E.updateCartBadge();
+            document.dispatchEvent(new CustomEvent('cart:change'));
+        },
+        cartCount() { return E.cart.reduce((s, i) => s + i.qty, 0); },
+        updateCartBadge() {
+            const n = E.cartCount();
+            E.$$('.cart-badge').forEach(b => { b.textContent = n; b.dataset.count = n; });
+            E.$$('.cart-link').forEach(a => a.setAttribute('aria-label', `סל קניות, ${n} פריטים`));
+        },
+        addToCart(p, v, qty = 1) {
+            const it = E.cart.find(i => i.variant_id === v.id);
+            if (it) it.qty = Math.min(99, it.qty + qty);
+            else E.cart.push({ variant_id: v.id, qty: Math.min(99, qty) });
+            E.saveCart();
+            E.toast(`✓ ${E.esc(p.name)} (${E.esc(v.option)}) נוסף לסל <a href="checkout.html">לסל ולתשלום</a>`, 3500);
+            E.track('add_to_cart', { currency: 'ILS', value: v.price * qty, items: [{ item_id: v.sku || v.id, item_name: p.name, item_variant: v.option, price: v.price, quantity: qty }] });
+        },
+        // מנקה מהסל פריטים שירדו מהמכירה (אחרי loadProducts)
+        syncCart() {
+            const before = E.cart.length;
+            E.cart = E.cart.filter(i => E.findVariant(i.variant_id));
+            if (E.cart.length !== before) { E.saveCart(); E.toast('חלק מהפריטים בסל כבר לא זמינים והוסרו'); }
+        },
+
+        // ---------- כותרת ותחתית ----------
+        renderChrome(active) {
+            const c = E.content, s = E.settings;
+            const nav = E.CATEGORIES.map(cat =>
+                `<a href="shop.html?cat=${cat.id}"${active === cat.id ? ' aria-current="page"' : ''}>${cat.name}</a>`).join('');
+            E.$('#site-header').innerHTML = `
+                <a class="skip-link" href="#main">דילוג לתוכן</a>
+                ${c.announcement ? `<div class="announce">${E.esc(c.announcement)}</div>` : ''}
+                <header class="site-header">
+                    <div class="header-row">
+                        <button type="button" class="icon-btn menu-btn" aria-label="תפריט" aria-expanded="false" aria-controls="main-nav">
+                            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg>
+                        </button>
+                        <a class="brand" href="index.html"><img src="images/logo.jpg" alt=""><span>${E.esc(s.storeName)}</span></a>
+                        <nav class="main-nav" id="main-nav" aria-label="קטגוריות">
+                            ${nav}
+                            <a href="index.html#install"${active === 'install' ? ' aria-current="page"' : ''}>איך מתקינים</a>
+                        </nav>
+                        <div class="header-actions">
+                            <a class="icon-btn" href="${E.esc(E.waLink('היי, יש לי שאלה'))}" target="_blank" rel="noopener" aria-label="וואטסאפ">
+                                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a9 9 0 0 1-13.5 7.8L3 21l1.2-4.5A9 9 0 1 1 21 12z"/></svg>
+                            </a>
+                            <a class="icon-btn solid cart-link" href="checkout.html" aria-label="סל קניות">
+                                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 4h2l2.5 11h11L21 7H6.5"/><circle cx="9.5" cy="19.5" r="1.5"/><circle cx="17.5" cy="19.5" r="1.5"/></svg>
+                                <span class="cart-badge" data-count="0">0</span>
+                            </a>
+                        </div>
+                    </div>
+                </header>`;
+            const pol = (E.policies || []).map(p => `<li><a href="page.html?p=${E.esc(p.slug)}">${E.esc(p.title)}</a></li>`).join('');
+            E.$('#site-footer').innerHTML = `
+                <footer class="site-footer">
+                    <div class="footer-grid">
+                        <div><b class="display" style="font-size:22px">${E.esc(s.storeName)}</b><p>${E.esc(c.footerAbout || '')}</p></div>
+                        <div><b>קטגוריות</b><ul>${E.CATEGORIES.map(cat => `<li><a href="shop.html?cat=${cat.id}">${cat.name}</a></li>`).join('')}</ul></div>
+                        <div><b>מידע</b><ul>${pol}</ul></div>
+                        <div><b>צרו קשר</b><ul>
+                            <li><a href="${E.esc(E.waLink('היי, יש לי שאלה'))}" target="_blank" rel="noopener">וואטסאפ: ${E.esc(s.whatsappDisplay)}</a></li>
+                            ${s.email ? `<li><a href="mailto:${E.esc(s.email)}">${E.esc(s.email)}</a></li>` : ''}
+                            ${s.hours ? `<li>${E.esc(s.hours)}</li>` : ''}
+                        </ul></div>
+                    </div>
+                    <div class="footer-bottom"><span id="copyright">© ${new Date().getFullYear()} ${E.esc(s.storeName)} · כל הזכויות שמורות</span></div>
+                </footer>`;
+            const btn = E.$('.menu-btn'), navEl = E.$('#main-nav');
+            btn.addEventListener('click', () => {
+                const open = navEl.classList.toggle('open');
+                btn.setAttribute('aria-expanded', open);
+            });
+            // כניסה לניהול: 7 לחיצות על זכויות היוצרים
+            let clicks = 0, tm;
+            E.$('#copyright').addEventListener('click', () => {
+                clicks++; clearTimeout(tm); tm = setTimeout(() => { clicks = 0; }, 2000);
+                if (clicks >= 7) location.href = 'admin.html';
+            });
+            E.updateCartBadge();
+        },
+
+        productCard(g) {
+            const swatches = g.colors.length > 1
+                ? `<div class="swatches" aria-label="צבעים: ${E.esc(g.colors.join(', '))}">${g.colors.map(c => `<span class="swatch-dot" style="background:${COLOR_HEX[c]}"></span>`).join('')}</div>` : '';
+            const single = g.members.length === 1 && g.first.variants.length === 1;
+            return `
+            <article class="card product-card">
+                <a class="img-link" href="product.html?id=${encodeURIComponent(g.id)}" tabindex="-1" aria-hidden="true">
+                    <img src="${E.esc(g.img)}" alt="" loading="lazy" width="400" height="400">
+                    ${g.badge ? `<span class="badge">${E.esc(g.badge)}</span>` : ''}
+                </a>
+                <div class="body">
+                    <a class="name" href="product.html?id=${encodeURIComponent(g.id)}">${E.esc(g.name)}</a>
+                    ${g.optionsNote ? `<div class="note">${E.esc(g.optionsNote)}</div>` : ''}
+                    ${swatches}
+                    <div class="foot">
+                        <div class="price">${g.hasRange ? '<small>החל מ-</small>' : ''}${E.money(g.minPrice)}</div>
+                        ${single
+                            ? `<button type="button" class="btn btn-primary" data-quick-add="${E.esc(g.first.variants[0].id)}">הוספה לסל</button>`
+                            : `<a class="btn btn-primary" href="product.html?id=${encodeURIComponent(g.id)}">לבחירה</a>`}
+                    </div>
+                </div>
+            </article>`;
+        },
+
+        async boot(active, pageInit) {
+            E.loadCart();
+            try {
+                await E.loadConfig();
+            } catch (e) { console.error(e); }
+            E.renderChrome(active);
+            document.addEventListener('click', ev => {
+                const b = ev.target.closest('[data-quick-add]');
+                if (!b) return;
+                const f = E.findVariant(b.dataset.quickAdd);
+                if (f) E.addToCart(f.p, f.v, 1);
+            });
+            try {
+                await E.loadProducts();
+                E.syncCart();
+                await pageInit();
+            } catch (e) {
+                console.error(e);
+                const m = E.$('#main');
+                if (m) m.insertAdjacentHTML('afterbegin', '<div class="wrap"><p class="card" style="padding:20px;margin-top:24px">לא הצלחנו לטעון את החנות. נסו לרענן את הדף, או כתבו לנו בוואטסאפ.</p></div>');
+            }
+        }
+    };
+    window.E = E;
+})();

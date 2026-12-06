@@ -12,16 +12,16 @@
 
     const STATUS = { new: 'חדשה', confirmed: 'אושרה', paid: 'שולמה', shipped: 'נשלחה', delivered: 'נמסרה', cancelled: 'בוטלה' };
     const CONTENT_FIELDS = [
-        ['logoMain', 'לוגו — שם'], ['logoSub', 'לוגו — שורת משנה'],
-        ['heroTitle', 'כותרת ראשית', 'wide'], ['heroDesc', 'תיאור ראשי', 'wide', 'textarea'],
-        ['feature1', 'יתרון 1'], ['feature2', 'יתרון 2'], ['feature3', 'יתרון 3'],
-        ['productsTitle', 'כותרת מוצרים'], ['addToCartText', 'טקסט כפתור "הוסף לסל"'],
-        ['testimonialsTitle', 'כותרת המלצות'], ['faqTitle', 'כותרת שאלות נפוצות'],
-        ['orderButtonText', 'טקסט כפתור שליחת הזמנה'],
-        ['footerDesc', 'תיאור בתחתית'], ['footerHours', 'שעות פעילות'], ['copyright', 'זכויות יוצרים']
+        ['announcement', 'פס הודעה בראש האתר', 'wide'],
+        ['heroBadge', 'תגית מעל הכותרת'], ['heroTitle', 'כותרת ראשית — שורה 1'], ['heroTitle2', 'כותרת ראשית — שורה 2'],
+        ['heroText', 'טקסט פתיחה', 'wide', 'textarea'],
+        ['shabbatTitle', 'כותרת אזור השבת'], ['shabbatText', 'טקסט אזור השבת', 'wide', 'textarea'],
+        ['installTitle', 'כותרת אזור ההתקנה'], ['installText', 'טקסט אזור ההתקנה', 'wide', 'textarea'],
+        ['footerAbout', 'משפט על החנות בתחתית', 'wide']
     ];
+    const CATS = { lighting: 'מתגי תאורה', shutters: 'תריסים', boiler: 'דוד חשמלי', shabbat: 'שבת וחיישנים', other: 'אחר' };
 
-    let state = { orders: [], products: [], content: {}, faq: [], testimonials: [], settings: {} };
+    let state = { orders: [], products: [], content: {}, faq: [], testimonials: [], settings: {}, policies: [] };
 
     function toast(msg, isErr) {
         const t = $('#toast');
@@ -119,7 +119,7 @@
                 ${Number(o.discount) > 0 ? ` · הנחה ${esc(o.coupon_code)} -${esc(money(o.discount))}` : ''}
                 · משלוח ${Number(o.shipping) === 0 ? 'חינם' : esc(money(o.shipping))}
             </div>
-            <div class="small">📞 ${esc(o.phone)} · 📍 ${esc(o.address)}${o.notes ? ` · 📝 ${esc(o.notes)}` : ''}</div>
+            <div class="small">📞 ${esc(o.phone)}${o.email ? ` · ✉️ <a href="mailto:${esc(o.email)}">${esc(o.email)}</a>` : ''} · ${o.delivery === 'pickup' ? '🏬 איסוף עצמי' : '📍 ' + esc(o.address)}${o.notes ? ` · 📝 ${esc(o.notes)}` : ''}</div>
             <div class="order-actions">
                 <select data-status>${Object.entries(STATUS).map(([k, v]) => `<option value="${k}" ${k === o.status ? 'selected' : ''}>${v}</option>`).join('')}</select>
                 <a class="btn small" target="_blank" rel="noopener" href="${esc(waLink(o.phone, `היי ${o.customer_name}, לגבי הזמנה ${o.order_number} מ-Elyashop`))}">💬 וואטסאפ ללקוח</a>
@@ -131,7 +131,7 @@
         const f = $('#orders-filter').value;
         const q = $('#orders-search').value.trim().toLowerCase();
         const list = state.orders.filter(o => (!f || o.status === f) &&
-            (!q || [o.order_number, o.customer_name, o.phone].some(x => String(x).toLowerCase().includes(q))));
+            (!q || [o.order_number, o.customer_name, o.phone, o.email || ''].some(x => String(x).toLowerCase().includes(q))));
         $('#orders-list').innerHTML = list.length ? list.map(o => orderHtml(o)).join('') : '<p class="muted">אין הזמנות להצגה</p>';
     }
     $('#orders-filter').addEventListener('change', renderOrders);
@@ -195,7 +195,14 @@
                     <label>סדר הופעה<input data-p="sort_order" type="number" value="${esc(p.sort_order)}"></label>
                     <label>תמונה ראשית (קישור)<input data-p="image_url" value="${esc(p.image_url || '')}"></label>
                     <label style="flex-direction:row;align-items:center;gap:.5rem"><input data-p="active" type="checkbox" ${p.active ? 'checked' : ''} style="width:auto"> מוצג באתר</label>
+                    <label>קטגוריה<select data-p="category">${Object.entries(CATS).map(([k, v]) => `<option value="${k}" ${p.category === k ? 'selected' : ''}>${v}</option>`).join('')}</select></label>
+                    <label>צבע (לבן / שחור)<input data-p="color" value="${esc(p.color || '')}"></label>
+                    <label title="מוצרים עם אותה קבוצה מוצגים כעמוד אחד עם בחירת צבע">קבוצה (לבחירת צבע)<input data-p="group_id" value="${esc(p.group_id || p.id)}"></label>
+                    <label>תגית על התמונה<input data-p="badge" value="${esc(p.badge || '')}" placeholder="למשל: חדש, מבצע"></label>
+                    <label style="flex-direction:row;align-items:center;gap:.5rem"><input data-p="featured" type="checkbox" ${p.featured ? 'checked' : ''} style="width:auto"> בנמכרים ביותר</label>
                     <label class="wide">תיאור<textarea data-p="description" rows="2">${esc(p.description)}</textarea></label>
+                    <label class="wide">יתרונות (שורה לכל יתרון)<textarea data-p="features" rows="3">${esc((p.features || []).join('\n'))}</textarea></label>
+                    <label class="wide">מפרט (שורה לכל פרט, בצורה: שם: ערך)<textarea data-p="specs" rows="3">${esc((p.specs || []).map(x => x[0] + ': ' + x[1]).join('\n'))}</textarea></label>
                 </div>
             </div>
             <div class="variants">
@@ -216,7 +223,9 @@
         $('#products-list').innerHTML = state.products.map(productHtml).join('') || '<p class="muted">אין מוצרים</p>';
     }
     $('#add-product').addEventListener('click', () => {
-        const p = { id: 'p-' + Date.now().toString(36), name: '', description: '', image_url: '', sort_order: state.products.length,
+        const pid = 'p-' + Date.now().toString(36);
+        const p = { id: pid, name: '', description: '', image_url: '', sort_order: state.products.length, category: 'other', group_id: pid,
+                    features: [], specs: [], featured: false, badge: '', color: '',
                     active: true, _new: true, product_variants: [{ option: 'דגם סטנדרטי', price: 0, active: true }] };
         state.products.push(p);
         $('#products-list').insertAdjacentHTML('beforeend', productHtml(p));
@@ -254,6 +263,14 @@
             image_url: val('image_url').value.trim() || null,
             sort_order: parseInt(val('sort_order').value, 10) || 0,
             active: val('active').checked,
+            category: val('category').value,
+            color: val('color').value.trim() || null,
+            group_id: val('group_id').value.trim() || pid,
+            badge: val('badge').value.trim() || null,
+            featured: val('featured').checked,
+            features: val('features').value.split('\n').map(x => x.trim()).filter(Boolean),
+            specs: val('specs').value.split('\n').map(x => x.split(/:\s*/)).filter(x => x.length >= 2 && x[0].trim())
+                .map(x => [x[0].trim(), x.slice(1).join(': ').trim()]),
             updated_at: new Date().toISOString()
         };
         if (!prod.name) { toast('חסר שם מוצר', true); return; }
@@ -358,6 +375,11 @@
             </label>`).join('');
         $('#faq-editor').innerHTML = (state.faq || []).map(faqRow).join('');
         $('#testimonials-editor').innerHTML = (state.testimonials || []).map(testimonialRow).join('');
+        $('#policies-editor').innerHTML = (state.policies || []).map(pol => `
+            <label class="wide" data-policy="${esc(pol.slug)}" style="margin-bottom:1rem">${esc(pol.title)}
+                <input data-pt value="${esc(pol.title)}" style="margin-bottom:.3rem">
+                <textarea data-pb rows="8">${esc(pol.body)}</textarea>
+            </label>`).join('');
     }
     const faqRow = f => `
         <div class="list-row" data-faq>
@@ -384,19 +406,23 @@
             text: $('[data-text]', r).value.trim(), author: $('[data-author]', r).value.trim(), location: $('[data-location]', r).value.trim()
         })).filter(t => t.text);
         const now = new Date().toISOString();
+        const policies = $$('[data-policy]').map(l => ({ slug: l.dataset.policy, title: $('[data-pt]', l).value.trim(), body: $('[data-pb]', l).value.trim() }));
         const { error } = await db.from('site_config').upsert([
-            { key: 'content', value: content, updated_at: now },
+            { key: 'content', value: { ...state.content, ...content }, updated_at: now },
+            { key: 'policies', value: policies, updated_at: now },
             { key: 'faq', value: faq, updated_at: now },
             { key: 'testimonials', value: testimonials, updated_at: now }
         ]);
         if (error) return fail(error, 'שמירת תוכן');
-        Object.assign(state, { content, faq, testimonials });
+        Object.assign(state, { content: { ...state.content, ...content }, faq, testimonials, policies });
         toast('נשמר! השינויים כבר באתר');
     }));
 
-    const SETTING_KEYS = ['storeName', 'whatsapp', 'whatsappDisplay', 'shippingCost', 'freeShippingFrom'];
+    const SETTING_KEYS = ['storeName', 'whatsapp', 'whatsappDisplay', 'email', 'hours', 'shippingCost', 'freeShippingFrom',
+        'deliveryTime', 'pickupAddress', 'warranty', 'returnDays', 'businessName', 'businessId', 'businessAddress'];
     function renderSettings() {
         SETTING_KEYS.forEach(k => { $('#s-' + k).value = state.settings[k] ?? ''; });
+        $('#s-pickupEnabled').checked = !!state.settings.pickupEnabled;
     }
     $('#settings-form').addEventListener('submit', async e => {
         e.preventDefault();
@@ -405,6 +431,8 @@
         s.whatsapp = s.whatsapp.replace(/\D/g, '');
         s.shippingCost = Number(s.shippingCost);
         s.freeShippingFrom = Number(s.freeShippingFrom);
+        s.returnDays = Number(s.returnDays) || 14;
+        s.pickupEnabled = $('#s-pickupEnabled').checked;
         if (!/^972\d{8,9}$/.test(s.whatsapp)) { toast('מספר וואטסאפ צריך להתחיל ב-972, בלי 0 בהתחלה', true); return; }
         await busy(e.submitter, async () => {
             const { error } = await db.from('site_config').upsert({ key: 'settings', value: s, updated_at: new Date().toISOString() });

@@ -1,0 +1,56 @@
+/* עמוד הבית */
+(function () {
+    const { $, esc, money } = E;
+    const CHECK = '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12l4 4 10-10"/></svg>';
+
+    E.boot('home', async () => {
+        const s = E.settings, c = E.content;
+        document.querySelectorAll('[data-c]').forEach(el => { if (c[el.dataset.c]) el.textContent = c[el.dataset.c]; });
+
+        const trust = [
+            ['אחריות מלאה', s.warranty && !/^\[/.test(s.warranty) ? s.warranty : 'על כל המוצרים'],
+            ['משלוח עד הבית', `חינם בהזמנה מעל ${money(s.freeShippingFrom)}`],
+            ['בלי קו אפס', 'עובד על החיווט הקיים'],
+            ['תמיכה בעברית', 'בוואטסאפ, גם אחרי הקנייה']
+        ];
+        $('#trust').innerHTML = trust.map(([t, x]) => `<div class="card trust-item"><div class="trust-icon">${CHECK}</div><div><b>${esc(t)}</b><span>${esc(x)}</span></div></div>`).join('');
+
+        const groups = E.groups();
+        $('#cats').innerHTML = E.CATEGORIES.map(cat => {
+            const inCat = groups.filter(g => g.category === cat.id);
+            if (!inCat.length) return '';
+            const min = Math.min(...inCat.map(g => g.minPrice));
+            return `<a class="card cat-card" href="shop.html?cat=${cat.id}"><img src="${esc(cat.img)}" alt="" loading="lazy" width="400" height="300"><div><b>${esc(cat.name)}</b><span>${inCat.length === 1 ? 'מוצר אחד' : inCat.length + ' מוצרים'} · החל מ-${money(min)}</span></div></a>`;
+        }).join('');
+
+        const featured = groups.filter(g => g.featured).slice(0, 8);
+        $('#featured').innerHTML = (featured.length ? featured : groups.slice(0, 4)).map(E.productCard).join('');
+
+        // הגיבור: המחיר האמיתי של המתג הלבן ב-3 לחצנים, אם קיים
+        const hv = E.products.flatMap(p => p.variants.map(v => ({ p, v }))).find(x => x.v.sku === 'SW-W-RECT-3');
+        if (hv) {
+            $('#hero-price').textContent = money(hv.v.price);
+            $('#hero-tag').href = 'product.html?id=' + encodeURIComponent(hv.p.id) + '&v=' + hv.v.id;
+        } else $('#hero-tag').hidden = true;
+
+        const plug = E.products.find(p => p.category === 'shabbat' && /שבת/.test(p.name));
+        if (plug) {
+            $('#shabbat-cta').textContent = `ל${plug.name} · ${money(plug.variants[0].price)}`;
+            $('#shabbat-cta').href = 'product.html?id=' + encodeURIComponent(plug.id);
+        }
+
+        const t = Array.isArray(E.testimonials) ? E.testimonials : [];
+        $('#reviews').innerHTML = t.map(r => `
+            <figure class="card review">
+                <div class="stars" aria-label="5 מתוך 5 כוכבים">★★★★★</div>
+                <blockquote>${esc(r.text)}</blockquote>
+                <figcaption>${esc(r.author)} <span>· ${esc(r.location)}</span></figcaption>
+            </figure>`).join('');
+        $('#reviews-section').hidden = !t.length;
+
+        const f = Array.isArray(E.faq) ? E.faq : [];
+        $('#faq').innerHTML = f.map(x => `<details class="card"><summary>${esc(x.q)}</summary><p>${esc(x.a)}</p></details>`).join('');
+        $('#faq-section').hidden = !f.length;
+        $('#faq-wa').href = E.waLink('היי, יש לי שאלה');
+    });
+})();

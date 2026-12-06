@@ -3,175 +3,103 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Elyashop — מתגים חכמים ורכיבי בית חכם</title>
-    <meta name="description" content="חנות מקוונת למתגים חכמים, שקעים, חיישנים וציוד בית חכם. התקנה עצמית, ללא קו אפס, תזמוני שבת ומשלוח מהיר.">
-    <meta name="keywords" content="מתגים חכמים, בית חכם, תאורה חכמה, תריסים חכמים, דוד חכם, שעון שבת">
-    <meta name="robots" content="index, follow">
-    <meta name="theme-color" content="#667eea">
-    <meta property="og:title" content="Elyashop — מתגים חכמים ורכיבי בית חכם">
-    <meta property="og:description" content="מתגים חכמים לתאורה, תריסים ודוד. התקנה עצמית, ללא קו אפס, תזמוני שבת.">
+    <title>Elyashop — מתגים חכמים לבית, בלי שיפוץ</title>
+    <meta name="description" content="מתגים חכמים לתאורה, לתריסים ולדוד, בלי קו אפס ועם תזמונים לשבת. משלוח עד הבית ותמיכה בעברית.">
+    <meta name="theme-color" content="#2E6B4A">
+    <meta property="og:title" content="Elyashop — מתגים חכמים לבית, בלי שיפוץ">
+    <meta property="og:description" content="מתגים חכמים לתאורה, לתריסים ולדוד, בלי קו אפס ועם תזמונים לשבת. משלוח עד הבית ותמיכה בעברית.">
     <meta property="og:type" content="website">
-    <meta property="og:image" content="elyashop-logo.png">
-
+    <meta property="og:image" content="images/products/SW-W-RECT-3.jpg">
     <link rel="icon" href="favicon.svg" type="image/svg+xml">
-    <link rel="icon" href="elyashop-logo.png" type="image/png">
-    <link rel="apple-touch-icon" href="elyashop-logo.png">
-
+    <link rel="apple-touch-icon" href="images/logo.jpg">
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link href="https://fonts.googleapis.com/css2?family=Heebo:wght@300;400;500;600;700&display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="css/style.css">
-
-    <!-- Google Analytics 4 -->
+    <link href="https://fonts.googleapis.com/css2?family=Rubik:wght@500;600;700&family=Assistant:wght@400;600;700&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="css/site.css">
     <script async src="https://www.googletagmanager.com/gtag/js?id=G-JYFHZY0Q2X"></script>
-    <script>
-        window.dataLayer = window.dataLayer || [];
-        function gtag(){dataLayer.push(arguments);}
-        gtag('js', new Date());
-        gtag('config', 'G-JYFHZY0Q2X');
-    </script>
+    <script>window.dataLayer=window.dataLayer||[];function gtag(){dataLayer.push(arguments);}gtag('js',new Date());gtag('config','G-JYFHZY0Q2X');</script>
 </head>
 <body>
-    <header class="header">
-        <div class="container">
-            <div class="header-content">
-                <h1 class="logo">
-                    <span class="logo-main" data-content="logoMain">Elyashop</span>
-                    <span class="logo-sub" data-content="logoSub">מתגים חכמים ובית חכם</span>
-                </h1>
-                <div class="contact-info">
-                    <a class="contact-btn" data-wa-link target="_blank" rel="noopener" aria-label="צור קשר בוואטסאפ">
-                        📱 וואטסאפ: <span data-setting="whatsappDisplay">079-694-8073</span>
-                    </a>
+<div id="site-header"></div>
+<main id="main">
+    <div class="wrap">
+        <section class="hero">
+            <div class="hero-text">
+                <p class="pill" data-c="heroBadge">בית חכם בלי שיפוץ</p>
+                <h1><span data-c="heroTitle">הבית שלכם, חכם יותר.</span><br><span data-c="heroTitle2">בלי שיפוץ.</span></h1>
+                <p class="lead" data-c="heroText">מתגים חכמים לתאורה, לתריסים ולדוד שמתקינים בכ-15 דקות, על החיווט הקיים ובלי קו אפס.</p>
+                <div class="actions">
+                    <a class="btn btn-primary" href="shop.html">לכל המוצרים</a>
+                    <a class="btn btn-ghost" href="#install">איך זה עובד?</a>
                 </div>
             </div>
-        </div>
-    </header>
+            <div class="hero-media">
+                <div class="frame"><img id="hero-img" src="images/products/SW-W-RECT-3.jpg" alt="מתג תאורה חכם לבן עם 3 לחצנים" width="440" height="440"></div>
+                <a class="price-tag" id="hero-tag" href="shop.html?cat=lighting">מתג תאורה · 3 לחצנים <b id="hero-price">₪160</b></a>
+            </div>
+        </section>
 
-    <div class="floating-cart">
-        <button type="button" class="floating-cart-btn" data-action="view-cart" aria-label="סל קניות">
-            🛒 <span class="cart-count" id="cart-count">0</span>
-        </button>
+        <section aria-label="למה לקנות אצלנו" style="padding-bottom:56px">
+            <div class="grid-tight" id="trust"></div>
+        </section>
+
+        <section style="padding-bottom:64px">
+            <h2>מה תרצו לשדרג?</h2>
+            <div class="grid" id="cats"></div>
+        </section>
     </div>
 
-    <section class="hero">
-        <div class="container">
-            <div class="hero-content">
-                <h2 class="hero-title" data-content="heroTitle">מתגים חכמים לבית המודרני שלכם</h2>
-                <p class="hero-desc" data-content="heroDesc">גלו את עולם הבית החכם עם מתגים מתקדמים לתאורה, תריסים, דודים ועוד.</p>
-                <div class="hero-features">
-                    <div class="feature" data-content="feature1">✅ אחריות מלאה</div>
-                    <div class="feature" data-content="feature2">🚚 משלוח מהיר</div>
-                    <div class="feature" data-content="feature3">💬 תמיכה בוואטסאפ</div>
-                </div>
+    <section class="band">
+        <div class="wrap section split">
+            <div><img id="shabbat-img" src="images/products/PLUG-SHABBAT.jpg" alt="שעון שבת חכם" width="340" height="340" loading="lazy"></div>
+            <div>
+                <h2 data-c="shabbatTitle">בית חכם ששומר שבת</h2>
+                <p style="font-size:19px;color:var(--muted-2);margin-bottom:20px" data-c="shabbatText"></p>
+                <ul class="checklist">
+                    <li>תזמונים שמתעדכנים אוטומטית לפי זמני השבת והחג</li>
+                    <li>עובד עם מתגי התאורה, הדוד ושעון השבת החכם</li>
+                    <li>אפליקציה בעברית, חינם</li>
+                </ul>
+                <a class="btn btn-dark" id="shabbat-cta" href="shop.html?cat=shabbat">למוצרי השבת</a>
             </div>
         </div>
     </section>
 
-    <main class="products-section">
-        <div class="container">
-            <h2 class="section-title" data-content="productsTitle">המוצרים שלנו</h2>
-            <div id="products-grid" class="products-grid">
-                <p class="loading-products">טוען מוצרים...</p>
-            </div>
-            <div class="view-cart-container">
-                <button type="button" class="view-cart" data-action="view-cart">🛒 צפה בסל וסיים הזמנה</button>
-            </div>
+    <section class="wrap section">
+        <div style="display:flex;justify-content:space-between;align-items:baseline;flex-wrap:wrap;gap:12px;margin-bottom:20px">
+            <h2 style="margin:0">הנמכרים ביותר</h2>
+            <a href="shop.html" style="font-weight:700">לכל המוצרים ←</a>
         </div>
-    </main>
+        <div class="grid" id="featured"><div class="skeleton"></div><div class="skeleton"></div><div class="skeleton"></div><div class="skeleton"></div></div>
+    </section>
 
-    <section class="testimonials-section">
-        <div class="container">
-            <h2 class="section-title" data-content="testimonialsTitle">מה הלקוחות שלנו אומרים?</h2>
-            <div class="testimonials-grid" id="testimonials-grid"></div>
+    <section class="white-band" id="install">
+        <div class="wrap section">
+            <h2 style="margin-bottom:8px" data-c="installTitle">מתקינים בשלושה צעדים</h2>
+            <p class="muted" style="font-size:18px;margin-bottom:32px" data-c="installText"></p>
+            <div class="grid">
+                <div class="step"><div class="step-num">1</div><div><b>מורידים את המתג הישן</b><span class="muted">מנתקים את החשמל בלוח ומוציאים את המתג הקיים מהקיר.</span></div></div>
+                <div class="step"><div class="step-num">2</div><div><b>מחברים את אותם חוטים</b><span class="muted">בלי קו אפס ובלי שינויים בחיווט, לפי הוראות ההתקנה.</span></div></div>
+                <div class="step"><div class="step-num">3</div><div><b>מתחברים לאפליקציה</b><span class="muted">Smart Life או Tuya בעברית, ומגדירים תזמונים ושבת.</span></div></div>
+            </div>
         </div>
     </section>
 
-    <section class="faq-section">
-        <div class="container">
-            <h2 class="section-title" data-content="faqTitle">שאלות נפוצות</h2>
-            <div class="faq-grid" id="faq-grid"></div>
-        </div>
+    <section class="wrap section" id="reviews-section">
+        <h2>מה מספרים הלקוחות</h2>
+        <div class="grid" id="reviews"></div>
     </section>
 
-    <section class="products-section">
-        <div class="container">
-            <section id="summary" class="cart-summary">
-                <div class="summary-card">
-                    <h3 class="summary-title">סיכום ההזמנה</h3>
-                    <div id="cart-items" class="cart-items"><p class="empty-cart">הסל ריק כרגע</p></div>
-                    <div class="totals">
-                        <div class="total-row"><span>סכום פריטים:</span><span id="items-total">₪0</span></div>
-                        <div id="discount-row" class="total-row discount-row" style="display:none"><span>הנחה:</span><span id="discount-amount">-₪0</span></div>
-                        <div class="total-row"><span>משלוח:</span><span id="shipping-cost">₪0</span></div>
-                        <div class="total-row total-final"><span>סך הכול לתשלום:</span><span id="grand-total">₪0</span></div>
-                    </div>
-                    <div class="shipping-note" id="shipping-note">💡 משלוח חינם בהזמנות מעל ₪250</div>
-                    <div class="coupon-section">
-                        <div class="form-group">
-                            <label for="coupon-code">קוד קופון</label>
-                            <div class="coupon-input-wrapper">
-                                <input type="text" id="coupon-code" placeholder="הזן קוד קופון..." maxlength="20" autocomplete="off">
-                                <button type="button" id="apply-coupon" class="btn-coupon">החל</button>
-                            </div>
-                        </div>
-                        <div id="coupon-message" class="coupon-message"></div>
-                    </div>
-                </div>
-
-                <form class="customer-form" id="order-form" novalidate>
-                    <h3>פרטי לקוח</h3>
-                    <div class="form-group">
-                        <label for="customer-name">שם מלא *</label>
-                        <input type="text" id="customer-name" required maxlength="100" autocomplete="name" placeholder="הזן שם מלא">
-                    </div>
-                    <div class="form-group">
-                        <label for="customer-phone">טלפון *</label>
-                        <input type="tel" id="customer-phone" required maxlength="20" autocomplete="tel" placeholder="050-123-4567">
-                    </div>
-                    <div class="form-group">
-                        <label for="customer-address">עיר / כתובת מלאה *</label>
-                        <input type="text" id="customer-address" required maxlength="300" autocomplete="street-address" placeholder="עיר, רחוב, מספר בית">
-                    </div>
-                    <div class="form-group">
-                        <label for="customer-notes">הערות (אופציונלי)</label>
-                        <textarea id="customer-notes" rows="3" maxlength="1000" placeholder="הערות נוספות להזמנה..."></textarea>
-                    </div>
-                    <div class="form-error" id="form-error" role="alert"></div>
-                    <button type="submit" class="wa-submit btn-primary" id="submit-order" data-content="orderButtonText">📱 שלח הזמנה בוואטסאפ</button>
-                    <div id="order-success"></div>
-                </form>
-            </section>
-        </div>
+    <section class="wrap" style="padding-bottom:72px" id="faq-section">
+        <h2 style="text-align:center">שאלות נפוצות</h2>
+        <div class="faq" id="faq"></div>
+        <p style="text-align:center;margin-top:24px">יש עוד שאלה? <a id="faq-wa" href="#" target="_blank" rel="noopener" style="font-weight:700">כתבו לנו בוואטסאפ</a></p>
     </section>
-
-    <footer class="footer">
-        <div class="container">
-            <div class="footer-content">
-                <div class="footer-section">
-                    <h4 data-setting="storeName">Elyashop</h4>
-                    <p data-content="footerDesc">מומחים בציוד בית חכם ומתגים מתקדמים</p>
-                </div>
-                <div class="footer-section">
-                    <h4>יצירת קשר</h4>
-                    <a class="footer-link" data-wa-link target="_blank" rel="noopener">📱 וואטסאפ: <span data-setting="whatsappDisplay">079-694-8073</span></a>
-                    <p data-content="footerHours">🕒 א'-ה' 9:00-18:00</p>
-                </div>
-                <div class="footer-section">
-                    <h4>משלוחים</h4>
-                    <p id="footer-shipping">משלוח חינם מעל ₪250<br>משלוח רגיל: ₪35</p>
-                </div>
-            </div>
-            <div class="footer-bottom">
-                <p id="copyright" data-content="copyright">© 2026 Elyashop - כל הזכויות שמורות</p>
-            </div>
-        </div>
-    </footer>
-
-    <div class="toast" id="toast" role="status" aria-live="polite"></div>
-
-    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.min.js"></script>
-    <script src="js/config.js"></script>
-    <script src="js/store.js"></script>
+</main>
+<div id="site-footer"></div>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.min.js"></script>
+<script src="js/config.js"></script>
+<script src="js/common.js"></script>
+<script src="js/home.js"></script>
 </body>
 </html>

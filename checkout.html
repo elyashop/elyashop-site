@@ -1,0 +1,92 @@
+<!DOCTYPE html>
+<html lang="he" dir="rtl">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>סל וקופה · Elyashop</title>
+    <meta name="description" content="סיום הזמנה ב-Elyashop.">
+    <meta name="robots" content="noindex">
+    <meta name="theme-color" content="#2E6B4A">
+    <meta property="og:title" content="סל וקופה · Elyashop">
+    <meta property="og:description" content="סיום הזמנה ב-Elyashop.">
+    <meta property="og:type" content="website">
+    <meta property="og:image" content="images/products/SW-W-RECT-3.jpg">
+    <link rel="icon" href="favicon.svg" type="image/svg+xml">
+    <link rel="apple-touch-icon" href="images/logo.jpg">
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Rubik:wght@500;600;700&family=Assistant:wght@400;600;700&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="css/site.css">
+    <script async src="https://www.googletagmanager.com/gtag/js?id=G-JYFHZY0Q2X"></script>
+    <script>window.dataLayer=window.dataLayer||[];function gtag(){dataLayer.push(arguments);}gtag('js',new Date());gtag('config','G-JYFHZY0Q2X');</script>
+</head>
+<body>
+<div id="site-header"></div>
+<main id="main" class="wrap" style="padding:32px 24px 64px">
+    <div id="checkout-root">
+        <h1 style="font-size:clamp(28px,4vw,36px)">הסל וסיום ההזמנה</h1>
+        <div class="checkout">
+            <form class="checkout-form" id="order-form" novalidate>
+                <section class="card">
+                    <h2>1. פרטים ליצירת קשר</h2>
+                    <div class="fields">
+                        <label class="field">שם מלא *<input id="f-name" type="text" autocomplete="name" required maxlength="100"></label>
+                        <label class="field">טלפון *<input id="f-phone" type="tel" autocomplete="tel" inputmode="tel" required maxlength="20" placeholder="050-1234567" dir="ltr" style="text-align:right"></label>
+                        <label class="field full">אימייל <small>(לאישור ההזמנה ולקבלה)</small><input id="f-email" type="email" autocomplete="email" maxlength="200" dir="ltr" style="text-align:right"></label>
+                    </div>
+                </section>
+                <section class="card">
+                    <h2>2. משלוח</h2>
+                    <div style="display:grid;gap:10px;margin-bottom:16px" id="delivery-choices">
+                        <label class="choice"><input type="radio" name="delivery" value="delivery" checked><span><b>משלוח עד הבית</b><small id="delivery-note"></small></span><b id="delivery-price"></b></label>
+                        <label class="choice" id="pickup-choice" hidden><input type="radio" name="delivery" value="pickup"><span><b>איסוף עצמי</b><small id="pickup-note"></small></span><b>חינם</b></label>
+                    </div>
+                    <div class="fields" id="address-fields">
+                        <label class="field">עיר *<input id="f-city" type="text" autocomplete="address-level2" maxlength="80"></label>
+                        <label class="field">רחוב ומספר בית *<input id="f-street" type="text" autocomplete="street-address" maxlength="200"></label>
+                    </div>
+                    <label class="field full" style="margin-top:14px">הערות להזמנה <small>(לא חובה)</small><textarea id="f-notes" rows="2" maxlength="1000"></textarea></label>
+                </section>
+                <section class="card">
+                    <h2>3. תשלום</h2>
+                    <div class="pay-note" id="pay-note">
+                        <b style="color:var(--ink)">התשלום מתואם אחרי ההזמנה</b><br>
+                        אחרי שליחת ההזמנה נחזור אליכם בוואטסאפ לתשלום מאובטח באשראי או ב-Bit. ההזמנה יוצאת למשלוח רק אחרי התשלום.
+                    </div>
+                    <label style="display:flex;gap:10px;align-items:flex-start;margin-top:16px;cursor:pointer">
+                        <input type="checkbox" id="f-terms" style="width:20px;height:20px;margin-top:4px;accent-color:var(--green);flex:none">
+                        <span>קראתי ואני מסכים/ה ל<a href="page.html?p=terms" target="_blank">תקנון האתר</a> ול<a href="page.html?p=returns" target="_blank">מדיניות ההחזרות</a></span>
+                    </label>
+                </section>
+            </form>
+
+            <aside class="card summary" aria-labelledby="sum-title">
+                <h2 id="sum-title" style="font-size:21px">ההזמנה שלך</h2>
+                <div id="lines"></div>
+                <div class="coupon-row">
+                    <label class="sr-only" for="f-coupon">קוד קופון</label>
+                    <input id="f-coupon" class="input" placeholder="קוד קופון" maxlength="20" autocomplete="off">
+                    <button type="button" class="btn btn-ghost" id="apply-coupon" style="min-height:46px;padding:0 18px">החלה</button>
+                </div>
+                <div id="coupon-msg" role="status" style="font-size:15px;margin:-8px 0 8px"></div>
+                <div class="totals">
+                    <div><span>סכום ביניים</span><span id="t-items">₪0</span></div>
+                    <div id="t-disc-row" hidden><span>הנחה</span><span id="t-disc" class="msg-ok"></span></div>
+                    <div><span>משלוח</span><span id="t-ship"></span></div>
+                    <div class="grand"><span>לתשלום</span><span id="t-total">₪0</span></div>
+                    <div class="muted" style="font-size:14px">המחירים כוללים מע"מ</div>
+                </div>
+                <p id="free-hint" class="msg-ok" style="font-size:15px;margin:10px 0 0"></p>
+                <div class="form-error" id="form-error" role="alert" style="margin-top:12px"></div>
+                <button type="submit" form="order-form" class="btn btn-primary btn-block" id="submit" style="min-height:56px;font-size:19px;margin-top:6px">שליחת ההזמנה</button>
+            </aside>
+        </div>
+    </div>
+</main>
+<div id="site-footer"></div>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.min.js"></script>
+<script src="js/config.js"></script>
+<script src="js/common.js"></script>
+<script src="js/checkout.js"></script>
+</body>
+</html>
