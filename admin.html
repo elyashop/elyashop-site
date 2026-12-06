@@ -1,0 +1,151 @@
+<!DOCTYPE html>
+<html lang="he" dir="rtl">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="robots" content="noindex, nofollow">
+    <title>ניהול — Elyashop</title>
+    <link rel="icon" href="favicon.svg" type="image/svg+xml">
+    <link href="https://fonts.googleapis.com/css2?family=Heebo:wght@400;500;700&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="css/admin.css">
+</head>
+<body>
+    <!-- התחברות -->
+    <div id="login-view" class="login-wrap" hidden>
+        <form id="login-form" class="card login-card">
+            <h1>Elyashop</h1>
+            <p class="muted">כניסה לניהול החנות</p>
+            <label>אימייל<input type="email" id="login-email" required autocomplete="username"></label>
+            <label>סיסמה<input type="password" id="login-password" required autocomplete="current-password"></label>
+            <div class="error" id="login-error"></div>
+            <button class="btn primary" type="submit">כניסה</button>
+            <a href="index.html" class="muted small">← חזרה לחנות</a>
+        </form>
+    </div>
+
+    <!-- ממשק ניהול -->
+    <div id="app-view" hidden>
+        <header class="topbar">
+            <strong>Elyashop · ניהול</strong>
+            <nav class="tabs" id="tabs">
+                <button data-tab="dashboard" class="active">ראשי</button>
+                <button data-tab="orders">הזמנות</button>
+                <button data-tab="products">מוצרים</button>
+                <button data-tab="coupons">קופונים</button>
+                <button data-tab="content">תוכן האתר</button>
+                <button data-tab="settings">הגדרות</button>
+            </nav>
+            <div class="top-actions">
+                <a href="index.html" target="_blank" class="btn small">צפה בחנות</a>
+                <button id="logout" class="btn small">יציאה</button>
+            </div>
+        </header>
+
+        <main class="main">
+            <!-- ראשי -->
+            <section data-panel="dashboard">
+                <div class="stats" id="stats"></div>
+                <div class="card">
+                    <h2>הזמנות אחרונות</h2>
+                    <div id="recent-orders"></div>
+                </div>
+            </section>
+
+            <!-- הזמנות -->
+            <section data-panel="orders" hidden>
+                <div class="toolbar">
+                    <select id="orders-filter">
+                        <option value="">כל ההזמנות</option>
+                        <option value="new">חדשות</option>
+                        <option value="confirmed">אושרו</option>
+                        <option value="paid">שולמו</option>
+                        <option value="shipped">נשלחו</option>
+                        <option value="delivered">נמסרו</option>
+                        <option value="cancelled">בוטלו</option>
+                    </select>
+                    <input type="search" id="orders-search" placeholder="חיפוש לפי שם, טלפון או מספר הזמנה">
+                    <button class="btn small" id="orders-refresh">רענן</button>
+                </div>
+                <div id="orders-list"></div>
+            </section>
+
+            <!-- מוצרים -->
+            <section data-panel="products" hidden>
+                <div class="toolbar">
+                    <button class="btn primary" id="add-product">+ מוצר חדש</button>
+                </div>
+                <div id="products-list"></div>
+            </section>
+
+            <!-- קופונים -->
+            <section data-panel="coupons" hidden>
+                <div class="card">
+                    <h2>קופון חדש</h2>
+                    <form id="coupon-form" class="grid-form">
+                        <label>קוד<input id="c-code" required maxlength="20" placeholder="WELCOME10"></label>
+                        <label>סוג
+                            <select id="c-kind"><option value="percent">אחוז הנחה</option><option value="fixed">סכום קבוע (₪)</option></select>
+                        </label>
+                        <label>גובה ההנחה<input id="c-amount" type="number" min="0.01" step="0.01" required></label>
+                        <label>מינימום הזמנה (₪)<input id="c-min" type="number" min="0" step="1" value="0"></label>
+                        <label>מקסימום שימושים<input id="c-max" type="number" min="1" placeholder="ללא הגבלה"></label>
+                        <label>תוקף עד<input id="c-exp" type="date"></label>
+                        <button class="btn primary" type="submit">הוסף קופון</button>
+                    </form>
+                </div>
+                <div class="card"><h2>קופונים קיימים</h2><div id="coupons-list"></div></div>
+            </section>
+
+            <!-- תוכן -->
+            <section data-panel="content" hidden>
+                <div class="card">
+                    <h2>טקסטים באתר</h2>
+                    <div id="content-fields" class="grid-form"></div>
+                </div>
+                <div class="card">
+                    <h2>שאלות נפוצות</h2>
+                    <div id="faq-editor"></div>
+                    <button class="btn small" id="add-faq">+ שאלה</button>
+                </div>
+                <div class="card">
+                    <h2>המלצות לקוחות</h2>
+                    <div id="testimonials-editor"></div>
+                    <button class="btn small" id="add-testimonial">+ המלצה</button>
+                </div>
+                <div class="sticky-save">
+                    <button class="btn primary big" id="save-content">💾 שמור — יופיע באתר מיד</button>
+                </div>
+            </section>
+
+            <!-- הגדרות -->
+            <section data-panel="settings" hidden>
+                <div class="card">
+                    <h2>הגדרות חנות</h2>
+                    <form id="settings-form" class="grid-form">
+                        <label>שם החנות<input id="s-storeName" required></label>
+                        <label>וואטסאפ להזמנות (בינלאומי, בלי +)<input id="s-whatsapp" required placeholder="972501234567"></label>
+                        <label>וואטסאפ לתצוגה באתר<input id="s-whatsappDisplay" required placeholder="050-123-4567"></label>
+                        <label>מחיר משלוח (₪)<input id="s-shippingCost" type="number" min="0" step="1" required></label>
+                        <label>משלוח חינם מעל (₪)<input id="s-freeShippingFrom" type="number" min="0" step="1" required></label>
+                        <button class="btn primary" type="submit">שמור הגדרות</button>
+                    </form>
+                </div>
+                <div class="card">
+                    <h2>חשבון</h2>
+                    <p class="muted">מחובר כ: <span id="me-email"></span></p>
+                    <form id="password-form" class="grid-form">
+                        <label>סיסמה חדשה<input type="password" id="new-password" minlength="10" required autocomplete="new-password"></label>
+                        <button class="btn" type="submit">החלף סיסמה</button>
+                    </form>
+                </div>
+            </section>
+        </main>
+    </div>
+
+    <div class="toast" id="toast"></div>
+
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.min.js"></script>
+    <script src="js/config.js"></script>
+    <script src="js/admin.js"></script>
+</body>
+</html>
