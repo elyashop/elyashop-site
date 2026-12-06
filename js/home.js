@@ -10,7 +10,7 @@
         const trust = [
             ['אחריות מלאה', s.warranty && !/^\[/.test(s.warranty) ? s.warranty : 'על כל המוצרים'],
             ['משלוח עד הבית', `חינם בהזמנה מעל ${money(s.freeShippingFrom)}`],
-            ['בלי קו אפס', 'עובד על החיווט הקיים'],
+            ['מתגי תאורה בלי קו אפס', 'עובדים על החיווט הקיים'],
             ['תמיכה בעברית', 'בוואטסאפ, גם אחרי הקנייה']
         ];
         $('#trust').innerHTML = trust.map(([t, x]) => `<div class="card trust-item"><div class="trust-icon">${CHECK}</div><div><b>${esc(t)}</b><span>${esc(x)}</span></div></div>`).join('');
