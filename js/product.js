@@ -93,6 +93,7 @@
             st.pi = Number(b.dataset.color);
             const nv = st.members[st.pi].variants.findIndex(x => x.option === old);
             st.vi = nv >= 0 ? nv : 0;
+            try { history.replaceState(null, '', 'product.html?id=' + encodeURIComponent(st.members[st.pi].id)); } catch (err) { /* ignore */ }
         } else if (b.dataset.opt !== undefined) st.vi = Number(b.dataset.opt);
         else if (b.dataset.qty !== undefined) st.qty = Math.min(99, Math.max(1, st.qty + Number(b.dataset.qty)));
         else {
@@ -111,7 +112,7 @@
             $('#pdp').innerHTML = '<div class="card empty"><h1 style="font-size:28px">המוצר לא נמצא</h1><p>ייתכן שהוא כבר לא נמכר.</p><a class="btn btn-primary" href="shop.html">לכל המוצרים</a></div>';
             return;
         }
-        st.members = E.products.filter(x => (x.group_id || x.id) === (p.group_id || p.id));
+        st.members = E.siblings(p);
         st.pi = st.members.indexOf(p);
         const want = E.param('v');
         const vi = want ? p.variants.findIndex(x => x.id === want) : -1;

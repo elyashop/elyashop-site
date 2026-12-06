@@ -23,8 +23,10 @@
             return `<a class="card cat-card" href="shop.html?cat=${cat.id}"><img src="${esc(cat.img)}" alt="" loading="lazy" width="400" height="300"><div><b>${esc(cat.name)}</b><span>${inCat.length === 1 ? 'מוצר אחד' : inCat.length + ' מוצרים'} · החל מ-${money(min)}</span></div></a>`;
         }).join('');
 
-        const featured = groups.filter(g => g.featured).slice(0, 8);
-        $('#featured').innerHTML = (featured.length ? featured : groups.slice(0, 4)).map(E.productCard).join('');
+        // המסומנים "בנמכרים ביותר" קודם, ומשלימים לשורות מלאות של 4
+        const featured = [...groups.filter(g => g.featured), ...groups.filter(g => !g.featured)];
+        const count = Math.min(8, Math.max(4, Math.ceil(groups.filter(g => g.featured).length / 4) * 4));
+        $('#featured').innerHTML = featured.slice(0, count).map(E.productCard).join('');
 
         // הגיבור: המחיר האמיתי של המתג הלבן ב-3 לחצנים, אם קיים
         const hv = E.products.flatMap(p => p.variants.map(v => ({ p, v }))).find(x => x.v.sku === 'SW-W-RECT-3');

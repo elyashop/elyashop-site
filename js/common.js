@@ -59,25 +59,20 @@
             })).filter(p => p.variants.length);
             return E.products;
         },
+        // כל מוצר מוצג ככרטיס נפרד (לבן ושחור בנפרד). group_id מקשר בין צבעים בעמוד המוצר.
+        siblings(p) { return E.products.filter(x => (x.group_id || x.id) === (p.group_id || p.id)); },
         groups(list = E.products) {
-            const map = new Map();
-            for (const p of list) {
-                const g = p.group_id || p.id;
-                if (!map.has(g)) map.set(g, []);
-                map.get(g).push(p);
-            }
-            return Array.from(map.values()).map(members => {
-                const first = members[0];
-                const prices = members.flatMap(m => m.variants.map(v => v.price));
+            return list.map(p => {
+                const prices = p.variants.map(v => v.price);
                 const min = Math.min(...prices), max = Math.max(...prices);
+                const others = E.siblings(p).filter(x => x !== p && COLOR_HEX[x.color]);
                 return {
-                    id: first.id, members, first,
-                    name: members.length > 1 ? first.name.replace(/\s*(לבן|שחור),?/, '').replace(/\s+,/, ',').replace(/[,\s]+$/, '').trim() : first.name,
-                    category: first.category, featured: members.some(m => m.featured), badge: first.badge,
-                    img: first.image_url || first.variants[0].image_url,
+                    id: p.id, members: [p], first: p, name: p.name,
+                    category: p.category, featured: p.featured, badge: p.badge,
+                    img: p.image_url || p.variants[0].image_url,
                     minPrice: min, hasRange: min !== max,
-                    colors: members.map(m => m.color).filter(c => COLOR_HEX[c]),
-                    optionsNote: first.variants.length > 1 ? first.variants[0].option + ' עד ' + first.variants[first.variants.length - 1].option : ''
+                    colors: others.length && COLOR_HEX[p.color] ? [p.color, ...others.map(x => x.color)] : [],
+                    optionsNote: p.variants.length > 1 ? p.variants[0].option + ' עד ' + p.variants[p.variants.length - 1].option : ''
                 };
             });
         },
@@ -175,7 +170,7 @@
 
         productCard(g) {
             const swatches = g.colors.length > 1
-                ? `<div class="swatches" aria-label="צבעים: ${E.esc(g.colors.join(', '))}">${g.colors.map(c => `<span class="swatch-dot" style="background:${COLOR_HEX[c]}"></span>`).join('')}</div>` : '';
+                ? `<div class="swatches" aria-label="זמין בצבעים: ${E.esc(g.colors.join(', '))}">${g.colors.map(c => `<span class="swatch-dot" style="background:${COLOR_HEX[c]}"></span>`).join('')}</div>` : '';
             const single = g.members.length === 1 && g.first.variants.length === 1;
             return `
             <article class="card product-card">
