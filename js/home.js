@@ -39,6 +39,7 @@
         if (plug) {
             $('#shabbat-cta').textContent = `ל${plug.name} · ${money(plug.variants[0].price)}`;
             $('#shabbat-cta').href = 'product?id=' + encodeURIComponent(plug.id);
+            if (plug.image_url) $('#shabbat-img').src = plug.image_url;
         }
 
         // ביקורות אמיתיות שאישרת בפאנל, ואחריהן ההמלצות מעמוד התוכן
