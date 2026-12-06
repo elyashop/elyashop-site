@@ -531,6 +531,11 @@
                 <input data-p="images" type="hidden" value="${esc(JSON.stringify(p.images || []))}">
                 <div class="gal" data-gallery>${galleryThumbs(p.images || [])}</div>
                 <button type="button" class="btn small" data-upload="gallery">📷 הוספת תמונות</button>
+                <div class="small muted" style="margin-top:10px">סרטון בעמוד המוצר (MP4, עד 50MB)</div>
+                <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+                    <input data-p="video_url" value="${esc(p.video_url || '')}" placeholder="קישור לסרטון" style="flex:1;min-width:220px">
+                    <button type="button" class="btn small" data-upload="video">🎬 העלאת סרטון</button>
+                </div>
             </div>
             <div class="variants">
                 <table>
@@ -647,7 +652,30 @@
         if (error) throw error;
         return db.storage.from('product-images').getPublicUrl(path).data.publicUrl;
     }
+    async function uploadVideo(btn) {
+        const card = btn.closest('.product');
+        const inp = document.createElement('input');
+        inp.type = 'file'; inp.accept = 'video/mp4,video/webm';
+        const file = await new Promise(res => { inp.onchange = () => res(inp.files[0]); inp.click(); });
+        if (!file) return;
+        if (file.size > 50 * 1024 * 1024) { toast('הסרטון גדול מ-50MB', true); return; }
+        const old = btn.textContent;
+        btn.disabled = true; btn.textContent = 'מעלה סרטון...';
+        try {
+            const ext = /webm/.test(file.type) ? 'webm' : 'mp4';
+            const path = `videos/${card.dataset.pid.replace(/[^A-Za-z0-9_-]/g, '_')}-${Date.now().toString(36)}.${ext}`;
+            const { error } = await db.storage.from('product-images').upload(path, file, { contentType: file.type || 'video/mp4', cacheControl: '31536000' });
+            if (error) throw error;
+            $('[data-p="video_url"]', card).value = db.storage.from('product-images').getPublicUrl(path).data.publicUrl;
+            await saveProduct(card);
+        } catch (err) {
+            fail(err, 'העלאת הסרטון');
+        } finally {
+            btn.disabled = false; btn.textContent = old;
+        }
+    }
     async function uploadImage(btn) {
+        if (btn.dataset.upload === 'video') return uploadVideo(btn);
         const card = btn.closest('.product');
         const isGallery = btn.dataset.upload === 'gallery';
         const files = (await pickFiles(isGallery)).filter(f => /^image\//.test(f.type));
@@ -707,6 +735,7 @@
             badge: val('badge').value.trim() || null,
             featured: val('featured').checked,
             images: JSON.parse(val('images').value || '[]'),
+            video_url: val('video_url').value.trim() || null,
             features: val('features').value.split('\n').map(x => x.trim()).filter(Boolean),
             specs: val('specs').value.split('\n').map(x => x.split(/:\s*/)).filter(x => x.length >= 2 && x[0].trim())
                 .map(x => [x[0].trim(), x.slice(1).join(': ').trim()]),

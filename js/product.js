@@ -15,11 +15,21 @@
         // גלריה: תמונת הדגם שנבחר, התמונה הראשית ותמונות נוספות של המוצר
         const gallery = [...new Set([v.image_url, p.image_url, ...(Array.isArray(p.images) ? p.images : [])].filter(Boolean))];
         if (!gallery.length) gallery.push(E.NO_IMG);
-        if (st.img >= gallery.length) st.img = 0;
-        const thumbs = gallery.length > 1 ? gallery.map((src, i) => `
+        // סרטון המוצר מופיע כפריט אחרון בגלריה
+        const video = p.video_url || '';
+        const items = video ? [...gallery, video] : gallery;
+        if (st.img >= items.length) st.img = 0;
+        const isVid = st.img === gallery.length && !!video;
+        const thumbs = items.length > 1 ? items.map((src, i) => i === gallery.length ? `
+            <button type="button" class="thumb-video" data-key="img-${i}" data-img="${i}" aria-pressed="${i === st.img}" aria-label="סרטון המוצר">
+                <img src="${esc(gallery[0])}" alt="" ${E.IMG_ERR}><span aria-hidden="true">▶</span>
+            </button>` : `
             <button type="button" data-key="img-${i}" data-img="${i}" aria-pressed="${i === st.img}" aria-label="תמונה ${i + 1} מתוך ${gallery.length}">
                 <img src="${esc(src)}" alt="" ${E.IMG_ERR}>
             </button>`).join('') : '';
+        const main = isVid
+            ? `<video src="${esc(video)}" poster="${esc(gallery[0])}" controls playsinline autoplay muted preload="metadata" aria-label="סרטון ${esc(p.name)}"></video>`
+            : `<img src="${esc(gallery[st.img])}" alt="${esc(p.name + ' — ' + v.option)}" width="600" height="600" ${E.IMG_ERR}>`;
 
         const colors = st.members.length > 1 ? `
             <div class="opt-label">צבע: ${esc(p.color || '')}</div>
@@ -38,7 +48,7 @@
         $('#pdp').innerHTML = `
         <div class="pdp">
             <div class="pdp-media">
-                <div class="card main"><img src="${esc(gallery[st.img])}" alt="${esc(p.name + ' — ' + v.option)}" width="600" height="600" ${E.IMG_ERR}></div>
+                <div class="card main">${main}</div>
                 ${thumbs ? `<div class="thumbs">${thumbs}</div>` : ''}
             </div>
             <div class="pdp-info">
