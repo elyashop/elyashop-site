@@ -1,0 +1,169 @@
+// Elyashop admin actions for WhatsApp and marketing. Only signed-in store admins may call it.
+// POST { action: "send", phone, text }            -> sends a WhatsApp reply as the store and pauses the bot in that chat
+// POST { action: "marketing", goal, channels, productIds, tone, notes } -> ad / post / broadcast drafts from the store's data
+import { createClient } from "npm:@supabase/supabase-js@2";
+
+const env = (k: string) => Deno.env.get(k) ?? "";
+const GRAPH = `https://graph.facebook.com/${env("WA_GRAPH_VERSION") || "v23.0"}`;
+const admin = createClient(env("SUPABASE_URL"), env("SUPABASE_SERVICE_ROLE_KEY"), { auth: { persistSession: false } });
+const cors = {
+  "Access-Control-Allow-Origin": "*",
+  "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type",
+  "Access-Control-Allow-Methods": "POST, OPTIONS",
+};
+const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { ...cors, "Content-Type": "application/json" } });
+
+Deno.serve(async (req) => {
+  if (req.method === "OPTIONS") return new Response("ok", { headers: cors });
+  if (req.method !== "POST") return json({ error: "method not allowed" }, 405);
+
+  // Who is calling? Use their own token and the existing is_admin() check.
+  const auth = req.headers.get("Authorization") ?? "";
+  let anonKey = env("SUPABASE_ANON_KEY");
+  if (!anonKey) { try { anonKey = Object.values(JSON.parse(env("SUPABASE_PUBLISHABLE_KEYS") || "{}"))[0] as string; } catch { /* ignore */ } }
+  if (!auth.startsWith("Bearer ")) return json({ error: "צריך להתחבר" }, 401);
+  const asUser = createClient(env("SUPABASE_URL"), anonKey, {
+    global: { headers: { Authorization: auth } }, auth: { persistSession: false },
+  });
+  const { data: isAdmin } = await asUser.rpc("is_admin");
+  if (isAdmin !== true) return json({ error: "רק מנהל החנות יכול לבצע פעולה זו" }, 403);
+
+  let body: any;
+  try { body = await req.json(); } catch { return json({ error: "bad json" }, 400); }
+  try {
+    if (body.action === "send") return json(await sendReply(String(body.phone ?? ""), String(body.text ?? "")));
+    if (body.action === "marketing") return json(await marketing(body));
+    return json({ error: "unknown action" }, 400);
+  } catch (err) {
+    console.log("[wa-admin] error", String(err));
+    return json({ error: String((err as Error)?.message ?? err) }, 500);
+  }
+});
+
+async function sendReply(phone: string, text: string) {
+  text = text.trim();
+  if (!phone || !text) throw new Error("חסר מספר או טקסט");
+  const isPhone = /^\d+$/.test(phone);
+  const res = await fetch(`${GRAPH}/${env("WA_PHONE_NUMBER_ID")}/messages`, {
+    method: "POST",
+    signal: AbortSignal.timeout(15_000),
+    headers: { Authorization: `Bearer ${env("WA_ACCESS_TOKEN")}`, "Content-Type": "application/json" },
+    body: JSON.stringify({ messaging_product: "whatsapp", ...(isPhone ? { to: phone } : { recipient: phone }), type: "text", text: { body: text.slice(0, 4000) } }),
+  });
+  const j = await res.json().catch(() => ({}));
+  const wamid = j?.messages?.[0]?.id ?? null;
+  if (!wamid) {
+    const code = j?.error?.code;
+    const why = code === 131047 || code === 131026
+      ? "עברו יותר מ-24 שעות מההודעה האחרונה של הלקוח, ו-WhatsApp מאפשר אז רק הודעת תבנית מאושרת."
+      : code === 131030 ? "המספר לא ברשימת הנמענים לבדיקה (במצב ניסיון)." : (j?.error?.message ?? "השליחה נכשלה");
+    throw new Error(why);
+  }
+  const { data: cfgRow } = await admin.from("site_config").select("value").eq("key", "whatsapp_bot").maybeSingle();
+  const pause = Number(cfgRow?.value?.humanPauseHours ?? 12);
+  await admin.from("wa_messages").insert({ phone, direction: "out_owner", body: text, wa_message_id: wamid, meta: { via: "dashboard" } });
+  await admin.from("wa_conversations").update({
+    mode: "human", human_until: new Date(Date.now() + pause * 3600_000).toISOString(), updated_at: new Date().toISOString(),
+  }).eq("phone", phone);
+  return { ok: true };
+}
+
+const GOALS: Record<string, string> = {
+  sale: "מבצע / הנחה לזמן מוגבל",
+  launch: "השקת מוצר או הכרת מוצר",
+  shabbat: "בית חכם ששומר שבת, לקראת שבת וחגים",
+  trust: "בניית אמון: התקנה פשוטה, בלי קו אפס, תמיכה בעברית",
+  retarget: "החזרת מתעניינים שלא קנו",
+};
+const CHANNELS: Record<string, string> = {
+  fb_ad: "מודעה בפייסבוק/אינסטגרם עם כפתור 'שליחת הודעה בוואטסאפ' (כותרת עד 40 תווים, טקסט ראשי עד 3 שורות קצרות)",
+  post: "פוסט אורגני לפייסבוק/אינסטגרם (טקסט מלא + 3-6 האשטגים בעברית)",
+  story: "סטורי (עד 2 שורות טקסט גדולות על התמונה + הנחיה קצרה ללחיצה)",
+  broadcast: "הודעת תפוצה בוואטסאפ ללקוחות שהסכימו לקבל עדכונים (קצרה, אישית, עם קריאה לפעולה)",
+};
+
+async function marketing(b: any) {
+  const goal = GOALS[b.goal] ?? String(b.goal ?? "").slice(0, 200);
+  const channels: string[] = (Array.isArray(b.channels) ? b.channels : ["fb_ad"]).filter((c: string) => CHANNELS[c]).slice(0, 4);
+  if (!channels.length) throw new Error("לא נבחר ערוץ");
+  const ids: string[] = Array.isArray(b.productIds) ? b.productIds.slice(0, 6) : [];
+
+  let q = admin.from("products").select("id,name,description,features,product_variants(option,price,compare_at_price,active)").eq("active", true).order("sort_order");
+  if (ids.length) q = q.in("id", ids);
+  const [{ data: products }, { data: cfg }, { data: asked }] = await Promise.all([
+    q,
+    admin.from("site_config").select("key,value").in("key", ["settings", "faq"]),
+    admin.from("wa_messages").select("body").eq("direction", "in").gte("created_at", new Date(Date.now() - 45 * 86400_000).toISOString())
+      .order("id", { ascending: false }).limit(150),
+  ]);
+  const m = Object.fromEntries((cfg ?? []).map((r: any) => [r.key, r.value]));
+  const s = m.settings ?? {};
+  const productText = (products ?? []).map((p: any) => {
+    const v = (p.product_variants ?? []).filter((x: any) => x.active !== false)
+      .map((x: any) => `${x.option} ₪${x.price}${x.compare_at_price ? ` (במקום ₪${x.compare_at_price})` : ""}`).join(", ");
+    return `- ${p.name}: ${p.description} | ${v} | ${(p.features ?? []).join("; ")}`;
+  }).join("\n");
+  const customerVoice = (asked ?? []).map((r: any) => String(r.body).slice(0, 200)).filter((t: string) => t && !t.startsWith("[")).join("\n");
+
+  const system = `אתה קופירייטר ישראלי מנוסה לחנות אונליין קטנה בשם ${s.storeName || "Elyashop"} (${s.siteUrl || "https://www.elyashop.net"}) שמוכרת מתגים ומוצרי בית חכם.
+כתוב בעברית טבעית, חמה וקצרה, בגובה העיניים. בלי סופרלטיבים ריקים, בלי הבטחות שאי אפשר לעמוד בהן, ובלי להמציא מחירים, הנחות, קופונים או מועדים שלא מופיעים כאן.
+${b.notes ? `הנחיות מבעל החנות: ${String(b.notes).slice(0, 600)}\n` : ""}טון: ${String(b.tone || "חם ופשוט").slice(0, 80)}.
+מטרה: ${goal}.
+משלוח: ₪${s.shippingCost ?? "?"}, חינם מעל ₪${s.freeShippingFrom ?? "?"}. וואטסאפ: ${s.whatsappDisplay || ""}.
+
+מוצרים:
+${productText}
+
+שאלות נפוצות באתר:
+${(m.faq ?? []).map((f: any) => `- ${f.q} ${f.a}`).join("\n")}
+
+מה לקוחות כתבו לנו בוואטסאפ לאחרונה (השתמש כדי להבין מה מעניין ומדאיג אותם; אל תצטט פרטים מזהים):
+${customerVoice || "(עדיין אין הודעות)"}`;
+
+  const ask = `כתוב 3 גרסאות שונות זו מזו לכל אחד מהערוצים האלה:
+${channels.map((c) => `- ${c}: ${CHANNELS[c]}`).join("\n")}
+לכל גרסה: headline (כותרת קצרה, ריק אם לא רלוונטי לערוץ), text (הטקסט המלא), cta (כפתור/קריאה לפעולה), image (רעיון קצר לתמונה או לסרטון בעברית).
+בנוסף insights: עד 5 נקודות קצרות על מה שלקוחות שואלים או מתלבטים לגביו, ואיך לנצל את זה בשיווק.`;
+
+  const schema = {
+    type: "OBJECT",
+    properties: {
+      insights: { type: "ARRAY", items: { type: "STRING" } },
+      items: {
+        type: "ARRAY",
+        items: {
+          type: "OBJECT",
+          properties: { channel: { type: "STRING" }, headline: { type: "STRING" }, text: { type: "STRING" }, cta: { type: "STRING" }, image: { type: "STRING" } },
+          required: ["channel", "text"],
+        },
+      },
+    },
+    required: ["items"],
+  };
+
+  const { data: botCfg } = await admin.from("site_config").select("value").eq("key", "whatsapp_bot").maybeSingle();
+  const models = [botCfg?.value?.model || "gemini-flash-latest", botCfg?.value?.fallbackModel || "gemini-flash-lite-latest"];
+  let lastErr = "";
+  for (const model of models) {
+    const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`, {
+      method: "POST",
+      signal: AbortSignal.timeout(45_000),
+      headers: { "Content-Type": "application/json", "x-goog-api-key": env("GEMINI_API_KEY") },
+      body: JSON.stringify({
+        systemInstruction: { parts: [{ text: system }] },
+        contents: [{ role: "user", parts: [{ text: ask }] }],
+        generationConfig: { temperature: 0.9, maxOutputTokens: 4096, responseMimeType: "application/json", responseSchema: schema },
+      }),
+    });
+    const j = await res.json().catch(() => ({}));
+    if (!res.ok) { lastErr = j?.error?.message ?? `HTTP ${res.status}`; continue; }
+    const text = (j.candidates?.[0]?.content?.parts ?? []).map((p: any) => p.text ?? "").join("");
+    try {
+      const out = JSON.parse(text);
+      return { insights: out.insights ?? [], items: (out.items ?? []).filter((i: any) => i?.text) };
+    } catch { lastErr = "תשובה לא תקינה מה-AI"; }
+  }
+  throw new Error(lastErr.includes("quota") || lastErr.includes("RESOURCE_EXHAUSTED")
+    ? "נגמרה המכסה החינמית של ה-AI להיום. נסה שוב מחר, או עבור למסלול בתשלום."
+    : `ה-AI לא הצליח לכתוב כרגע (${lastErr})`);
+}

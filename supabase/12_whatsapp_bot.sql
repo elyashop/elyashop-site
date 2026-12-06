@@ -1,0 +1,5 @@
+-- בוט וואטסאפ: כבר הורץ על הפרויקט. שמור כאן לתיעוד.
+-- טבלאות: wa_conversations (שיחה לכל לקוח), wa_messages (כל הודעה).
+-- הגדרות הבוט: site_config, המפתח 'whatsapp_bot' (לא קריא לציבור).
+-- פונקציות שרת (רק service_role): _wa_secret, _wa_customer_orders, _wa_notify_handoff.
+-- הקוד של פונקציות ה-Edge נמצא ב-supabase/functions.
