@@ -1,0 +1,10 @@
+User-agent: *
+Allow: /
+Disallow: /admin
+Disallow: /slip
+Disallow: /checkout
+Disallow: /review
+Disallow: /tools/
+Disallow: /supabase/
+
+Sitemap: https://www.elyashop.net/sitemap.xml
