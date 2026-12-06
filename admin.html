@@ -7,7 +7,7 @@
     <link rel="icon" href="favicon.ico" sizes="any">
     <title>ניהול — Elyashop</title>
     <link href="https://fonts.googleapis.com/css2?family=Rubik:wght@500;600;700&family=Assistant:wght@400;600;700&display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="css/admin.css?v=202612062323">
+    <link rel="stylesheet" href="css/admin.css?v=202612070100">
 </head>
 <body>
     <!-- התחברות -->
@@ -34,6 +34,7 @@
                 <button data-tab="products"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 8l-9-5-9 5 9 5 9-5z"/><path d="M3 8v8l9 5 9-5V8"/><path d="M12 13v8"/></svg><span>מוצרים</span><b class="nav-badge" data-badge="products" hidden></b></button>
                 <button data-tab="coupons"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 9a3 3 0 0 0 0 6v3a1 1 0 0 0 1 1h16a1 1 0 0 0 1-1v-3a3 3 0 0 1 0-6V6a1 1 0 0 0-1-1H4a1 1 0 0 0-1 1z"/><path d="M9 9h.01M15 15h.01M15 9l-6 6"/></svg><span>קופונים</span><b class="nav-badge" data-badge="coupons" hidden></b></button>
                 <button data-tab="reviews"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l2.8 5.7 6.2.9-4.5 4.4 1 6.2L12 17.3 6.5 20.2l1-6.2L3 9.6l6.2-.9z"/></svg><span>ביקורות</span><b class="nav-badge" data-badge="reviews" hidden></b></button>
+                <button data-tab="whatsapp"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 21l1.6-4.8A8.5 8.5 0 1 1 8 19.5z"/><path d="M9 10h.01M12 10h.01M15 10h.01"/></svg><span>וואטסאפ ושיווק</span><b class="nav-badge" data-badge="whatsapp" hidden></b></button>
                 <button data-tab="messages"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a9 9 0 0 1-13.5 7.8L3 21l1.2-4.5A9 9 0 1 1 21 12z"/></svg><span>תבניות הודעה</span><b class="nav-badge" data-badge="messages" hidden></b></button>
                 <button data-tab="content"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 4h16v16H4z"/><path d="M8 8h8M8 12h8M8 16h5"/></svg><span>תוכן האתר</span><b class="nav-badge" data-badge="content" hidden></b></button>
                 <button data-tab="settings"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg><span>הגדרות</span><b class="nav-badge" data-badge="settings" hidden></b></button>
@@ -140,6 +141,89 @@
                 <div id="reviews-list"></div>
             </section>
 
+            <!-- וואטסאפ ושיווק -->
+            <section data-panel="whatsapp" hidden>
+                <div class="dash-head">
+                    <div class="seg" id="wa-seg" role="tablist" aria-label="וואטסאפ ושיווק">
+                        <button data-wa="chats" class="on">💬 שיחות</button><button data-wa="bot">🤖 הבוט</button><button data-wa="studio">✨ סטודיו שיווק</button>
+                    </div>
+                    <span class="muted small" id="wa-status"></span>
+                </div>
+
+                <!-- שיחות -->
+                <div data-wa-panel="chats">
+                    <div class="kpis" id="wa-kpis"></div>
+                    <div class="wa-chat">
+                        <div class="card wa-list">
+                            <div class="toolbar"><input type="search" id="wa-search" placeholder="חיפוש לפי שם או מספר"><button class="btn small" id="wa-refresh">רענן</button></div>
+                            <div class="chips" id="wa-filter"><button data-f="" class="on">הכל</button><button data-f="human">ממתינות לך</button><button data-f="bot">הבוט עונה</button></div>
+                            <div id="wa-convs"></div>
+                        </div>
+                        <div class="card wa-thread" id="wa-thread">
+                            <p class="muted">בחר שיחה מהרשימה.</p>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- הגדרות הבוט -->
+                <div data-wa-panel="bot" hidden>
+                    <div class="card">
+                        <h2>מצב הבוט</h2>
+                        <form id="wa-bot-form" class="grid-form">
+                            <label style="flex-direction:row;align-items:center;gap:.5rem" class="wide"><input id="wb-enabled" type="checkbox" style="width:auto"> הבוט פעיל ועונה ללקוחות</label>
+                            <label style="flex-direction:row;align-items:center;gap:.5rem" class="wide"><input id="wb-pauseOnShabbat" type="checkbox" style="width:auto"> לא לענות בשבת (שישי 15:30 עד מוצאי שבת 19:45, בקירוב)</label>
+                            <label>מכסת תשובות בחודש<input id="wb-monthlyReplyCap" type="number" min="0" max="1000" step="10"><span class="muted small" style="font-weight:400">Meta נותנת 1,000 בחינם לחודש</span></label>
+                            <label>כמה שעות הבוט שותק אחרי שאתה עונה<input id="wb-humanPauseHours" type="number" min="1" max="168" step="1"></label>
+                            <label class="wide">הודעה כשהבוט מעביר אליך שיחה<input id="wb-handoffMessage"></label>
+                            <label class="wide">הודעה כשנגמרה המכסה החודשית<input id="wb-capReachedMessage"></label>
+                        </form>
+                    </div>
+                    <div class="card">
+                        <h2>מה עוד הבוט צריך לדעת</h2>
+                        <p class="muted small">הבוט כבר מכיר את המוצרים, המחירים, השאלות הנפוצות, המשלוחים וההחזרות מהאתר. כאן אפשר להוסיף כל דבר נוסף, במילים פשוטות. למשל: "מתגי התריס מתאימים למנוע של 230V", "בחגים אין משלוחים", "מבצע: 10% על מתג שני".</p>
+                        <textarea id="wb-extraKnowledge" rows="8" placeholder="כל שורה – עובדה אחת"></textarea>
+                        <div id="wb-missing" style="margin-top:.8rem"></div>
+                    </div>
+                    <div class="sticky-save"><button class="btn primary big" id="wa-bot-save">💾 שמירה. הבוט משתמש בזה מההודעה הבאה</button></div>
+                </div>
+
+                <!-- סטודיו שיווק -->
+                <div data-wa-panel="studio" hidden>
+                    <div class="card">
+                        <h2>מה נכתוב היום?</h2>
+                        <p class="muted small">ה-AI משתמש במוצרים ובמחירים מהאתר, ובמה שלקוחות שאלו בוואטסאפ לאחרונה. הוא לא ממציא הנחות. אם יש מבצע, כתוב אותו בהנחיות.</p>
+                        <div class="grid-form">
+                            <label>מטרה
+                                <select id="ms-goal">
+                                    <option value="trust">היכרות ואמון: התקנה פשוטה, בלי קו אפס</option>
+                                    <option value="sale">מבצע / הנחה</option>
+                                    <option value="launch">הכרת מוצר מסוים</option>
+                                    <option value="shabbat">שבת וחגים</option>
+                                    <option value="retarget">החזרת מתעניינים שלא קנו</option>
+                                </select>
+                            </label>
+                            <label>טון<input id="ms-tone" value="חם, פשוט ובגובה העיניים"></label>
+                            <div class="wide"><span class="ms-label">איפה זה יתפרסם</span>
+                                <div class="chips" id="ms-channels">
+                                    <button type="button" data-ch="fb_ad" class="on">מודעה בפייסבוק/אינסטגרם</button>
+                                    <button type="button" data-ch="post">פוסט</button>
+                                    <button type="button" data-ch="story">סטורי</button>
+                                    <button type="button" data-ch="broadcast">הודעת תפוצה בוואטסאפ</button>
+                                </div>
+                            </div>
+                            <div class="wide"><span class="ms-label">על אילו מוצרים (בלי בחירה = על החנות כולה)</span>
+                                <div class="chips" id="ms-products"></div>
+                            </div>
+                            <label class="wide">הנחיות נוספות (לא חובה)<textarea id="ms-notes" rows="2" placeholder="למשל: מבצע 10% עד סוף החודש עם הקוד WINTER10 · לקראת חנוכה · לפנות למשפחות דתיות"></textarea></label>
+                            <button class="btn primary big" id="ms-go" type="button">✨ כתוב לי</button>
+                        </div>
+                    </div>
+                    <div id="ms-insights"></div>
+                    <div id="ms-results"></div>
+                    <p class="muted small">צריך תמונה או סרטון למודעה? העתק את "רעיון לתמונה" ובקש מ-Claude בשיחה.</p>
+                </div>
+            </section>
+
             <!-- תבניות הודעה -->
             <section data-panel="messages" hidden>
                 <div class="card">
@@ -225,7 +309,8 @@
     <div class="toast" id="toast"></div>
 
     <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.min.js"></script>
-    <script src="js/config.js?v=202612062323"></script>
-    <script src="js/admin.js?v=202612062323"></script>
+    <script src="js/config.js?v=202612070100"></script>
+    <script src="js/admin.js?v=202612070100"></script>
+    <script src="js/admin-wa.js?v=202612070100"></script>
 </body>
 </html>
