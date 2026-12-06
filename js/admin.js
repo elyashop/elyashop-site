@@ -205,7 +205,7 @@
                     <label style="flex-direction:row;align-items:center;gap:.5rem"><input data-p="active" type="checkbox" ${p.active ? 'checked' : ''} style="width:auto"> מוצג באתר</label>
                     <label>קטגוריה<select data-p="category">${Object.entries(CATS).map(([k, v]) => `<option value="${k}" ${p.category === k ? 'selected' : ''}>${v}</option>`).join('')}</select></label>
                     <label>צבע (לבן / שחור)<input data-p="color" value="${esc(p.color || '')}"></label>
-                    <label title="מוצרים עם אותה קבוצה מוצגים כעמוד אחד עם בחירת צבע">קבוצה (לבחירת צבע)<input data-p="group_id" value="${esc(p.group_id || p.id)}"></label>
+                    <input data-p="group_id" type="hidden" value="${esc(p.group_id || p.id)}">
                     <label>תגית על התמונה<input data-p="badge" value="${esc(p.badge || '')}" placeholder="למשל: חדש, מבצע"></label>
                     <label style="flex-direction:row;align-items:center;gap:.5rem"><input data-p="featured" type="checkbox" ${p.featured ? 'checked' : ''} style="width:auto"> בנמכרים ביותר</label>
                     <label class="wide">תיאור<textarea data-p="description" rows="2">${esc(p.description)}</textarea></label>

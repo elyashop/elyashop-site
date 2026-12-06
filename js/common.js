@@ -61,8 +61,8 @@
             })).filter(p => p.variants.length);
             return E.products;
         },
-        // כל מוצר מוצג ככרטיס נפרד (לבן ושחור בנפרד). group_id מקשר בין צבעים בעמוד המוצר.
-        siblings(p) { return E.products.filter(x => (x.group_id || x.id) === (p.group_id || p.id)); },
+        // כל מוצר עומד בפני עצמו: לבן ושחור הם מוצרים נפרדים, בלי מעבר צבע ביניהם
+        siblings(p) { return [p]; },
         groups(list = E.products) {
             return list.map(p => {
                 const prices = p.variants.map(v => v.price);
