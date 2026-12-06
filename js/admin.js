@@ -481,7 +481,7 @@
         toast('נשמר! השינויים כבר באתר');
     }));
 
-    const SETTING_KEYS = ['storeName', 'whatsapp', 'whatsappDisplay', 'email', 'hours', 'shippingCost', 'freeShippingFrom',
+    const SETTING_KEYS = ['storeName', 'whatsapp', 'whatsappDisplay', 'email', 'notifyEmail', 'hours', 'shippingCost', 'freeShippingFrom',
         'deliveryTime', 'pickupAddress', 'warranty', 'returnDays', 'businessName', 'businessId', 'businessAddress'];
     function renderSettings() {
         SETTING_KEYS.forEach(k => { $('#s-' + k).value = state.settings[k] ?? ''; });

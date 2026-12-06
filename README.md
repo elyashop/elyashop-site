@@ -32,3 +32,14 @@ Supabase ← SQL Editor ← New query ← להדביק את `supabase/04_upgrade
 לפני הפעם הראשונה צריך להריץ ב-Supabase את `supabase/05_storage.sql` (פעם אחת).
 
 התמונות המקוריות שעיצבתי נמצאות בתיקייה `images/products`, ושם כל קובץ הוא המק"ט שלו.
+
+## התראה במייל על כל הזמנה
+
+1. נרשמים בחינם ב-resend.com עם elyashop.service@gmail.com.
+2. API Keys ← Create API Key (הרשאת Sending access) ← מעתיקים את המפתח (מתחיל ב-re_).
+3. ב-Supabase ← SQL Editor: מריצים את `supabase/06_notify_and_limits.sql`.
+4. שאילתה חדשה, עם המפתח שלכם במקום re_...:
+   `select vault.create_secret('re_...', 'resend_api_key');`
+
+עד שמחברים דומיין ב-Resend, אפשר לשלוח רק לכתובת שאיתה נרשמתם ל-Resend.
+הקובץ הזה גם מגביל עד 5 הזמנות בשעה מאותו מספר טלפון, כהגנה מספאם.
