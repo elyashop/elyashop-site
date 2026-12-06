@@ -13,7 +13,7 @@
         if (cat) { $('#crumb-cat').textContent = cat.name; $('#crumb-cat').href = 'shop?cat=' + cat.id; }
 
         // גלריה: תמונת הדגם שנבחר, התמונה הראשית ותמונות נוספות של המוצר
-        const gallery = [...new Set([v.image_url, p.image_url, ...(Array.isArray(p.images) ? p.images : [])].filter(Boolean))];
+        const gallery = [...new Set([v.image_url || p.image_url, ...(Array.isArray(p.images) ? p.images : [])].filter(Boolean))];
         if (!gallery.length) gallery.push(E.NO_IMG);
         // סרטון המוצר מופיע כפריט אחרון בגלריה
         const video = p.video_url || '';
