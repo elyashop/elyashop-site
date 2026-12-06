@@ -1,7 +1,7 @@
 /* עמוד מוצר */
 (function () {
     const { $, esc, money } = E;
-    const st = { members: [], pi: 0, vi: 0, qty: 1 };
+    const st = { members: [], pi: 0, vi: 0, qty: 1, img: 0 };
 
     function render(focusKey) {
         const p = st.members[st.pi], v = p.variants[st.vi], s = E.settings;
@@ -13,9 +13,13 @@
         $('#crumb-name').textContent = p.name;
         if (cat) { $('#crumb-cat').textContent = cat.name; $('#crumb-cat').href = 'shop.html?cat=' + cat.id; }
 
-        const thumbs = st.members.length > 1 ? st.members.map((m, i) => `
-            <button type="button" data-key="thumb-${i}" data-color="${i}" aria-pressed="${i === st.pi}" aria-label="${esc(m.color || m.name)}">
-                <img src="${esc(m.variants[Math.min(st.vi, m.variants.length - 1)].image_url || m.image_url)}" alt="">
+        // גלריה: תמונת הדגם שנבחר, התמונה הראשית ותמונות נוספות של המוצר
+        const gallery = [...new Set([v.image_url, p.image_url, ...(Array.isArray(p.images) ? p.images : [])].filter(Boolean))];
+        if (!gallery.length) gallery.push(E.NO_IMG);
+        if (st.img >= gallery.length) st.img = 0;
+        const thumbs = gallery.length > 1 ? gallery.map((src, i) => `
+            <button type="button" data-key="img-${i}" data-img="${i}" aria-pressed="${i === st.img}" aria-label="תמונה ${i + 1} מתוך ${gallery.length}">
+                <img src="${esc(src)}" alt="" ${E.IMG_ERR}>
             </button>`).join('') : '';
 
         const colors = st.members.length > 1 ? `
@@ -29,21 +33,21 @@
             <div class="opt-group" role="group" aria-label="דגם">
                 ${p.variants.map((x, i) => {
                     const out = x.stock !== null && x.stock <= 0;
-                    return `<button type="button" class="opt" data-key="opt-${i}" data-opt="${i}" aria-pressed="${i === st.vi}"${out ? ' disabled' : ''}>${esc(x.option)}<small>${money(x.price)}${out ? ' · אזל' : ''}</small></button>`;
+                    return `<button type="button" class="opt" data-key="opt-${i}" data-opt="${i}" aria-pressed="${i === st.vi}"${out ? ' disabled' : ''}>${esc(x.option)}<small>${money(x.price)}${x.compare ? ' · מבצע' : ''}${out ? ' · אזל' : ''}</small></button>`;
                 }).join('')}
             </div>` : '';
 
         $('#pdp').innerHTML = `
         <div class="pdp">
             <div class="pdp-media">
-                <div class="card main"><img src="${esc(v.image_url || p.image_url)}" alt="${esc(p.name + ' — ' + v.option)}" width="600" height="600"></div>
+                <div class="card main"><img src="${esc(gallery[st.img])}" alt="${esc(p.name + ' — ' + v.option)}" width="600" height="600" ${E.IMG_ERR}></div>
                 ${thumbs ? `<div class="thumbs">${thumbs}</div>` : ''}
             </div>
             <div class="pdp-info">
                 <p class="pill pill-green" style="margin-bottom:8px">בלי קו אפס · התקנה פשוטה</p>
                 <h1>${esc(p.name)}</h1>
                 <p style="font-size:18px;color:var(--muted-2)">${esc(p.description)}</p>
-                <div class="pdp-price" aria-live="polite">${money(v.price)}</div>
+                <div class="pdp-price" aria-live="polite">${money(v.price)}${v.compare ? ` <s class="was" aria-label="במקום ${money(v.compare)}">${money(v.compare)}</s><span class="save-tag">חוסכים ${money(v.compare - v.price)}</span>` : ''}</div>
                 ${colors}
                 ${options}
                 ${soldOut ? '<p class="stock-out">הדגם הזה אזל מהמלאי. <a href="' + esc(E.waLink('היי, מתי יחזור למלאי: ' + p.name + ' (' + v.option + ')?')) + '" target="_blank" rel="noopener">עדכנו אותי כשיחזור</a></p>' : `
@@ -85,16 +89,18 @@
     }
 
     document.addEventListener('click', e => {
-        const b = e.target.closest('#pdp [data-color],#pdp [data-opt],#pdp [data-qty],#pdp [data-add],#pdp [data-buy]');
+        const b = e.target.closest('#pdp [data-color],#pdp [data-opt],#pdp [data-qty],#pdp [data-add],#pdp [data-buy],#pdp [data-img]');
         if (!b) return;
         const key = b.dataset.key;
+        if (b.dataset.img !== undefined) { st.img = Number(b.dataset.img); render(key); return; }
         if (b.dataset.color !== undefined) {
+            st.img = 0;
             const old = st.members[st.pi].variants[st.vi].option;
             st.pi = Number(b.dataset.color);
             const nv = st.members[st.pi].variants.findIndex(x => x.option === old);
             st.vi = nv >= 0 ? nv : 0;
             try { history.replaceState(null, '', 'product.html?id=' + encodeURIComponent(st.members[st.pi].id)); } catch (err) { /* ignore */ }
-        } else if (b.dataset.opt !== undefined) st.vi = Number(b.dataset.opt);
+        } else if (b.dataset.opt !== undefined) { st.vi = Number(b.dataset.opt); st.img = 0; }
         else if (b.dataset.qty !== undefined) st.qty = Math.min(99, Math.max(1, st.qty + Number(b.dataset.qty)));
         else {
             const p = st.members[st.pi], v = p.variants[st.vi];

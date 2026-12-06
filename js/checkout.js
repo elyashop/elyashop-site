@@ -30,7 +30,7 @@
         if (coupon && coupon.subtotal !== t.sub) recheckCoupon();
         $('#lines').innerHTML = t.list.map(i => `
             <div class="line-item" data-id="${esc(i.v.id)}">
-                <img src="${esc(i.v.image_url || i.p.image_url)}" alt="">
+                <img src="${esc(i.v.image_url || i.p.image_url || E.NO_IMG)}" alt="" ${E.IMG_ERR}>
                 <div class="li-body">
                     <b>${esc(i.p.name)}</b><small>${esc(i.v.option)}</small>
                     <div class="mini-qty">

@@ -84,3 +84,11 @@ td input, td select { padding: .35rem .5rem; }
     .product-top { grid-template-columns: 1fr; }
     .list-row, .list-row.t { grid-template-columns: 1fr; }
 }
+
+.gallery-edit { margin-top: .8rem; display: grid; gap: .4rem; }
+.gal { display: flex; flex-wrap: wrap; gap: .5rem; }
+.gal-item { position: relative; width: 84px; }
+.gal-item img { width: 84px; height: 84px; object-fit: cover; border-radius: 8px; border: 1px solid #edf2f7; background: #f7fafc; }
+.gal-item .btn { position: absolute; top: 2px; padding: 0 .35rem; font-size: .75rem; line-height: 1.6; }
+.gal-item [data-gal-main] { right: 2px; }
+.gal-item [data-gal-remove] { left: 2px; }

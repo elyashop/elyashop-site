@@ -7,13 +7,15 @@
     const CATEGORIES = [
         { id: 'lighting', name: 'מתגי תאורה', img: 'images/products/SW-W-RECT-2.jpg' },
         { id: 'shutters', name: 'תריסים', img: 'images/products/SH-W-RECT.jpg' },
-        { id: 'boiler', name: 'דוד חשמלי', img: 'images/products/BOILER-NORMAL.jpg' },
+        { id: 'boiler', name: 'דוד ושקעים', img: 'images/products/BOILER-NORMAL.jpg' },
         { id: 'shabbat', name: 'שבת וחיישנים', img: 'images/products/PLUG-SHABBAT.jpg' }
     ];
     const COLOR_HEX = { 'לבן': '#FFFFFF', 'שחור': '#1E1E1E' };
+    const NO_IMG = 'images/placeholder.svg';
+    const IMG_ERR = `onerror="this.onerror=null;this.src='${NO_IMG}'"`;
 
     const E = {
-        db, CATEGORIES, COLOR_HEX,
+        db, CATEGORIES, COLOR_HEX, NO_IMG, IMG_ERR,
         settings: { storeName: 'Elyashop', whatsapp: '972796948073', whatsappDisplay: '079-694-8073',
                     shippingCost: 35, freeShippingFrom: 250, currency: '₪', email: '', hours: '' },
         content: {}, faq: [], testimonials: [], policies: [],
@@ -49,13 +51,13 @@
         },
         async loadProducts() {
             const { data, error } = await db.from('products')
-                .select('id,name,description,color,image_url,sort_order,category,group_id,featured,badge,features,specs,product_variants(id,option,price,sku,image_url,stock,sort_order,active)')
+                .select('id,name,description,color,image_url,images,sort_order,category,group_id,featured,badge,features,specs,product_variants(id,option,price,compare_at_price,sku,image_url,stock,sort_order,active)')
                 .eq('active', true).order('sort_order');
             if (error) throw error;
             E.products = data.map(p => ({
                 ...p,
                 variants: (p.product_variants || []).filter(v => v.active).sort((a, b) => a.sort_order - b.sort_order)
-                    .map(v => ({ ...v, price: Number(v.price) }))
+                    .map(v => ({ ...v, price: Number(v.price), compare: v.compare_at_price && Number(v.compare_at_price) > Number(v.price) ? Number(v.compare_at_price) : null }))
             })).filter(p => p.variants.length);
             return E.products;
         },
@@ -65,11 +67,14 @@
             return list.map(p => {
                 const prices = p.variants.map(v => v.price);
                 const min = Math.min(...prices), max = Math.max(...prices);
+                const cheapest = p.variants.find(v => v.price === min);
+                const onSale = p.variants.some(v => v.compare);
                 const others = E.siblings(p).filter(x => x !== p && COLOR_HEX[x.color]);
                 return {
                     id: p.id, members: [p], first: p, name: p.name,
-                    category: p.category, featured: p.featured, badge: p.badge,
-                    img: p.image_url || p.variants[0].image_url,
+                    category: p.category, featured: p.featured, badge: p.badge || (onSale ? 'מבצע' : ''),
+                    img: p.image_url || p.variants[0].image_url || (Array.isArray(p.images) && p.images[0]) || NO_IMG,
+                    compare: cheapest && cheapest.compare, onSale,
                     minPrice: min, hasRange: min !== max,
                     colors: others.length && COLOR_HEX[p.color] ? [p.color, ...others.map(x => x.color)] : [],
                     optionsNote: p.variants.length > 1 ? p.variants[0].option + ' עד ' + p.variants[p.variants.length - 1].option : ''
@@ -175,15 +180,15 @@
             return `
             <article class="card product-card">
                 <a class="img-link" href="product.html?id=${encodeURIComponent(g.id)}" tabindex="-1" aria-hidden="true">
-                    <img src="${E.esc(g.img)}" alt="" loading="lazy" width="400" height="400">
-                    ${g.badge ? `<span class="badge">${E.esc(g.badge)}</span>` : ''}
+                    <img src="${E.esc(g.img)}" alt="" loading="lazy" width="400" height="400" ${IMG_ERR}>
+                    ${g.badge ? `<span class="badge${/מבצע/.test(g.badge) ? ' sale' : ''}">${E.esc(g.badge)}</span>` : ''}
                 </a>
                 <div class="body">
                     <a class="name" href="product.html?id=${encodeURIComponent(g.id)}">${E.esc(g.name)}</a>
                     ${g.optionsNote ? `<div class="note">${E.esc(g.optionsNote)}</div>` : ''}
                     ${swatches}
                     <div class="foot">
-                        <div class="price">${g.hasRange ? '<small>החל מ-</small>' : ''}${E.money(g.minPrice)}</div>
+                        <div class="price">${g.hasRange ? '<small>החל מ-</small>' : ''}${E.money(g.minPrice)}${g.compare ? ` <s class="was">${E.money(g.compare)}</s>` : ''}</div>
                         ${single
                             ? `<button type="button" class="btn btn-primary" data-quick-add="${E.esc(g.first.variants[0].id)}">הוספה לסל</button>`
                             : `<a class="btn btn-primary" href="product.html?id=${encodeURIComponent(g.id)}">לבחירה</a>`}

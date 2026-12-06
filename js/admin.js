@@ -19,7 +19,7 @@
         ['installTitle', 'כותרת אזור ההתקנה'], ['installText', 'טקסט אזור ההתקנה', 'wide', 'textarea'],
         ['footerAbout', 'משפט על החנות בתחתית', 'wide']
     ];
-    const CATS = { lighting: 'מתגי תאורה', shutters: 'תריסים', boiler: 'דוד חשמלי', shabbat: 'שבת וחיישנים', other: 'אחר' };
+    const CATS = { lighting: 'מתגי תאורה', shutters: 'תריסים', boiler: 'דוד ושקעים', shabbat: 'שבת וחיישנים', other: 'אחר' };
 
     let state = { orders: [], products: [], content: {}, faq: [], testimonials: [], settings: {}, policies: [] };
 
@@ -178,6 +178,7 @@
         <tr data-vid="${esc(v.id || '')}">
             <td><input data-f="option" value="${esc(v.option)}" required></td>
             <td><input data-f="price" type="number" min="0" step="0.01" value="${esc(v.price)}" style="width:90px"></td>
+            <td><input data-f="compare_at_price" type="number" min="0" step="0.01" value="${v.compare_at_price ?? ''}" placeholder="—" title="מחיר לפני מבצע. ריק = אין מבצע" style="width:90px"></td>
             <td><input data-f="sku" value="${esc(v.sku || '')}" style="width:130px"></td>
             <td><input data-f="stock" type="number" min="0" step="1" value="${v.stock ?? ''}" placeholder="—" style="width:80px"></td>
             <td><div class="img-cell">
@@ -212,9 +213,15 @@
                     <label class="wide">מפרט (שורה לכל פרט, בצורה: שם: ערך)<textarea data-p="specs" rows="3">${esc((p.specs || []).map(x => x[0] + ': ' + x[1]).join('\n'))}</textarea></label>
                 </div>
             </div>
+            <div class="gallery-edit">
+                <div class="small muted">תמונות נוספות בעמוד המוצר (אפשר לבחור כמה ביחד)</div>
+                <input data-p="images" type="hidden" value="${esc(JSON.stringify(p.images || []))}">
+                <div class="gal" data-gallery>${galleryThumbs(p.images || [])}</div>
+                <button type="button" class="btn small" data-upload="gallery">📷 הוספת תמונות</button>
+            </div>
             <div class="variants">
                 <table>
-                    <thead><tr><th>אפשרות</th><th>מחיר ₪</th><th>מק"ט</th><th>מלאי</th><th>תמונה</th><th>פעיל</th><th></th></tr></thead>
+                    <thead><tr><th>אפשרות</th><th>מחיר ₪</th><th title="ממלאים רק כשיש מבצע. יוצג מחוק ליד המחיר">לפני מבצע ₪</th><th>מק"ט</th><th>מלאי</th><th>תמונה</th><th>פעיל</th><th></th></tr></thead>
                     <tbody>${p.product_variants.map(variantRow).join('')}</tbody>
                 </table>
             </div>
@@ -226,13 +233,21 @@
             <p class="muted small">מלאי ריק = לא עוקבים אחרי מלאי. מלאי 0 = "אזל מהמלאי" באתר.</p>
         </div>`;
     }
+    function galleryThumbs(list) {
+        return list.map((u, i) => `
+            <div class="gal-item" data-i="${i}">
+                <img src="${esc(u)}" alt="">
+                <button type="button" class="btn small" data-gal-main title="הפוך לתמונה הראשית">★</button>
+                <button type="button" class="btn small danger" data-gal-remove title="הסר">✕</button>
+            </div>`).join('');
+    }
     function renderProducts() {
         $('#products-list').innerHTML = state.products.map(productHtml).join('') || '<p class="muted">אין מוצרים</p>';
     }
     $('#add-product').addEventListener('click', () => {
         const pid = 'p-' + Date.now().toString(36);
         const p = { id: pid, name: '', description: '', image_url: '', sort_order: state.products.length, category: 'other', group_id: pid,
-                    features: [], specs: [], featured: false, badge: '', color: '',
+                    features: [], specs: [], images: [], featured: false, badge: '', color: '',
                     active: true, _new: true, product_variants: [{ option: 'דגם סטנדרטי', price: 0, active: true }] };
         state.products.push(p);
         $('#products-list').insertAdjacentHTML('beforeend', productHtml(p));
@@ -243,6 +258,19 @@
         if (!card) return;
         if (e.target.closest('[data-add-variant]')) {
             $('tbody', card).insertAdjacentHTML('beforeend', variantRow({ option: '', price: 0, active: true }));
+        } else if (e.target.closest('[data-gal-remove]') || e.target.closest('[data-gal-main]')) {
+            const inp = $('[data-p="images"]', card);
+            const list = JSON.parse(inp.value || '[]');
+            const i = Number(e.target.closest('.gal-item').dataset.i);
+            if (e.target.closest('[data-gal-main]')) {
+                const oldMain = $('[data-p="image_url"]', card).value;
+                $('[data-p="image_url"]', card).value = list[i];
+                $('[data-main-preview]', card).src = list[i];
+                if (oldMain) list[i] = oldMain; else list.splice(i, 1);
+            } else list.splice(i, 1);
+            inp.value = JSON.stringify(list);
+            $('[data-gallery]', card).innerHTML = galleryThumbs(list);
+            await busy(null, () => saveProduct(card));
         } else if (e.target.closest('[data-del-variant]')) {
             e.target.closest('tr').remove();
         } else if (e.target.closest('[data-save-product]')) {
@@ -273,29 +301,45 @@
         x.drawImage(bmp, (S - w) / 2, (S - h) / 2, w, h);
         return await new Promise(res => c.toBlob(res, 'image/jpeg', 0.86));
     }
-    function pickFile() {
+    function pickFiles(multiple) {
         return new Promise(res => {
             const inp = document.createElement('input');
-            inp.type = 'file'; inp.accept = 'image/*';
-            inp.addEventListener('change', () => res(inp.files[0] || null), { once: true });
+            inp.type = 'file'; inp.accept = 'image/*'; inp.multiple = !!multiple;
+            inp.addEventListener('change', () => res(Array.from(inp.files || [])), { once: true });
             inp.click();
         });
     }
+    async function uploadOne(file, base) {
+        const blob = await prepareImage(file);
+        const path = `products/${base.replace(/[^A-Za-z0-9_-]/g, '_')}-${Date.now().toString(36)}${Math.random().toString(36).slice(2, 5)}.jpg`;
+        const { error } = await db.storage.from('product-images').upload(path, blob, { contentType: 'image/jpeg', cacheControl: '31536000' });
+        if (error) throw error;
+        return db.storage.from('product-images').getPublicUrl(path).data.publicUrl;
+    }
     async function uploadImage(btn) {
         const card = btn.closest('.product');
-        const file = await pickFile();
-        if (!file) return;
-        if (!/^image\//.test(file.type)) { toast('הקובץ שנבחר אינו תמונה', true); return; }
+        const isGallery = btn.dataset.upload === 'gallery';
+        const files = (await pickFiles(isGallery)).filter(f => /^image\//.test(f.type));
+        if (!files.length) return;
         const old = btn.textContent;
-        btn.disabled = true; btn.textContent = 'מעלה...';
+        btn.disabled = true;
         try {
-            const blob = await prepareImage(file);
             const row = btn.closest('tr');
             const base = (row ? $('[data-f="sku"]', row).value.trim() : '') || card.dataset.pid;
-            const path = `products/${base.replace(/[^A-Za-z0-9_-]/g, '_')}-${Date.now().toString(36)}.jpg`;
-            const { error } = await db.storage.from('product-images').upload(path, blob, { contentType: 'image/jpeg', cacheControl: '31536000' });
-            if (error) throw error;
-            const url = db.storage.from('product-images').getPublicUrl(path).data.publicUrl;
+            if (isGallery) {
+                const inp = $('[data-p="images"]', card);
+                const list = JSON.parse(inp.value || '[]');
+                for (let i = 0; i < files.length; i++) {
+                    btn.textContent = `מעלה ${i + 1} מתוך ${files.length}...`;
+                    list.push(await uploadOne(files[i], base));
+                    inp.value = JSON.stringify(list);
+                    $('[data-gallery]', card).innerHTML = galleryThumbs(list);
+                }
+                await saveProduct(card);
+                return;
+            }
+            btn.textContent = 'מעלה...';
+            const url = await uploadOne(files[0], base);
             if (row) {
                 $('[data-f="image_url"]', row).value = url;
                 $('img.thumb', row).src = url;
@@ -331,6 +375,7 @@
             group_id: val('group_id').value.trim() || pid,
             badge: val('badge').value.trim() || null,
             featured: val('featured').checked,
+            images: JSON.parse(val('images').value || '[]'),
             features: val('features').value.split('\n').map(x => x.trim()).filter(Boolean),
             specs: val('specs').value.split('\n').map(x => x.split(/:\s*/)).filter(x => x.length >= 2 && x[0].trim())
                 .map(x => [x[0].trim(), x.slice(1).join(': ').trim()]),
@@ -342,6 +387,7 @@
             const stock = g('stock').value.trim();
             const v = {
                 product_id: pid, option: g('option').value.trim(), price: Number(g('price').value),
+                compare_at_price: g('compare_at_price').value.trim() === '' ? null : Number(g('compare_at_price').value),
                 sku: g('sku').value.trim() || null, stock: stock === '' ? null : parseInt(stock, 10),
                 image_url: g('image_url').value.trim() || null, active: g('active').checked, sort_order: i
             };
@@ -350,6 +396,7 @@
         });
         if (!rows.length) { toast('מוצר צריך לפחות אפשרות אחת', true); return; }
         if (rows.some(v => !v.option || !(v.price >= 0))) { toast('לכל אפשרות צריך שם ומחיר', true); return; }
+        if (rows.some(v => v.compare_at_price !== null && !(v.compare_at_price > v.price))) { toast('המחיר לפני מבצע חייב להיות גבוה מהמחיר הנוכחי', true); return; }
 
         let { error } = await db.from('products').upsert(prod);
         if (error) return fail(error, 'שמירת מוצר');
