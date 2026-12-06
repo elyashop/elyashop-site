@@ -11,7 +11,7 @@
         const cat = E.CATEGORIES.find(c => c.id === p.category);
         document.title = `${p.name} · ${s.storeName}`;
         $('#crumb-name').textContent = p.name;
-        if (cat) { $('#crumb-cat').textContent = cat.name; $('#crumb-cat').href = 'shop.html?cat=' + cat.id; }
+        if (cat) { $('#crumb-cat').textContent = cat.name; $('#crumb-cat').href = 'shop?cat=' + cat.id; }
 
         // גלריה: תמונת הדגם שנבחר, התמונה הראשית ותמונות נוספות של המוצר
         const gallery = [...new Set([v.image_url, p.image_url, ...(Array.isArray(p.images) ? p.images : [])].filter(Boolean))];
@@ -63,7 +63,7 @@
                 <div class="card assure">
                     <div>✓ משלוח חינם בהזמנה מעל ${money(s.freeShippingFrom)} (אחרת ${money(s.shippingCost)})</div>
                     <div>✓ אחריות מלאה${s.warranty && !/^\[/.test(s.warranty) ? ' · ' + esc(s.warranty) : ''}</div>
-                    <div>✓ ביטול עסקה תוך ${esc(s.returnDays || 14)} יום, לפי <a href="page.html?p=returns">מדיניות ההחזרות</a></div>
+                    <div>✓ ביטול עסקה תוך ${esc(s.returnDays || 14)} יום, לפי <a href="page?p=returns">מדיניות ההחזרות</a></div>
                     <div>✓ שאלה לפני הקנייה? <a href="${esc(E.waLink('היי, יש לי שאלה על ' + p.name))}" target="_blank" rel="noopener">כתבו לנו בוואטסאפ</a></div>
                 </div>
             </div>
@@ -99,13 +99,13 @@
             st.pi = Number(b.dataset.color);
             const nv = st.members[st.pi].variants.findIndex(x => x.option === old);
             st.vi = nv >= 0 ? nv : 0;
-            try { history.replaceState(null, '', 'product.html?id=' + encodeURIComponent(st.members[st.pi].id)); } catch (err) { /* ignore */ }
+            try { history.replaceState(null, '', 'product?id=' + encodeURIComponent(st.members[st.pi].id)); } catch (err) { /* ignore */ }
         } else if (b.dataset.opt !== undefined) { st.vi = Number(b.dataset.opt); st.img = 0; }
         else if (b.dataset.qty !== undefined) st.qty = Math.min(99, Math.max(1, st.qty + Number(b.dataset.qty)));
         else {
             const p = st.members[st.pi], v = p.variants[st.vi];
             E.addToCart(p, v, st.qty);
-            if (b.dataset.buy !== undefined) { location.href = 'checkout.html'; return; }
+            if (b.dataset.buy !== undefined) { location.href = 'checkout'; return; }
             st.qty = 1;
         }
         render(key);
@@ -115,7 +115,7 @@
         const id = E.param('id');
         const p = E.products.find(x => x.id === id);
         if (!p) {
-            $('#pdp').innerHTML = '<div class="card empty"><h1 style="font-size:28px">המוצר לא נמצא</h1><p>ייתכן שהוא כבר לא נמכר.</p><a class="btn btn-primary" href="shop.html">לכל המוצרים</a></div>';
+            $('#pdp').innerHTML = '<div class="card empty"><h1 style="font-size:28px">המוצר לא נמצא</h1><p>ייתכן שהוא כבר לא נמכר.</p><a class="btn btn-primary" href="shop">לכל המוצרים</a></div>';
             return;
         }
         st.members = E.siblings(p);

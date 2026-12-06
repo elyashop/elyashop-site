@@ -20,7 +20,7 @@
             const inCat = groups.filter(g => g.category === cat.id);
             if (!inCat.length) return '';
             const min = Math.min(...inCat.map(g => g.minPrice));
-            return `<a class="card cat-card" href="shop.html?cat=${cat.id}"><img src="${esc(cat.img)}" alt="" loading="lazy" width="400" height="300"><div><b>${esc(cat.name)}</b><span>${inCat.length === 1 ? 'מוצר אחד' : inCat.length + ' מוצרים'} · החל מ-${money(min)}</span></div></a>`;
+            return `<a class="card cat-card" href="shop?cat=${cat.id}"><img src="${esc(cat.img)}" alt="" loading="lazy" width="400" height="300"><div><b>${esc(cat.name)}</b><span>${inCat.length === 1 ? 'מוצר אחד' : inCat.length + ' מוצרים'} · החל מ-${money(min)}</span></div></a>`;
         }).join('');
 
         // המסומנים "בנמכרים ביותר" קודם, ומשלימים לשורות מלאות של 4
@@ -32,13 +32,13 @@
         const hv = E.products.flatMap(p => p.variants.map(v => ({ p, v }))).find(x => x.v.sku === 'SW-W-RECT-3');
         if (hv) {
             $('#hero-price').textContent = money(hv.v.price);
-            $('#hero-tag').href = 'product.html?id=' + encodeURIComponent(hv.p.id) + '&v=' + hv.v.id;
+            $('#hero-tag').href = 'product?id=' + encodeURIComponent(hv.p.id) + '&v=' + hv.v.id;
         } else $('#hero-tag').hidden = true;
 
         const plug = E.products.find(p => p.category === 'shabbat' && /שבת/.test(p.name));
         if (plug) {
             $('#shabbat-cta').textContent = `ל${plug.name} · ${money(plug.variants[0].price)}`;
-            $('#shabbat-cta').href = 'product.html?id=' + encodeURIComponent(plug.id);
+            $('#shabbat-cta').href = 'product?id=' + encodeURIComponent(plug.id);
         }
 
         const t = Array.isArray(E.testimonials) ? E.testimonials : [];

@@ -8,8 +8,8 @@
         document.title = `${title} · ${E.settings.storeName}`;
         $('#shop-title').textContent = title;
         $('#crumb').textContent = title;
-        $('#filters').innerHTML = `<a href="shop.html"${!cat ? ' aria-current="page"' : ''}>הכול</a>` +
-            E.CATEGORIES.map(c => `<a href="shop.html?cat=${c.id}"${cat && cat.id === c.id ? ' aria-current="page"' : ''}>${esc(c.name)}</a>`).join('');
+        $('#filters').innerHTML = `<a href="shop"${!cat ? ' aria-current="page"' : ''}>הכול</a>` +
+            E.CATEGORIES.map(c => `<a href="shop?cat=${c.id}"${cat && cat.id === c.id ? ' aria-current="page"' : ''}>${esc(c.name)}</a>`).join('');
         const groups = E.groups().filter(g => !cat || g.category === cat.id);
         $('#list').innerHTML = groups.length ? groups.map(E.productCard).join('') : '<p class="muted">אין מוצרים בקטגוריה הזו כרגע.</p>';
     });

@@ -155,7 +155,7 @@
             name: String(o.customer_name || '').split(' ')[0], fullName: o.customer_name || '', order: o.order_number || '',
             total: money(o.total), items: (o.items || []).map(i => `• ${i.name} · ${i.option} ×${i.qty}`).join('\n'),
             tracking: o.tracking_number || '—', trackingUrl: o.tracking_url || '',
-            statusLink: `${site}/track.html?o=${o.order_number}`, store: s.storeName || 'Elyashop',
+            statusLink: `${site}/track?o=${o.order_number}`, store: s.storeName || 'Elyashop',
             whatsapp: s.whatsappDisplay || '', pickupAddress: s.pickupAddress || 'נקודת האיסוף'
         };
         return String(t || '').replace(/\{(\w+)\}/g, (m, k) => vars[k] ?? m);

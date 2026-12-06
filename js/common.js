@@ -105,7 +105,7 @@
             if (it) it.qty = Math.min(99, it.qty + qty);
             else E.cart.push({ variant_id: v.id, qty: Math.min(99, qty) });
             E.saveCart();
-            E.toast(`✓ ${E.esc(p.name)} (${E.esc(v.option)}) נוסף לסל <a href="checkout.html">לסל ולתשלום</a>`, 3500);
+            E.toast(`✓ ${E.esc(p.name)} (${E.esc(v.option)}) נוסף לסל <a href="checkout">לסל ולתשלום</a>`, 3500);
             E.track('add_to_cart', { currency: 'ILS', value: v.price * qty, items: [{ item_id: v.sku || v.id, item_name: p.name, item_variant: v.option, price: v.price, quantity: qty }] });
         },
         // מנקה מהסל פריטים שירדו מהמכירה (אחרי loadProducts)
@@ -119,7 +119,7 @@
         renderChrome(active) {
             const c = E.content, s = E.settings;
             const nav = E.CATEGORIES.map(cat =>
-                `<a href="shop.html?cat=${cat.id}"${active === cat.id ? ' aria-current="page"' : ''}>${cat.name}</a>`).join('');
+                `<a href="shop?cat=${cat.id}"${active === cat.id ? ' aria-current="page"' : ''}>${cat.name}</a>`).join('');
             E.$('#site-header').innerHTML = `
                 <a class="skip-link" href="#main">דילוג לתוכן</a>
                 ${c.announcement ? `<div class="announce">${E.esc(c.announcement)}</div>` : ''}
@@ -128,34 +128,34 @@
                         <button type="button" class="icon-btn menu-btn" aria-label="תפריט" aria-expanded="false" aria-controls="main-nav">
                             <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg>
                         </button>
-                        <a class="brand" href="index.html"><img src="images/logo.jpg" alt=""><span>${E.esc(s.storeName)}</span></a>
+                        <a class="brand" href="./"><img src="images/logo.jpg" alt=""><span>${E.esc(s.storeName)}</span></a>
                         <nav class="main-nav" id="main-nav" aria-label="קטגוריות">
                             ${nav}
-                            <a href="index.html#install"${active === 'install' ? ' aria-current="page"' : ''}>איך מתקינים</a>
+                            <a href="./#install"${active === 'install' ? ' aria-current="page"' : ''}>איך מתקינים</a>
                         </nav>
                         <div class="header-actions">
                             <a class="icon-btn" href="${E.esc(E.waLink('היי, יש לי שאלה'))}" target="_blank" rel="noopener" aria-label="וואטסאפ">
                                 <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a9 9 0 0 1-13.5 7.8L3 21l1.2-4.5A9 9 0 1 1 21 12z"/></svg>
                             </a>
-                            <a class="icon-btn solid cart-link" href="checkout.html" aria-label="סל קניות">
+                            <a class="icon-btn solid cart-link" href="checkout" aria-label="סל קניות">
                                 <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 4h2l2.5 11h11L21 7H6.5"/><circle cx="9.5" cy="19.5" r="1.5"/><circle cx="17.5" cy="19.5" r="1.5"/></svg>
                                 <span class="cart-badge" data-count="0">0</span>
                             </a>
                         </div>
                     </div>
                 </header>`;
-            const pol = (E.policies || []).map(p => `<li><a href="page.html?p=${E.esc(p.slug)}">${E.esc(p.title)}</a></li>`).join('');
+            const pol = (E.policies || []).map(p => `<li><a href="page?p=${E.esc(p.slug)}">${E.esc(p.title)}</a></li>`).join('');
             E.$('#site-footer').innerHTML = `
                 <footer class="site-footer">
                     <div class="footer-grid">
                         <div><b class="display" style="font-size:22px">${E.esc(s.storeName)}</b><p>${E.esc(c.footerAbout || '')}</p></div>
-                        <div><b>קטגוריות</b><ul>${E.CATEGORIES.map(cat => `<li><a href="shop.html?cat=${cat.id}">${cat.name}</a></li>`).join('')}</ul></div>
+                        <div><b>קטגוריות</b><ul>${E.CATEGORIES.map(cat => `<li><a href="shop?cat=${cat.id}">${cat.name}</a></li>`).join('')}</ul></div>
                         <div><b>מידע</b><ul>${pol}</ul></div>
                         <div><b>צרו קשר</b><ul>
                             <li><a href="${E.esc(E.waLink('היי, יש לי שאלה'))}" target="_blank" rel="noopener">וואטסאפ: ${E.esc(s.whatsappDisplay)}</a></li>
                             ${s.email ? `<li><a href="mailto:${E.esc(s.email)}">${E.esc(s.email)}</a></li>` : ''}
                             ${s.hours ? `<li>${E.esc(s.hours)}</li>` : ''}
-                            <li><a href="track.html">מעקב הזמנה</a></li>
+                            <li><a href="track">מעקב הזמנה</a></li>
                         </ul></div>
                     </div>
                     <div class="footer-bottom"><span id="copyright">© ${new Date().getFullYear()} ${E.esc(s.storeName)} · כל הזכויות שמורות</span></div>
@@ -169,7 +169,7 @@
             let clicks = 0, tm;
             E.$('#copyright').addEventListener('click', () => {
                 clicks++; clearTimeout(tm); tm = setTimeout(() => { clicks = 0; }, 2000);
-                if (clicks >= 7) location.href = 'admin.html';
+                if (clicks >= 7) location.href = 'admin';
             });
             E.updateCartBadge();
         },
@@ -180,19 +180,19 @@
             const single = g.members.length === 1 && g.first.variants.length === 1;
             return `
             <article class="card product-card">
-                <a class="img-link" href="product.html?id=${encodeURIComponent(g.id)}" tabindex="-1" aria-hidden="true">
+                <a class="img-link" href="product?id=${encodeURIComponent(g.id)}" tabindex="-1" aria-hidden="true">
                     <img src="${E.esc(g.img)}" alt="" loading="lazy" width="400" height="400" ${IMG_ERR}>
                     ${g.badge ? `<span class="badge${/מבצע/.test(g.badge) ? ' sale' : ''}">${E.esc(g.badge)}</span>` : ''}
                 </a>
                 <div class="body">
-                    <a class="name" href="product.html?id=${encodeURIComponent(g.id)}">${E.esc(g.name)}</a>
+                    <a class="name" href="product?id=${encodeURIComponent(g.id)}">${E.esc(g.name)}</a>
                     ${g.optionsNote ? `<div class="note">${E.esc(g.optionsNote)}</div>` : ''}
                     ${swatches}
                     <div class="foot">
                         <div class="price">${g.hasRange ? '<small>החל מ-</small>' : ''}${E.money(g.minPrice)}${g.compare ? ` <s class="was">${E.money(g.compare)}</s>` : ''}</div>
                         ${single
                             ? `<button type="button" class="btn btn-primary" data-quick-add="${E.esc(g.first.variants[0].id)}">הוספה לסל</button>`
-                            : `<a class="btn btn-primary" href="product.html?id=${encodeURIComponent(g.id)}">לבחירה</a>`}
+                            : `<a class="btn btn-primary" href="product?id=${encodeURIComponent(g.id)}">לבחירה</a>`}
                     </div>
                 </div>
             </article>`;
