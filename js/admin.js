@@ -22,6 +22,8 @@
     const CATS = { lighting: 'מתגי תאורה', shutters: 'תריסים', boiler: 'דוד ושקעים', shabbat: 'שבת וחיישנים', other: 'אחר' };
 
     let state = { orders: [], products: [], content: {}, faq: [], testimonials: [], settings: {}, policies: [] };
+    // לשימוש עמוד הוואטסאפ והשיווק (js/admin-wa.js)
+    window.ELYA_ADMIN = { db, $, $$, esc, fmtDate, toast, fail, busy, state: () => state, goTab: t => goTab(t) };
 
     function toast(msg, isErr) {
         const t = $('#toast');
@@ -57,6 +59,7 @@
         renderDashboard();
         renderCustomers();
         updateBadges();
+        document.dispatchEvent(new CustomEvent('elya:ready'));
     }
     function showLogin(msg) {
         $('#app-view').hidden = true;
@@ -94,6 +97,7 @@
         $('#page-title').textContent = $('span', b).textContent;
         if (tab === 'dashboard') renderDashboard();
         if (tab === 'customers') renderCustomers();
+        document.dispatchEvent(new CustomEvent('elya:tab', { detail: tab }));
         closeMenu();
         window.scrollTo(0, 0);
         history.replaceState(null, '', '#' + tab);
