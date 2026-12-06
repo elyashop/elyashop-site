@@ -26,6 +26,8 @@
         esc: s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])),
         money(n) { return '₪' + (Math.round(Number(n) * 100) / 100).toLocaleString('he-IL'); },
         param: k => new URLSearchParams(location.search).get(k),
+        // כתובת יפה לכל מוצר: /products/<id>/
+        productUrl: (id, v) => 'products/' + encodeURIComponent(id) + '/' + (v ? '?v=' + encodeURIComponent(v) : ''),
         fill(tpl) { return String(tpl || '').replace(/\{(\w+)\}/g, (m, k) => E.settings[k] ?? m); },
         waLink(text) {
             return 'https://wa.me/' + String(E.settings.whatsapp).replace(/\D/g, '') + (text ? '?text=' + encodeURIComponent(text) : '');
@@ -180,19 +182,19 @@
             const single = g.members.length === 1 && g.first.variants.length === 1;
             return `
             <article class="card product-card">
-                <a class="img-link" href="product?id=${encodeURIComponent(g.id)}" tabindex="-1" aria-hidden="true">
+                <a class="img-link" href="${E.productUrl(g.id)}" tabindex="-1" aria-hidden="true">
                     <img src="${E.esc(g.img)}" alt="" loading="lazy" width="400" height="400" ${IMG_ERR}>
                     ${g.badge ? `<span class="badge${/מבצע/.test(g.badge) ? ' sale' : ''}">${E.esc(g.badge)}</span>` : ''}
                 </a>
                 <div class="body">
-                    <a class="name" href="product?id=${encodeURIComponent(g.id)}">${E.esc(g.name)}</a>
+                    <a class="name" href="${E.productUrl(g.id)}">${E.esc(g.name)}</a>
                     ${g.optionsNote ? `<div class="note">${E.esc(g.optionsNote)}</div>` : ''}
                     ${swatches}
                     <div class="foot">
                         <div class="price">${g.hasRange ? '<small>החל מ-</small>' : ''}${E.money(g.minPrice)}${g.compare ? ` <s class="was">${E.money(g.compare)}</s>` : ''}</div>
                         ${single
                             ? `<button type="button" class="btn btn-primary" data-quick-add="${E.esc(g.first.variants[0].id)}">הוספה לסל</button>`
-                            : `<a class="btn btn-primary" href="product?id=${encodeURIComponent(g.id)}">לבחירה</a>`}
+                            : `<a class="btn btn-primary" href="${E.productUrl(g.id)}">לבחירה</a>`}
                     </div>
                 </div>
             </article>`;

@@ -1,0 +1,25 @@
+<!DOCTYPE html>
+<html lang="he" dir="rtl">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="robots" content="noindex">
+    <title>העמוד לא נמצא | Elyashop</title>
+    <script>
+        // מוצר חדש שעוד לא נבנה לו עמוד סטטי: מעבירים לעמוד המוצר הדינמי
+        (function () {
+            var m = location.pathname.match(/^\/products\/([^/]+)\/?$/);
+            if (m) location.replace('/product?id=' + m[1] + location.search.replace(/^\?/, '&'));
+        })();
+    </script>
+    <link rel="icon" href="/favicon.ico" sizes="any">
+    <link rel="stylesheet" href="/css/site.css">
+</head>
+<body>
+    <main class="wrap" style="padding:96px 20px;text-align:center">
+        <h1>העמוד לא נמצא</h1>
+        <p>ייתכן שהקישור השתנה. אפשר לחזור לחנות ולמצוא את מה שחיפשתם.</p>
+        <p><a class="btn btn-primary" href="/">לדף הבית</a> <a class="btn" href="/shop">לכל המוצרים</a></p>
+    </main>
+</body>
+</html>

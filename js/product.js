@@ -107,7 +107,7 @@
             st.pi = Number(b.dataset.color);
             const nv = st.members[st.pi].variants.findIndex(x => x.option === old);
             st.vi = nv >= 0 ? nv : 0;
-            try { history.replaceState(null, '', 'product?id=' + encodeURIComponent(st.members[st.pi].id)); } catch (err) { /* ignore */ }
+            try { history.replaceState(null, '', E.productUrl(st.members[st.pi].id)); } catch (err) { /* ignore */ }
         } else if (b.dataset.opt !== undefined) { st.vi = Number(b.dataset.opt); st.img = 0; }
         else if (b.dataset.qty !== undefined) st.qty = Math.min(99, Math.max(1, st.qty + Number(b.dataset.qty)));
         else {
@@ -120,7 +120,7 @@
     });
 
     E.boot('product', async () => {
-        const id = E.param('id');
+        const id = E.param('id') || decodeURIComponent((location.pathname.match(/\/products\/([^/]+)/) || [])[1] || '');
         const p = E.products.find(x => x.id === id);
         if (!p) {
             $('#pdp').innerHTML = '<div class="card empty"><h1 style="font-size:28px">המוצר לא נמצא</h1><p>ייתכן שהוא כבר לא נמכר.</p><a class="btn btn-primary" href="shop">לכל המוצרים</a></div>';

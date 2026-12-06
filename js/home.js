@@ -32,13 +32,13 @@
         const hv = E.products.flatMap(p => p.variants.map(v => ({ p, v }))).find(x => x.v.sku === 'SW-W-RECT-3');
         if (hv) {
             $('#hero-price').textContent = money(hv.v.price);
-            $('#hero-tag').href = 'product?id=' + encodeURIComponent(hv.p.id) + '&v=' + hv.v.id;
+            $('#hero-tag').href = E.productUrl(hv.p.id, hv.v.id);
         } else $('#hero-tag').hidden = true;
 
         const plug = E.products.find(p => p.category === 'shabbat' && /שבת/.test(p.name));
         if (plug) {
             $('#shabbat-cta').textContent = `ל${plug.name} · ${money(plug.variants[0].price)}`;
-            $('#shabbat-cta').href = 'product?id=' + encodeURIComponent(plug.id);
+            $('#shabbat-cta').href = E.productUrl(plug.id);
             if (plug.image_url) $('#shabbat-img').src = plug.image_url;
         }
 
