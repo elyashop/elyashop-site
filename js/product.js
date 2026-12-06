@@ -52,7 +52,7 @@
                 ${thumbs ? `<div class="thumbs">${thumbs}</div>` : ''}
             </div>
             <div class="pdp-info">
-                <p class="pill pill-green" style="margin-bottom:8px">בלי קו אפס · התקנה פשוטה</p>
+                ${specs.some(([k, val]) => /בלי קו אפס/.test(val)) ? '<p class="pill pill-green" style="margin-bottom:8px">בלי קו אפס · התקנה פשוטה</p>' : ''}
                 <h1>${esc(p.name)}</h1>
                 <p style="font-size:18px;color:var(--muted-2)">${esc(p.description)}</p>
                 <div class="pdp-price" aria-live="polite">${money(v.price)}${v.compare ? ` <s class="was" aria-label="במקום ${money(v.compare)}">${money(v.compare)}</s><span class="save-tag">חוסכים ${money(v.compare - v.price)}</span>` : ''}</div>
