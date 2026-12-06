@@ -1,0 +1,131 @@
+<!DOCTYPE html>
+<html lang="he" dir="rtl">
+<head>
+<meta charset="utf-8">
+<style>
+@font-face { font-family: Rubik; font-weight: 500; src: url(node_modules/@fontsource/rubik/files/rubik-hebrew-500-normal.woff2); }
+@font-face { font-family: Rubik; font-weight: 700; src: url(node_modules/@fontsource/rubik/files/rubik-hebrew-700-normal.woff2); }
+@font-face { font-family: Rubik; font-weight: 500; src: url(node_modules/@fontsource/rubik/files/rubik-latin-500-normal.woff2); unicode-range: U+0000-00FF; }
+@font-face { font-family: Rubik; font-weight: 700; src: url(node_modules/@fontsource/rubik/files/rubik-latin-700-normal.woff2); unicode-range: U+0000-00FF; }
+@font-face { font-family: Assistant; font-weight: 600; src: url(node_modules/@fontsource/assistant/files/assistant-hebrew-600-normal.woff2); }
+@font-face { font-family: Assistant; font-weight: 600; src: url(node_modules/@fontsource/assistant/files/assistant-latin-600-normal.woff2); unicode-range: U+0000-00FF; }
+:root { --bg:#FBF7F0; --sand:#F3E9D8; --line:#EDE4D6; --ink:#1F2B31; --muted:#4A5A62; --green:#2E6B4A; --green-dark:#1F4D35; --green-soft:#E6F0E9; --honey:#E8A33D; }
+* { box-sizing: border-box; }
+body { margin: 0; background: #888; }
+.card { width: 1080px; height: 1080px; position: relative; overflow: hidden; background: var(--bg); font-family: Assistant, sans-serif; color: var(--ink); }
+.card::before { content: ""; position: absolute; width: 900px; height: 900px; border-radius: 50%; background: var(--sand); left: -260px; bottom: -380px; }
+.brand { position: absolute; top: 48px; right: 56px; display: flex; align-items: center; gap: 16px; z-index: 2; }
+.brand img { height: 92px; }
+.foot { position: absolute; bottom: 0; left: 0; right: 0; height: 84px; background: var(--green); color: #fff; display: flex; align-items: center; justify-content: space-between; padding: 0 56px; font: 700 30px Rubik; z-index: 3; }
+.foot span { font: 600 28px Assistant; opacity: .92; }
+h1 { font: 700 76px/1.1 Rubik; margin: 0; color: var(--ink); }
+h2 { font: 700 64px/1.15 Rubik; margin: 0; color: var(--ink); }
+.sub { font: 600 36px/1.35 Assistant; color: var(--muted); margin-top: 18px; }
+.inner { position: absolute; inset: 170px 56px 120px; z-index: 2; }
+.chips { display: flex; gap: 14px; flex-wrap: wrap; margin-top: 30px; }
+.chip { background: var(--green-soft); color: var(--green-dark); font: 700 30px Rubik; padding: 12px 26px; border-radius: 999px; }
+.chip.honey { background: #FCEBD0; color: #8A5A12; }
+.photo { position: absolute; z-index: 1; mix-blend-mode: multiply; }
+/* hero */
+.hero .photo { width: 600px; left: 10px; bottom: 96px; }
+.hero .inner { left: 520px; }
+/* features */
+.grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 22px; margin-top: 40px; }
+.feat { background: #fff; border: 2px solid var(--line); border-radius: 28px; padding: 26px 28px; display: flex; align-items: center; gap: 22px; }
+.feat svg { width: 76px; height: 76px; flex: none; }
+.feat b { display: block; font: 700 34px/1.15 Rubik; }
+.feat small { display: block; font: 600 26px/1.3 Assistant; color: var(--muted); margin-top: 4px; }
+/* dims */
+.dims { position: absolute; left: 50%; top: 470px; transform: translateX(-50%); width: 708px; height: 432px; }
+.panel { position: absolute; inset: 0; border-radius: 26px; border: 3px solid #cfd6da; box-shadow: 0 30px 60px rgba(31,43,49,.18); }
+.panel.white { background: linear-gradient(160deg, #fff, #eef3f4); }
+.panel.black { background: linear-gradient(160deg, #2b3236, #101416); border-color: #000; }
+.panel .btn { position: absolute; width: 88px; height: 120px; border-radius: 44px; border: 3px solid #7fa7c9; top: 156px; }
+.panel .led { position: absolute; width: 14px; height: 14px; border-radius: 50%; background: #7fa7c9; top: 46px; right: 70px; }
+.dim-h, .dim-v { position: absolute; font: 700 40px Rubik; color: var(--green-dark); display: flex; align-items: center; justify-content: center; }
+.dim-h { left: 0; right: 0; top: -84px; height: 50px; border-bottom: 4px solid var(--green); }
+.dim-h::before, .dim-h::after { content: ""; position: absolute; bottom: -14px; width: 4px; height: 24px; background: var(--green); }
+.dim-h::before { left: 0; } .dim-h::after { right: 0; }
+.dim-h span, .dim-v span { background: var(--bg); padding: 0 16px; position: relative; top: 26px; }
+.dim-v { top: 0; bottom: 0; right: -110px; width: 60px; border-left: 4px solid var(--green); }
+.dim-v span { top: 0; right: 30px; writing-mode: vertical-rl; padding: 16px 0; }
+/* wiring */
+.wire { position: absolute; left: 56px; right: 56px; top: 470px; height: 380px; }
+.box { position: absolute; background: #fff; border: 3px solid var(--line); border-radius: 24px; display: flex; flex-direction: column; align-items: center; justify-content: center; font: 700 34px Rubik; gap: 8px; }
+.box small { font: 600 26px Assistant; color: var(--muted); }
+.line { position: absolute; height: 10px; border-radius: 5px; }
+.lbl { position: absolute; font: 700 30px Rubik; padding: 6px 18px; border-radius: 999px; color: #fff; }
+.no { position: absolute; display: flex; align-items: center; gap: 16px; font: 700 34px Rubik; color: #A1402F; }
+.no i { width: 56px; height: 56px; border-radius: 50%; border: 5px solid #A1402F; display: grid; place-items: center; font-style: normal; font-size: 40px; line-height: 1; }
+/* lineup */
+.lineup { position: absolute; left: 60px; right: 60px; top: 360px; display: grid; grid-template-columns: repeat(2, 1fr); gap: 0 40px; }
+.lineup div { text-align: center; }
+.lineup img { width: 100%; height: 270px; object-fit: contain; mix-blend-mode: multiply; }
+.lineup b { position: relative; z-index: 2; display: inline-block; font: 700 32px Rubik; background: #fff; border: 2px solid var(--line); border-radius: 999px; padding: 4px 24px; margin-top: -10px; direction: rtl; }
+/* intro/outro */
+.center { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; z-index: 2; gap: 26px; }
+.center img { height: 300px; }
+.center .url { font: 700 54px Rubik; color: var(--green-dark); direction: ltr; }
+</style>
+</head>
+<body>
+<div id="cards"></div>
+<script>
+const P = new URLSearchParams(location.search);
+const C = P.get('c') || 'W';                       // W = לבן, B = שחור
+const colorName = C === 'W' ? 'לבן' : 'שחור';
+const img = n => `SW-${C}-RECT-${n}.jpg`;
+const brand = `<div class="brand"><img src="logo.png" alt=""></div>`;
+const foot = `<div class="foot">elyashop.net<span>אחריות מלאה · תמיכה בעברית בוואטסאפ</span></div>`;
+const ic = {
+  phone: '<svg viewBox="0 0 64 64" fill="none" stroke="#2E6B4A" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"><rect x="18" y="6" width="28" height="52" rx="6"/><path d="M28 50h8"/><path d="M26 22a9 9 0 0 1 12 0M22 17a15 15 0 0 1 20 0"/></svg>',
+  voice: '<svg viewBox="0 0 64 64" fill="none" stroke="#2E6B4A" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"><rect x="24" y="6" width="16" height="30" rx="8"/><path d="M14 30a18 18 0 0 0 36 0M32 48v10M22 58h20"/></svg>',
+  clock: '<svg viewBox="0 0 64 64" fill="none" stroke="#2E6B4A" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"><circle cx="32" cy="34" r="22"/><path d="M32 22v12l8 6M24 6h16"/></svg>',
+  scene: '<svg viewBox="0 0 64 64" fill="none" stroke="#2E6B4A" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"><path d="M8 30L32 10l24 20"/><path d="M14 26v28h36V26"/><path d="M27 40a7 7 0 1 1 10 0v6H27z"/></svg>',
+  touch: '<svg viewBox="0 0 64 64" fill="none" stroke="#2E6B4A" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"><rect x="8" y="10" width="48" height="34" rx="6"/><circle cx="32" cy="27" r="7"/><path d="M32 44v12M24 56h16"/></svg>',
+  wire: '<svg viewBox="0 0 64 64" fill="none" stroke="#2E6B4A" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"><path d="M6 32h16l6-10 8 20 6-10h16"/><circle cx="54" cy="32" r="4"/></svg>'
+};
+const btns = n => Array.from({ length: n }, (_, i) => `<div class="btn" style="left:${354 - n * 60 + i * 120 - 44 + 60}px"></div>`).join('');
+const cards = {
+  hero: `<div class="card hero">${brand}
+    <div class="inner"><h1>מתג תאורה<br>חכם, ${colorName}</h1>
+    <div class="sub">מחליפים את המתג הקיים<br>ושולטים באור מכל מקום</div>
+    <div class="chips"><span class="chip">בלי קו אפס</span><span class="chip">Wi‑Fi</span><span class="chip honey">שליטה קולית</span></div></div>
+    <img class="photo" src="${img(2)}" alt="">${foot}</div>`,
+  features: `<div class="card">${brand}
+    <div class="inner"><h2>הכול מהאפליקציה,<br>או בנגיעה בקיר</h2>
+    <div class="grid">
+      <div class="feat">${ic.phone}<div><b>שליטה מהטלפון</b><small>מכל מקום בעולם</small></div></div>
+      <div class="feat">${ic.voice}<div><b>שליטה קולית</b><small>Google ו‑Alexa</small></div></div>
+      <div class="feat">${ic.clock}<div><b>טיימרים</b><small>הדלקה וכיבוי בשעה קבועה</small></div></div>
+      <div class="feat">${ic.scene}<div><b>תרחישים</b><small>יחד עם שאר הבית החכם</small></div></div>
+      <div class="feat">${ic.touch}<div><b>מגע זכוכית</b><small>בלי לחצנים שנשחקים</small></div></div>
+      <div class="feat">${ic.wire}<div><b>בלי קו אפס</b><small>מחליף כמעט כל מתג</small></div></div>
+    </div></div>${foot}</div>`,
+  dims: `<div class="card">${brand}
+    <div class="inner"><h2>מידות</h2><div class="sub">נכנס לקופסת חשמל מלבנית רגילה</div></div>
+    <div class="dims"><div class="panel ${C === 'W' ? 'white' : 'black'}"><div class="led"></div>${btns(2)}</div>
+      <div class="dim-h"><span>118 מ"מ</span></div><div class="dim-v"><span>72 מ"מ</span></div></div>
+    ${foot}</div>`,
+  wiring: `<div class="card">${brand}
+    <div class="inner"><h2>לא צריך קו אפס</h2><div class="sub">מחברים את אותם חוטים של המתג הישן:<br>פאזה נכנסת ויציאה למנורה</div></div>
+    <div class="wire">
+      <div class="box" style="right:0;top:110px;width:230px;height:160px">לוח חשמל<small>פאזה (L)</small></div>
+      <div class="line" style="right:230px;width:180px;top:185px;background:#A1402F"></div>
+      <div class="lbl" style="right:262px;top:120px;background:#A1402F">L</div>
+      <div class="box" style="right:410px;top:80px;width:200px;height:220px;border-color:var(--green)">המתג<small>${colorName}</small></div>
+      <div class="line" style="right:610px;width:170px;top:185px;background:var(--honey)"></div>
+      <div class="lbl" style="right:640px;top:120px;background:#B87A1E">L1</div>
+      <div class="box" style="left:0;top:110px;width:190px;height:160px"><svg viewBox="0 0 64 64" width="60" height="60" fill="none" stroke="#B87A1E" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"><path d="M22 40a16 16 0 1 1 20 0v8H22z"/><path d="M24 56h16"/></svg>מנורה</div>
+      <div class="no" style="right:410px;top:330px"><i>✕</i>אין צורך בחוט אפס (N)</div>
+    </div>${foot}</div>`,
+  lineup: `<div class="card">${brand}
+    <div class="inner"><h2>1 עד 4 לחצנים</h2><div class="sub">כל לחצן שולט בתאורה אחרת</div></div>
+    <div class="lineup">${[1, 2, 3, 4].map(n => `<div><img src="${img(n)}" alt=""><b>${n === 1 ? 'לחצן אחד' : n + ' לחצנים'}</b></div>`).join('')}</div>${foot}</div>`,
+  intro: `<div class="card"><div class="center"><img src="logo.png" alt=""><h1 style="font-size:64px">מתג תאורה חכם</h1></div></div>`,
+  outro: `<div class="card"><div class="center"><img src="logo.png" alt=""><div class="url">elyashop.net</div><div class="sub" style="margin:0">משלוח עד הבית · תמיכה בעברית בוואטסאפ</div></div></div>`
+};
+document.getElementById('cards').innerHTML = Object.entries(cards).map(([k, v]) => v.replace('class="card', `id="${k}" class="card`)).join('');
+</script>
+</body>
+</html>
