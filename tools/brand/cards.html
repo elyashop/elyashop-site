@@ -54,6 +54,11 @@ h2 { font: 700 64px/1.15 Rubik; margin: 0; color: var(--ink); }
 .dimrow b { display: block; font: 700 58px/1 Rubik; color: var(--green-dark); }
 .dimrow small { display: block; font: 600 26px Assistant; color: var(--muted); margin-top: 6px; }
 .dimphoto { width: 600px; left: 50%; transform: translateX(-50%); bottom: 90px; }
+.shot { background: radial-gradient(ellipse 70% 45% at 50% 72%, #F1E4CE 0%, #F6EDDF 45%, var(--bg) 80%); }
+.shot::before { display: none; }
+.shot .photo { width: 900px; left: 90px; top: 130px; }
+.shot .tag { position: absolute; z-index: 3; right: 56px; bottom: 56px; background: var(--green); color: #fff; font: 700 46px Rubik; padding: 14px 38px; border-radius: 999px; }
+.shot .url { position: absolute; z-index: 3; left: 56px; bottom: 66px; font: 700 30px Rubik; color: var(--green-dark); opacity: .8; }
 /* wiring */
 .wire { position: absolute; left: 56px; right: 56px; top: 470px; height: 380px; }
 .box { position: absolute; background: #fff; border: 3px solid var(--line); border-radius: 24px; display: flex; flex-direction: column; align-items: center; justify-content: center; font: 700 34px Rubik; gap: 8px; }
@@ -91,6 +96,7 @@ const ic = {
   wire: '<svg viewBox="0 0 64 64" fill="none" stroke="#2E6B4A" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"><path d="M6 32h16l6-10 8 20 6-10h16"/><circle cx="54" cy="32" r="4"/></svg>'
 };
 const btns = n => Array.from({ length: n }, (_, i) => `<div class="btn" style="left:${354 - n * 60 + i * 120 - 44 + 60}px"></div>`).join('');
+const shot = (n, tag) => `<div class="card shot">${brand}<img class="photo" src="${img(n)}" alt="">${tag ? `<div class="tag">${tag}</div>` : ''}<div class="url">elyashop.net</div></div>`;
 const cards = {
   hero: `<div class="card hero">${brand}
     <div class="inner"><h1>מתג תאורה<br>חכם, ${colorName}</h1>
@@ -127,6 +133,8 @@ const cards = {
   lineup: `<div class="card">${brand}
     <div class="inner"><h2>1 עד 4 לחצנים</h2><div class="sub">כל לחצן שולט בתאורה אחרת</div></div>
     <div class="lineup">${[1, 2, 3, 4].map(n => `<div><img src="${img(n)}" alt=""><b>${n === 1 ? 'לחצן אחד' : n + ' לחצנים'}</b></div>`).join('')}</div>${foot}</div>`,
+  main: shot(1, ''),
+  v1: shot(1, 'לחצן אחד'), v2: shot(2, '2 לחצנים'), v3: shot(3, '3 לחצנים'), v4: shot(4, '4 לחצנים'),
   intro: `<div class="card"><div class="center"><img src="logo.png" alt=""><h1 style="font-size:64px">מתג תאורה חכם</h1></div></div>`,
   outro: `<div class="card"><div class="center"><img src="logo.png" alt=""><div class="url">elyashop.net</div><div class="sub" style="margin:0">משלוח עד הבית · תמיכה בעברית בוואטסאפ</div></div></div>`
 };
