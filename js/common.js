@@ -74,7 +74,7 @@
                     id: first.id, members, first,
                     name: members.length > 1 ? first.name.replace(/\s*(לבן|שחור),?/, '').replace(/\s+,/, ',').replace(/[,\s]+$/, '').trim() : first.name,
                     category: first.category, featured: members.some(m => m.featured), badge: first.badge,
-                    img: first.variants[0].image_url || first.image_url,
+                    img: first.image_url || first.variants[0].image_url,
                     minPrice: min, hasRange: min !== max,
                     colors: members.map(m => m.color).filter(c => COLOR_HEX[c]),
                     optionsNote: first.variants.length > 1 ? first.variants[0].option + ' עד ' + first.variants[first.variants.length - 1].option : ''

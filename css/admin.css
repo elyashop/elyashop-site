@@ -62,8 +62,12 @@ td input, td select { padding: .35rem .5rem; }
 
 .product { background: #fff; border-radius: 12px; padding: 1rem; margin-bottom: 1rem; box-shadow: 0 1px 4px rgba(0,0,0,.06); }
 .product.inactive { opacity: .6; }
-.product-top { display: grid; grid-template-columns: 90px 1fr; gap: 1rem; }
-.product-top img { width: 90px; height: 90px; object-fit: cover; border-radius: 8px; background: #f7fafc; }
+.product-top { display: grid; gap: 1rem; }
+.product-top { grid-template-columns: 130px 1fr; }
+.main-img { display: flex; flex-direction: column; gap: .4rem; }
+.main-img img { width: 130px; height: 130px; object-fit: cover; border-radius: 10px; background: #f7fafc; border: 1px solid #edf2f7; }
+.img-cell { display: flex; align-items: center; gap: .4rem; }
+.img-cell .thumb { width: 44px; height: 44px; object-fit: cover; border-radius: 6px; background: #f7fafc; border: 1px solid #edf2f7; }
 .variants { overflow-x: auto; margin-top: .8rem; }
 .variants table { min-width: 720px; }
 .row-actions { display: flex; gap: .5rem; justify-content: flex-start; margin-top: .8rem; flex-wrap: wrap; }

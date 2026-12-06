@@ -180,7 +180,11 @@
             <td><input data-f="price" type="number" min="0" step="0.01" value="${esc(v.price)}" style="width:90px"></td>
             <td><input data-f="sku" value="${esc(v.sku || '')}" style="width:130px"></td>
             <td><input data-f="stock" type="number" min="0" step="1" value="${v.stock ?? ''}" placeholder="—" style="width:80px"></td>
-            <td><input data-f="image_url" value="${esc(v.image_url || '')}" placeholder="קישור לתמונה"></td>
+            <td><div class="img-cell">
+                <img class="thumb" src="${esc(v.image_url || '')}" alt="" onerror="this.style.visibility='hidden'" onload="this.style.visibility=''">
+                <input data-f="image_url" type="hidden" value="${esc(v.image_url || '')}">
+                <button type="button" class="btn small" data-upload="variant" title="העלאת תמונה לאפשרות הזו">📷 תמונה</button>
+            </div></td>
             <td><input data-f="active" type="checkbox" ${v.active !== false ? 'checked' : ''} style="width:auto"></td>
             <td><button type="button" class="btn small danger" data-del-variant title="מחק">✕</button></td>
         </tr>`;
@@ -189,11 +193,14 @@
         return `
         <div class="product ${p.active ? '' : 'inactive'}" data-pid="${esc(p.id)}">
             <div class="product-top">
-                <img src="${esc(p.image_url || '')}" alt="" onerror="this.style.visibility='hidden'">
+                <div class="main-img">
+                    <img data-main-preview src="${esc(p.image_url || '')}" alt="" onerror="this.style.visibility='hidden'" onload="this.style.visibility=''">
+                    <button type="button" class="btn small" data-upload="main">📷 החלפת תמונה</button>
+                </div>
                 <div class="grid-form">
                     <label>שם המוצר<input data-p="name" value="${esc(p.name)}" required></label>
                     <label>סדר הופעה<input data-p="sort_order" type="number" value="${esc(p.sort_order)}"></label>
-                    <label>תמונה ראשית (קישור)<input data-p="image_url" value="${esc(p.image_url || '')}"></label>
+                    <input data-p="image_url" type="hidden" value="${esc(p.image_url || '')}">
                     <label style="flex-direction:row;align-items:center;gap:.5rem"><input data-p="active" type="checkbox" ${p.active ? 'checked' : ''} style="width:auto"> מוצג באתר</label>
                     <label>קטגוריה<select data-p="category">${Object.entries(CATS).map(([k, v]) => `<option value="${k}" ${p.category === k ? 'selected' : ''}>${v}</option>`).join('')}</select></label>
                     <label>צבע (לבן / שחור)<input data-p="color" value="${esc(p.color || '')}"></label>
@@ -252,6 +259,62 @@
             toast('המוצר נמחק');
         }
     });
+    // ---------- העלאת תמונות ----------
+    // מקטין לריבוע 1200×1200 על רקע לבן, כמו שאר תמונות האתר
+    async function prepareImage(file) {
+        const bmp = await createImageBitmap(file);
+        const S = 1200, c = document.createElement('canvas');
+        c.width = c.height = S;
+        const x = c.getContext('2d');
+        x.fillStyle = '#FFFFFF'; x.fillRect(0, 0, S, S);
+        const sc = Math.min(S * 0.92 / bmp.width, S * 0.92 / bmp.height);
+        const w = bmp.width * sc, h = bmp.height * sc;
+        x.imageSmoothingQuality = 'high';
+        x.drawImage(bmp, (S - w) / 2, (S - h) / 2, w, h);
+        return await new Promise(res => c.toBlob(res, 'image/jpeg', 0.86));
+    }
+    function pickFile() {
+        return new Promise(res => {
+            const inp = document.createElement('input');
+            inp.type = 'file'; inp.accept = 'image/*';
+            inp.addEventListener('change', () => res(inp.files[0] || null), { once: true });
+            inp.click();
+        });
+    }
+    async function uploadImage(btn) {
+        const card = btn.closest('.product');
+        const file = await pickFile();
+        if (!file) return;
+        if (!/^image\//.test(file.type)) { toast('הקובץ שנבחר אינו תמונה', true); return; }
+        const old = btn.textContent;
+        btn.disabled = true; btn.textContent = 'מעלה...';
+        try {
+            const blob = await prepareImage(file);
+            const row = btn.closest('tr');
+            const base = (row ? $('[data-f="sku"]', row).value.trim() : '') || card.dataset.pid;
+            const path = `products/${base.replace(/[^A-Za-z0-9_-]/g, '_')}-${Date.now().toString(36)}.jpg`;
+            const { error } = await db.storage.from('product-images').upload(path, blob, { contentType: 'image/jpeg', cacheControl: '31536000' });
+            if (error) throw error;
+            const url = db.storage.from('product-images').getPublicUrl(path).data.publicUrl;
+            if (row) {
+                $('[data-f="image_url"]', row).value = url;
+                $('img.thumb', row).src = url;
+            } else {
+                $('[data-p="image_url"]', card).value = url;
+                $('[data-main-preview]', card).src = url;
+            }
+            await saveProduct(card);
+        } catch (err) {
+            fail(err, 'העלאת התמונה' + (/bucket|not found|row-level/i.test(err.message || '') ? ' (צריך להריץ את 05_storage.sql ב-Supabase)' : ''));
+        } finally {
+            btn.disabled = false; btn.textContent = old;
+        }
+    }
+    $('#products-list').addEventListener('click', e => {
+        const b = e.target.closest('[data-upload]');
+        if (b) uploadImage(b);
+    });
+
     async function saveProduct(card) {
         const pid = card.dataset.pid;
         const p = state.products.find(x => x.id === pid);
