@@ -5,10 +5,10 @@
     const db = window.supabase.createClient(cfg.SUPABASE_URL, cfg.SUPABASE_KEY);
 
     const CATEGORIES = [
-        { id: 'lighting', name: 'מתגי תאורה', img: 'images/products/SW-W-RECT-2.jpg' },
-        { id: 'shutters', name: 'תריסים', img: 'images/products/SH-W-RECT.jpg' },
-        { id: 'boiler', name: 'דוד ושקעים', img: 'images/products/BOILER-NORMAL.jpg' },
-        { id: 'shabbat', name: 'שבת וחיישנים', img: 'images/products/PLUG-SHABBAT.jpg' }
+        { id: 'lighting', name: 'מתגי תאורה', img: 'images/categories/lighting.jpg' },
+        { id: 'shutters', name: 'תריסים', img: 'images/categories/shutters.jpg' },
+        { id: 'boiler', name: 'דוד ושקעים', img: 'images/categories/boiler.jpg' },
+        { id: 'shabbat', name: 'שבת וחיישנים', img: 'images/categories/shabbat.jpg' }
     ];
     const COLOR_HEX = { 'לבן': '#FFFFFF', 'שחור': '#1E1E1E' };
     const NO_IMG = 'images/placeholder.svg';
