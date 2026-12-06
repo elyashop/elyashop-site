@@ -105,25 +105,23 @@
             coupon: data.coupon_code || undefined,
             items: data.items.map(i => ({ item_id: i.sku || i.variant_id, item_name: i.name, item_variant: i.option, price: Number(i.price), quantity: i.qty })) });
 
-        const lines = [
-            `שלום, שלחתי הזמנה ${data.order_number} באתר`, '',
-            ...data.items.map(i => `• ${i.name} (${i.option}) ×${i.qty} = ${money(i.price * i.qty)}`), '',
-            ...(Number(data.discount) > 0 ? [`הנחה (${data.coupon_code}): -${money(data.discount)}`] : []),
-            `משלוח: ${Number(data.shipping) ? money(data.shipping) : (d === 'pickup' ? 'איסוף עצמי' : 'חינם')}`,
-            `סה"כ לתשלום: ${money(data.total)}`, '',
-            `שם: ${c.name}`, `טלפון: ${c.phone}`,
-            ...(d === 'delivery' ? [`כתובת: ${c.street}, ${c.city}`] : ['איסוף עצמי']),
-            ...(c.notes ? [`הערות: ${c.notes}`] : [])
-        ];
+        const waText = `היי, שלחתי הזמנה ${data.order_number} באתר (${money(data.total)}).`;
+        const mailed = c.email && E.settings.customerEmails;
         E.cart = []; E.saveCart();
         $('#checkout-root').innerHTML = `
             <div class="card success">
                 <div class="check"><svg width="36" height="36" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12l4 4 10-10"/></svg></div>
-                <h1 style="font-size:30px" tabindex="-1" id="ok-title">תודה! ההזמנה התקבלה</h1>
+                <h1 style="font-size:30px" tabindex="-1" id="ok-title">תודה ${esc(c.name.split(' ')[0])}, ההזמנה התקבלה!</h1>
                 <p style="font-size:19px">מספר הזמנה: <b>${esc(data.order_number)}</b> · סה"כ ${money(data.total)}</p>
-                <p class="muted">שלחו לנו את פרטי ההזמנה בוואטסאפ, ונחזור אליכם לתיאום התשלום והמשלוח.</p>
-                <a class="btn btn-primary" style="margin-top:12px" href="${esc(E.waLink(lines.join('\n')))}" target="_blank" rel="noopener">שליחת ההזמנה בוואטסאפ</a>
-                <p style="margin-top:20px"><a href="index.html">חזרה לחנות</a></p>
+                <div style="text-align:right;background:var(--bg);border-radius:14px;padding:16px 18px;margin:16px 0">
+                    ${data.items.map(i => `<div style="display:flex;justify-content:space-between;gap:12px"><span>${esc(i.name)} · ${esc(i.option)} ×${i.qty}</span><b>${money(i.price * i.qty)}</b></div>`).join('')}
+                    <div style="display:flex;justify-content:space-between;margin-top:8px;color:var(--muted)"><span>${d === 'pickup' ? 'איסוף עצמי' : 'משלוח'}</span><span>${Number(data.shipping) ? money(data.shipping) : 'חינם'}</span></div>
+                </div>
+                <p>ניצור איתך קשר בקרוב לתיאום התשלום ${d === 'pickup' ? 'ומועד האיסוף' : 'והמשלוח'}.${mailed ? `<br>סיכום ההזמנה נשלח אל ${esc(c.email)}.` : ''}</p>
+                <div class="actions" style="justify-content:center;margin-top:16px">
+                    <a class="btn btn-primary" href="index.html">חזרה לחנות</a>
+                    <a class="btn btn-ghost" href="${esc(E.waLink(waText))}" target="_blank" rel="noopener">שאלה? כתבו לנו בוואטסאפ</a>
+                </div>
             </div>`;
         $('#ok-title').focus();
         window.scrollTo(0, 0);

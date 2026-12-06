@@ -481,11 +481,12 @@
         toast('נשמר! השינויים כבר באתר');
     }));
 
-    const SETTING_KEYS = ['storeName', 'whatsapp', 'whatsappDisplay', 'email', 'notifyEmail', 'hours', 'shippingCost', 'freeShippingFrom',
+    const SETTING_KEYS = ['storeName', 'whatsapp', 'whatsappDisplay', 'email', 'notifyEmail', 'mailFrom', 'hours', 'shippingCost', 'freeShippingFrom',
         'deliveryTime', 'pickupAddress', 'warranty', 'returnDays', 'businessName', 'businessId', 'businessAddress'];
     function renderSettings() {
         SETTING_KEYS.forEach(k => { $('#s-' + k).value = state.settings[k] ?? ''; });
         $('#s-pickupEnabled').checked = !!state.settings.pickupEnabled;
+        $('#s-customerEmails').checked = !!state.settings.customerEmails;
     }
     $('#settings-form').addEventListener('submit', async e => {
         e.preventDefault();
@@ -496,6 +497,7 @@
         s.freeShippingFrom = Number(s.freeShippingFrom);
         s.returnDays = Number(s.returnDays) || 14;
         s.pickupEnabled = $('#s-pickupEnabled').checked;
+        s.customerEmails = $('#s-customerEmails').checked;
         if (!/^972\d{8,9}$/.test(s.whatsapp)) { toast('מספר וואטסאפ צריך להתחיל ב-972, בלי 0 בהתחלה', true); return; }
         await busy(e.submitter, async () => {
             const { error } = await db.from('site_config').upsert({ key: 'settings', value: s, updated_at: new Date().toISOString() });
