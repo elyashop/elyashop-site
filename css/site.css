@@ -262,3 +262,9 @@ s.was { font-size: .6em; font-weight: 400; color: var(--muted); margin-inline-st
 .timeline li.current .dot { border-color: var(--green); box-shadow: 0 0 0 5px var(--green-soft); background: var(--honey); }
 .timeline li.done, .timeline li.current { color: var(--ink); }
 .timeline small { display: block; color: var(--muted); }
+
+/* ביקורת */
+.star-pick { display: flex; gap: 6px; }
+.star-pick button { font-size: 40px; line-height: 1; width: 52px; height: 52px; border: none; background: none; color: var(--line-strong); cursor: pointer; padding: 0; }
+.star-pick button.on { color: #E8A33D; }
+.coupon-code { font-family: 'Rubik', monospace; font-size: 30px; font-weight: 700; letter-spacing: 3px; background: var(--sand); border: 2px dashed var(--honey); border-radius: 14px; padding: 14px; margin: 8px auto 12px; max-width: 320px; }

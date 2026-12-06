@@ -33,6 +33,7 @@
                 <button data-tab="products">מוצרים</button>
                 <button data-tab="coupons">קופונים</button>
                 <button data-tab="messages">הודעות</button>
+                <button data-tab="reviews">ביקורות</button>
                 <button data-tab="content">תוכן האתר</button>
                 <button data-tab="settings">הגדרות</button>
             </nav>
@@ -66,6 +67,8 @@
                     </select>
                     <input type="search" id="orders-search" placeholder="חיפוש לפי שם, טלפון או מספר הזמנה">
                     <button class="btn small" id="orders-refresh">רענן</button>
+                    <button class="btn small" id="orders-print" title="תעודות משלוח לכל ההזמנות שאושרו או שולמו ברשימה">🖨️ הדפסת תעודות</button>
+                    <button class="btn small" id="orders-export">⬇️ ייצוא לאקסל</button>
                 </div>
                 <div id="orders-list"></div>
             </section>
@@ -95,6 +98,14 @@
                     </form>
                 </div>
                 <div class="card"><h2>קופונים קיימים</h2><div id="coupons-list"></div></div>
+            </section>
+
+            <!-- ביקורות -->
+            <section data-panel="reviews" hidden>
+                <div class="card"><h2>ביקורות מלקוחות</h2>
+                    <p class="muted small">לקוחות שסורקים את הקוד בתעודת המשלוח כותבים ביקורת ומקבלים קופון אישי. ביקורת מופיעה באתר רק אחרי שאתה מאשר אותה.</p>
+                </div>
+                <div id="reviews-list"></div>
             </section>
 
             <!-- תבניות הודעה -->
@@ -157,6 +168,9 @@
                         <label class="wide">כתובת לאיסוף עצמי<input id="s-pickupAddress"></label>
                         <label>אחריות<input id="s-warranty" placeholder="למשל: שנה"></label>
                         <label>ימים לביטול עסקה<input id="s-returnDays" type="number" min="14" step="1"></label>
+                        <label>התראת מלאי נמוך כשנשארים (יח')<input id="s-lowStockThreshold" type="number" min="0" step="1"></label>
+                        <label>הנחה בקופון על ביקורת (%)<input id="s-reviewCouponPercent" type="number" min="1" max="100" step="1"></label>
+                        <label>תוקף קופון הביקורת (ימים)<input id="s-reviewCouponDays" type="number" min="1" step="1"></label>
                         <label>שם העסק (לתקנון)<input id="s-businessName"></label>
                         <label>מספר עוסק<input id="s-businessId"></label>
                         <label class="wide">כתובת העסק<input id="s-businessAddress"></label>

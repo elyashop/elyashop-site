@@ -41,13 +41,22 @@
             $('#shabbat-cta').href = 'product?id=' + encodeURIComponent(plug.id);
         }
 
-        const t = Array.isArray(E.testimonials) ? E.testimonials : [];
-        $('#reviews').innerHTML = t.map(r => `
+        // ביקורות אמיתיות שאישרת בפאנל, ואחריהן ההמלצות מעמוד התוכן
+        let real = [];
+        try {
+            const { data } = await E.db.from('reviews').select('display_name,rating,text,city').order('created_at', { ascending: false }).limit(6);
+            real = (data || []).map(r => ({ text: r.text, author: r.display_name, location: r.city || '', rating: r.rating }));
+        } catch (e) { /* בלי ביקורות */ }
+        const t = [...real, ...(Array.isArray(E.testimonials) ? E.testimonials : [])].slice(0, 6);
+        $('#reviews').innerHTML = t.map(r => {
+            const n = r.rating || 5;
+            return `
             <figure class="card review">
-                <div class="stars" aria-label="5 מתוך 5 כוכבים">★★★★★</div>
+                <div class="stars" aria-label="${n} מתוך 5 כוכבים">${'★'.repeat(n)}<span style="color:var(--line-strong)">${'★'.repeat(5 - n)}</span></div>
                 <blockquote>${esc(r.text)}</blockquote>
-                <figcaption>${esc(r.author)} <span>· ${esc(r.location)}</span></figcaption>
-            </figure>`).join('');
+                <figcaption>${esc(r.author)}${r.location ? ` <span>· ${esc(r.location)}</span>` : ''}</figcaption>
+            </figure>`;
+        }).join('');
         $('#reviews-section').hidden = !t.length;
 
         const f = Array.isArray(E.faq) ? E.faq : [];

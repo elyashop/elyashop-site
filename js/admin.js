@@ -52,6 +52,7 @@
         $('#login-view').hidden = true;
         $('#app-view').hidden = false;
         await Promise.all([loadOrders(), loadProducts(), loadConfig(), loadCoupons()]);
+        await loadReviews();
         renderDashboard();
     }
     function showLogin(msg) {
@@ -124,12 +125,14 @@
                 <select data-status>${Object.entries(STATUS).map(([k, v]) => `<option value="${k}" ${k === o.status ? 'selected' : ''}>${v}</option>`).join('')}</select>
                 <a class="btn small" target="_blank" rel="noopener" href="${esc(waLink(o.phone, `היי ${o.customer_name}, לגבי הזמנה ${o.order_number} מ-Elyashop`))}">💬 וואטסאפ ללקוח</a>
                 <button type="button" class="btn small primary" data-compose>✉️ הודעה ללקוח</button>
+                <a class="btn small" href="slip?ids=${o.id}" target="_blank">🖨️ תעודת משלוח</a>
                 <input data-notes placeholder="הערה פנימית" value="${esc(o.admin_notes || '')}" style="flex:1;min-width:160px">
             </div>
             <div class="order-actions">
                 <input data-track-num placeholder="מספר מעקב משלוח" value="${esc(o.tracking_number || '')}" dir="ltr" style="flex:1;min-width:160px">
                 <input data-track-url placeholder="קישור למעקב (לא חובה)" value="${esc(o.tracking_url || '')}" dir="ltr" style="flex:2;min-width:200px">
             </div>
+            ${Array.isArray(o.stock_alert) && o.stock_alert.some(a => a.kind === 'short') ? `<div class="small" style="color:#c53030;font-weight:700">⚠️ חסר במלאי: ${o.stock_alert.filter(a => a.kind === 'short').map(a => esc(a.name + ' · ' + a.option)).join(', ')}</div>` : ''}
             ${statusLogHtml(o)}
             ${messagesHtml(o)}
             <div class="composer" hidden></div>`}
@@ -225,6 +228,33 @@
     $('#orders-filter').addEventListener('change', renderOrders);
     $('#orders-search').addEventListener('input', renderOrders);
     $('#orders-refresh').addEventListener('click', e => busy(e.target, loadOrders));
+    function filteredOrders() {
+        const f = $('#orders-filter').value, q = $('#orders-search').value.trim().toLowerCase();
+        return state.orders.filter(o => (!f || o.status === f) &&
+            (!q || [o.order_number, o.customer_name, o.phone, o.email || ''].some(x => String(x).toLowerCase().includes(q))));
+    }
+    $('#orders-print').addEventListener('click', () => {
+        const list = filteredOrders().filter(o => ['confirmed', 'paid'].includes(o.status));
+        if (!list.length) { toast('אין הזמנות שאושרו או שולמו ברשימה', true); return; }
+        window.open('slip?ids=' + list.map(o => o.id).join(','), '_blank');
+    });
+    $('#orders-export').addEventListener('click', () => {
+        const list = filteredOrders();
+        const cols = [['מספר הזמנה', o => o.order_number], ['תאריך', o => fmtDate(o.created_at)], ['סטטוס', o => STATUS[o.status]],
+            ['שם', o => o.customer_name], ['טלפון', o => o.phone], ['אימייל', o => o.email || ''],
+            ['משלוח', o => o.delivery === 'pickup' ? 'איסוף עצמי' : o.address],
+            ['פריטים', o => o.items.map(i => `${i.name} (${i.option}) x${i.qty}`).join(' | ')],
+            ['סכום פריטים', o => o.items_total], ['הנחה', o => o.discount], ['קופון', o => o.coupon_code || ''],
+            ['דמי משלוח', o => o.shipping], ['סה"כ', o => o.total], ['מספר מעקב', o => o.tracking_number || ''], ['הערות', o => o.notes || '']];
+        const cell = v => { const t = String(v ?? ''); return /[",\n]/.test(t) ? '"' + t.replace(/"/g, '""') + '"' : t; };
+        const csv = '\ufeff' + [cols.map(c => c[0]).join(','), ...list.map(o => cols.map(c => cell(c[1](o))).join(','))].join('\r\n');
+        const a = document.createElement('a');
+        a.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }));
+        a.download = `elyashop-orders-${new Date().toISOString().slice(0, 10)}.csv`;
+        a.click();
+        setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+        toast(`יוצאו ${list.length} הזמנות`);
+    });
     $('#orders-list').addEventListener('change', async e => {
         const el = e.target.closest('[data-status],[data-notes],[data-track-num],[data-track-url]');
         if (!el) return;
@@ -276,7 +306,10 @@
         const { data, error } = await db.from('products')
             .select('*, product_variants(*)').order('sort_order');
         if (error) return fail(error, 'טעינת מוצרים');
-        state.products = data.map(p => ({ ...p, product_variants: p.product_variants.sort((a, b) => a.sort_order - b.sort_order) }));
+        const priv = await db.from('variant_private').select('*');
+        const pmap = new Map((priv.data || []).map(x => [x.variant_id, x]));
+        state.products = data.map(p => ({ ...p, product_variants: p.product_variants.sort((a, b) => a.sort_order - b.sort_order)
+            .map(v => ({ ...v, _priv: pmap.get(v.id) || {} })) }));
         renderProducts();
     }
     function variantRow(v) {
@@ -286,7 +319,12 @@
             <td><input data-f="price" type="number" min="0" step="0.01" value="${esc(v.price)}" style="width:90px"></td>
             <td><input data-f="compare_at_price" type="number" min="0" step="0.01" value="${v.compare_at_price ?? ''}" placeholder="—" title="מחיר לפני מבצע. ריק = אין מבצע" style="width:90px"></td>
             <td><input data-f="sku" value="${esc(v.sku || '')}" style="width:130px"></td>
-            <td><input data-f="stock" type="number" min="0" step="1" value="${v.stock ?? ''}" placeholder="—" style="width:80px"></td>
+            <td><input data-f="stock" type="number" step="1" value="${v.stock ?? ''}" placeholder="—" style="width:80px${v.stock !== null && v.stock !== undefined && v.stock <= 0 ? ';border-color:#e53e3e;color:#c53030;font-weight:700' : ''}" title="מוסתר מהלקוחות"></td>
+            <td><div class="img-cell">
+                <input data-f="supplier_url" value="${esc((v._priv || {}).supplier_url || '')}" placeholder="קישור לאליאקספרס" dir="ltr" style="width:170px">
+                ${(v._priv || {}).supplier_url ? `<a class="btn small" href="${esc(v._priv.supplier_url)}" target="_blank" rel="noopener noreferrer" title="פתיחת המוצר אצל הספק">🔗</a>` : ''}
+            </div></td>
+            <td><input data-f="cost" type="number" min="0" step="0.01" value="${(v._priv || {}).cost ?? ''}" placeholder="—" style="width:80px" title="עלות אצל הספק (רק אתה רואה)"></td>
             <td><div class="img-cell">
                 <img class="thumb" src="${esc(v.image_url || '')}" alt="" onerror="this.style.visibility='hidden'" onload="this.style.visibility=''">
                 <input data-f="image_url" type="hidden" value="${esc(v.image_url || '')}">
@@ -327,7 +365,7 @@
             </div>
             <div class="variants">
                 <table>
-                    <thead><tr><th>אפשרות</th><th>מחיר ₪</th><th title="ממלאים רק כשיש מבצע. יוצג מחוק ליד המחיר">לפני מבצע ₪</th><th>מק"ט</th><th>מלאי</th><th>תמונה</th><th>פעיל</th><th></th></tr></thead>
+                    <thead><tr><th>אפשרות</th><th>מחיר ₪</th><th title="ממלאים רק כשיש מבצע. יוצג מחוק ליד המחיר">לפני מבצע ₪</th><th>מק"ט</th><th title="רק אתה רואה. הלקוחות לא יודעים על המלאי">מלאי 🔒</th><th>ספק 🔒</th><th>עלות ₪ 🔒</th><th>תמונה</th><th>פעיל</th><th></th></tr></thead>
                     <tbody>${p.product_variants.map(variantRow).join('')}</tbody>
                 </table>
             </div>
@@ -336,7 +374,7 @@
                 <button type="button" class="btn primary small" data-save-product>💾 שמור מוצר</button>
                 <button type="button" class="btn small danger" data-del-product>מחק מוצר</button>
             </div>
-            <p class="muted small">מלאי ריק = לא עוקבים אחרי מלאי. מלאי 0 = "אזל מהמלאי" באתר.</p>
+            <p class="muted small">🔒 מלאי, ספק ועלות גלויים רק לך. מלאי ריק = לא עוקבים. כשמוזמן מוצר שחסר או כמעט נגמר, יגיע אליך מייל. הלקוח יכול להזמין גם כשהמלאי 0.</p>
         </div>`;
     }
     function galleryThumbs(list) {
@@ -498,6 +536,9 @@
                 image_url: g('image_url').value.trim() || null, active: g('active').checked, sort_order: i
             };
             if (tr.dataset.vid) v.id = tr.dataset.vid;
+            Object.defineProperty(v, '_priv', { enumerable: false, value: {
+                supplier_url: g('supplier_url').value.trim() || null,
+                cost: g('cost').value.trim() === '' ? null : Number(g('cost').value) } });
             return v;
         });
         if (!rows.length) { toast('מוצר צריך לפחות אפשרות אחת', true); return; }
@@ -515,6 +556,14 @@
         const existing = rows.filter(v => v.id), fresh = rows.filter(v => !v.id);
         if (existing.length) { ({ error } = await db.from('product_variants').upsert(existing)); if (error) return fail(error, 'שמירת אפשרויות'); }
         if (fresh.length) { ({ error } = await db.from('product_variants').insert(fresh)); if (error) return fail(error, 'הוספת אפשרויות'); }
+        // מידע פרטי (ספק ועלות): לפי מיקום השורה, אחרי שלכל דגם יש מזהה
+        if (rows.some(v => v._priv.supplier_url || v._priv.cost !== null || v.id)) {
+            const { data: ids } = await db.from('product_variants').select('id,sort_order').eq('product_id', pid);
+            const byOrder = new Map((ids || []).map(x => [x.sort_order, x.id]));
+            const privRows = rows.map(v => ({ variant_id: v.id || byOrder.get(v.sort_order), ...v._priv, updated_at: new Date().toISOString() }))
+                .filter(x => x.variant_id && (x.supplier_url || x.cost !== null || existing.some(e => e.id === x.variant_id)));
+            if (privRows.length) { ({ error } = await db.from('variant_private').upsert(privRows)); if (error) return fail(error, 'שמירת פרטי ספק'); }
+        }
         toast('המוצר נשמר ומופיע באתר');
         await loadProducts();
     }
@@ -635,6 +684,40 @@
         toast('נשמר! השינויים כבר באתר');
     }));
 
+    // ---------- ביקורות ----------
+    async function loadReviews() {
+        const { data, error } = await db.from('reviews').select('*').order('created_at', { ascending: false });
+        if (error) { $('#reviews-list').innerHTML = '<p class="muted">צריך להריץ את 10_private_stock_reviews.sql</p>'; return; }
+        const num = new Map(state.orders.map(o => [o.id, o.order_number]));
+        $('#reviews-list').innerHTML = data.length ? data.map(r => `
+            <div class="card" data-review="${r.id}" style="${r.approved ? '' : 'border-right:5px solid #ed8936'}">
+                <div class="order-head">
+                    <div><strong>${'★'.repeat(r.rating)}${'☆'.repeat(5 - r.rating)}</strong> · ${esc(r.display_name)}${r.city ? ' · ' + esc(r.city) : ''} <span class="muted small">${esc(fmtDate(r.created_at))}${num.get(r.order_id) ? ' · ' + esc(num.get(r.order_id)) : ''}${r.coupon_code ? ' · קופון ' + esc(r.coupon_code) : ''}</span></div>
+                    <span class="badge">${r.approved ? 'מוצגת באתר' : 'ממתינה לאישור'}</span>
+                </div>
+                <p style="margin:.6rem 0">${esc(r.text)}</p>
+                <div class="order-actions">
+                    <button type="button" class="btn small ${r.approved ? '' : 'primary'}" data-approve="${r.approved ? 0 : 1}">${r.approved ? 'הסתרה מהאתר' : '✓ אישור והצגה באתר'}</button>
+                    <button type="button" class="btn small danger" data-del-review>מחיקה</button>
+                </div>
+            </div>`).join('') : '<p class="muted">עדיין אין ביקורות. הן יגיעו מהקוד שבתעודת המשלוח.</p>';
+        const pending = data.filter(r => !r.approved).length;
+        $('#tabs button[data-tab="reviews"]').textContent = pending ? `ביקורות (${pending})` : 'ביקורות';
+    }
+    $('#reviews-list').addEventListener('click', async e => {
+        const card = e.target.closest('[data-review]'); if (!card) return;
+        const id = Number(card.dataset.review);
+        if (e.target.closest('[data-approve]')) {
+            const { error } = await db.from('reviews').update({ approved: e.target.closest('[data-approve]').dataset.approve === '1' }).eq('id', id);
+            if (error) return fail(error, 'עדכון ביקורת');
+            await loadReviews(); toast('נשמר');
+        } else if (e.target.closest('[data-del-review]') && confirm('למחוק את הביקורת? הקופון של הלקוח יישאר בתוקף.')) {
+            const { error } = await db.from('reviews').delete().eq('id', id);
+            if (error) return fail(error, 'מחיקת ביקורת');
+            await loadReviews();
+        }
+    });
+
     // ---------- עורך תבניות ----------
     function templateRow(t) {
         return `
@@ -673,7 +756,7 @@
     }));
 
     const SETTING_KEYS = ['storeName', 'siteUrl', 'whatsapp', 'whatsappDisplay', 'email', 'notifyEmail', 'mailFrom', 'hours', 'shippingCost', 'freeShippingFrom',
-        'deliveryTime', 'pickupAddress', 'warranty', 'returnDays', 'businessName', 'businessId', 'businessAddress'];
+        'deliveryTime', 'pickupAddress', 'warranty', 'returnDays', 'lowStockThreshold', 'reviewCouponPercent', 'reviewCouponDays', 'businessName', 'businessId', 'businessAddress'];
     function renderSettings() {
         SETTING_KEYS.forEach(k => { $('#s-' + k).value = state.settings[k] ?? ''; });
         $('#s-pickupEnabled').checked = !!state.settings.pickupEnabled;
@@ -687,6 +770,9 @@
         s.shippingCost = Number(s.shippingCost);
         s.freeShippingFrom = Number(s.freeShippingFrom);
         s.returnDays = Number(s.returnDays) || 14;
+        s.lowStockThreshold = Math.max(0, parseInt(s.lowStockThreshold, 10) || 0);
+        s.reviewCouponPercent = Math.min(100, Math.max(1, Number(s.reviewCouponPercent) || 10));
+        s.reviewCouponDays = Math.max(1, parseInt(s.reviewCouponDays, 10) || 90);
         s.pickupEnabled = $('#s-pickupEnabled').checked;
         s.customerEmails = $('#s-customerEmails').checked;
         if (!/^972\d{8,9}$/.test(s.whatsapp)) { toast('מספר וואטסאפ צריך להתחיל ב-972, בלי 0 בהתחלה', true); return; }

@@ -51,7 +51,7 @@
         },
         async loadProducts() {
             const { data, error } = await db.from('products')
-                .select('id,name,description,color,image_url,images,sort_order,category,group_id,featured,badge,features,specs,product_variants(id,option,price,compare_at_price,sku,image_url,stock,sort_order,active)')
+                .select('id,name,description,color,image_url,images,sort_order,category,group_id,featured,badge,features,specs,product_variants(id,option,price,compare_at_price,sku,image_url,sort_order,active)')
                 .eq('active', true).order('sort_order');
             if (error) throw error;
             E.products = data.map(p => ({

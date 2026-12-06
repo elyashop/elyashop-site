@@ -5,7 +5,6 @@
 
     function render(focusKey) {
         const p = st.members[st.pi], v = p.variants[st.vi], s = E.settings;
-        const soldOut = v.stock !== null && v.stock <= 0;
         const features = Array.isArray(p.features) ? p.features : [];
         const specs = (Array.isArray(p.specs) ? p.specs : []).filter(x => Array.isArray(x) && x[1] && !/^\[/.test(x[1]));
         const cat = E.CATEGORIES.find(c => c.id === p.category);
@@ -32,8 +31,7 @@
             <div class="opt-label">${esc(p.variants.some(x => /לחצ/.test(x.option)) ? 'מספר לחצנים' : 'דגם')}</div>
             <div class="opt-group" role="group" aria-label="דגם">
                 ${p.variants.map((x, i) => {
-                    const out = x.stock !== null && x.stock <= 0;
-                    return `<button type="button" class="opt" data-key="opt-${i}" data-opt="${i}" aria-pressed="${i === st.vi}"${out ? ' disabled' : ''}>${esc(x.option)}<small>${money(x.price)}${x.compare ? ' · מבצע' : ''}${out ? ' · אזל' : ''}</small></button>`;
+                    return `<button type="button" class="opt" data-key="opt-${i}" data-opt="${i}" aria-pressed="${i === st.vi}">${esc(x.option)}<small>${money(x.price)}${x.compare ? ' · מבצע' : ''}</small></button>`;
                 }).join('')}
             </div>` : '';
 
@@ -50,7 +48,7 @@
                 <div class="pdp-price" aria-live="polite">${money(v.price)}${v.compare ? ` <s class="was" aria-label="במקום ${money(v.compare)}">${money(v.compare)}</s><span class="save-tag">חוסכים ${money(v.compare - v.price)}</span>` : ''}</div>
                 ${colors}
                 ${options}
-                ${soldOut ? '<p class="stock-out">הדגם הזה אזל מהמלאי. <a href="' + esc(E.waLink('היי, מתי יחזור למלאי: ' + p.name + ' (' + v.option + ')?')) + '" target="_blank" rel="noopener">עדכנו אותי כשיחזור</a></p>' : `
+                ${`
                 <div class="buy-row">
                     <div class="qty" role="group" aria-label="כמות">
                         <button type="button" data-key="dec" data-qty="-1" aria-label="הפחתת כמות">−</button>
@@ -122,7 +120,7 @@
         st.pi = st.members.indexOf(p);
         const want = E.param('v');
         const vi = want ? p.variants.findIndex(x => x.id === want) : -1;
-        st.vi = vi >= 0 ? vi : Math.max(0, p.variants.findIndex(x => x.stock === null || x.stock > 0));
+        st.vi = vi >= 0 ? vi : 0;
         render();
         const v = p.variants[st.vi];
         E.track('view_item', { currency: 'ILS', value: v.price, items: [{ item_id: v.sku || v.id, item_name: p.name, price: v.price }] });
