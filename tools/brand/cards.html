@@ -49,6 +49,11 @@ h2 { font: 700 64px/1.15 Rubik; margin: 0; color: var(--ink); }
 .dim-h span, .dim-v span { background: var(--bg); padding: 0 16px; position: relative; top: 26px; }
 .dim-v { top: 0; bottom: 0; right: -110px; width: 60px; border-left: 4px solid var(--green); }
 .dim-v span { top: 0; right: 30px; writing-mode: vertical-rl; padding: 16px 0; }
+.dimrow { display: flex; gap: 18px; margin-top: 34px; }
+.dimrow div { background: #fff; border: 2px solid var(--line); border-radius: 24px; padding: 14px 30px; text-align: center; }
+.dimrow b { display: block; font: 700 58px/1 Rubik; color: var(--green-dark); }
+.dimrow small { display: block; font: 600 26px Assistant; color: var(--muted); margin-top: 6px; }
+.dimphoto { width: 600px; left: 50%; transform: translateX(-50%); bottom: 90px; }
 /* wiring */
 .wire { position: absolute; left: 56px; right: 56px; top: 470px; height: 380px; }
 .box { position: absolute; background: #fff; border: 3px solid var(--line); border-radius: 24px; display: flex; flex-direction: column; align-items: center; justify-content: center; font: 700 34px Rubik; gap: 8px; }
@@ -103,9 +108,9 @@ const cards = {
       <div class="feat">${ic.wire}<div><b>בלי קו אפס</b><small>מחליף כמעט כל מתג</small></div></div>
     </div></div>${foot}</div>`,
   dims: `<div class="card">${brand}
-    <div class="inner"><h2>מידות</h2><div class="sub">נכנס לקופסת חשמל מלבנית רגילה</div></div>
-    <div class="dims"><div class="panel ${C === 'W' ? 'white' : 'black'}"><div class="led"></div>${btns(2)}</div>
-      <div class="dim-h"><span>118 מ"מ</span></div><div class="dim-v"><span>72 מ"מ</span></div></div>
+    <div class="inner"><h2>מידות</h2><div class="sub">נכנס לקופסת חשמל מלבנית רגילה</div>
+    <div class="dimrow"><div><b>118</b><small>מ"מ רוחב</small></div><div><b>72</b><small>מ"מ גובה</small></div><div><b>37</b><small>מ"מ עומק בקיר</small></div></div></div>
+    <img class="photo dimphoto" src="${img(2)}" alt="">
     ${foot}</div>`,
   wiring: `<div class="card">${brand}
     <div class="inner"><h2>לא צריך קו אפס</h2><div class="sub">מחברים את אותם חוטים של המתג הישן:<br>פאזה נכנסת ויציאה למנורה</div></div>
