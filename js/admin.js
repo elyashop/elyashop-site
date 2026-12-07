@@ -197,9 +197,24 @@
                     <option value="">✅ התקבל תשלום? בחרו איך שולם</option>
                     ${Object.entries(PAY_VIA).map(([k, v]) => `<option value="${k}">${v}</option>`).join('')}
                 </select>
-                <span class="small muted">אחרי הסימון, להפיק קבלה ב-SUMIT על התשלום.</span>
+                <button type="button" class="btn small" data-pay-link>💳 קישור לתשלום באשראי</button>
+                <span class="small muted">תשלום בביט/פייבוקס: אחרי הסימון, להפיק קבלה ב-SUMIT.</span>
             </div>`;
     }
+    $('#orders-list').addEventListener('click', async e => {
+        const btn = e.target.closest('[data-pay-link]');
+        if (!btn) return;
+        const o = state.orders.find(x => x.id === Number(btn.closest('.order').dataset.id));
+        await busy(btn, async () => {
+            const { data, error } = await db.functions.invoke('pay', { body: { action: 'link', order: o.order_number } });
+            const url = data && data.url;
+            if (error || !url) { toast((data && data.error) || 'לא הצלחנו ליצור קישור לתשלום', true); return; }
+            try { await navigator.clipboard.writeText(url); } catch (_) { /* ignore */ }
+            const text = `היי ${String(o.customer_name || '').split(' ')[0]}, זה הקישור לתשלום מאובטח על הזמנה ${o.order_number} ב-Elyashop (${money(o.total)}):\n${url}\nהקישור בתוקף ל-3 ימים. אחרי התשלום הקבלה תישלח אליך.`;
+            window.open(waLink(o.phone, text), '_blank', 'noopener');
+            toast('הקישור הועתק ונפתח בוואטסאפ ללקוח');
+        });
+    });
     $('#orders-list').addEventListener('change', async e => {
         const el = e.target.closest('[data-pay-via]');
         if (!el || !el.value) return;

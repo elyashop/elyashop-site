@@ -1,6 +1,7 @@
 // Elyashop card payments through SUMIT (clearing by Upay).
 // POST { action: "start",  order }               -> opens a SUMIT payment page for the order, returns { url }
 // POST { action: "verify", order, payment_id }   -> asks SUMIT whether the payment is real and marks the order paid
+// POST { action: "link",   order } (store admin)  -> payment link for an order, to send the customer by WhatsApp
 // The amount always comes from the order in the database, never from the browser.
 // Secrets (Supabase > Edge Functions > Secrets): SUMIT_COMPANY_ID, SUMIT_API_KEY. Optional: SUMIT_DOCUMENT_TYPE.
 import { createClient } from "npm:@supabase/supabase-js@2";
@@ -53,14 +54,24 @@ async function loadOrder(orderNumber: string) {
 }
 const round2 = (n: number) => Math.round(n * 100) / 100;
 
-async function start(orderNumber: string) {
+async function isAdmin(req: Request) {
+  const auth = req.headers.get("Authorization") ?? "";
+  if (!auth.startsWith("Bearer ")) return false;
+  let anonKey = env("SUPABASE_ANON_KEY");
+  if (!anonKey) { try { anonKey = Object.values(JSON.parse(env("SUPABASE_PUBLISHABLE_KEYS") || "{}"))[0] as string; } catch { /* ignore */ } }
+  const asUser = createClient(env("SUPABASE_URL"), anonKey, { global: { headers: { Authorization: auth } }, auth: { persistSession: false } });
+  const { data } = await asUser.rpc("is_admin");
+  return data === true;
+}
+
+async function start(orderNumber: string, admin = false) {
   const s = await settings();
-  if (!s.cardPayments) return fail("תשלום באשראי באתר עוד לא פעיל. ניצור איתך קשר לתשלום.");
+  if (!s.cardPayments && !admin) return fail("תשלום באשראי באתר עוד לא פעיל. ניצור איתך קשר לתשלום.");
   const o = await loadOrder(orderNumber);
   if (!o) return fail("ההזמנה לא נמצאה", 404);
   if (o.payment_status === "paid") return fail("ההזמנה כבר שולמה");
   if (o.status === "cancelled") return fail("ההזמנה בוטלה");
-  if (Date.now() - new Date(o.created_at).getTime() > 3 * 24 * 3600e3) return fail("עבר זמן רב מדי מההזמנה. כתבו לנו בוואטסאפ.");
+  if (!admin && Date.now() - new Date(o.created_at).getTime() > 3 * 24 * 3600e3) return fail("עבר זמן רב מדי מההזמנה. כתבו לנו בוואטסאפ.");
 
   const total = round2(Number(o.total));
   const discount = Number(o.discount) || 0;
@@ -88,7 +99,7 @@ async function start(orderNumber: string) {
     RedirectURL: back,
     CancelRedirectURL: back + "&cancel=1",
     MaximumPayments: Math.max(1, Math.min(12, Number(s.maxPayments) || 1)),
-    ExpirationHours: 24,
+    ExpirationHours: admin ? 72 : 24,
     SendUpdateByEmailAddress: o.email || undefined,
   };
   if (env("SUMIT_DOCUMENT_TYPE")) body.DocumentType = Number(env("SUMIT_DOCUMENT_TYPE"));
@@ -136,6 +147,10 @@ Deno.serve(async (req) => {
   try {
     const order = String(body.order ?? "").trim();
     if (body.action === "start") return await start(order);
+    if (body.action === "link") {
+      if (!(await isAdmin(req))) return fail("רק מנהל החנות יכול ליצור קישור לתשלום", 403);
+      return await start(order, true);
+    }
     if (body.action === "verify") return await verify(order, String(body.payment_id ?? "").trim());
     return fail("unknown action");
   } catch (err) {
