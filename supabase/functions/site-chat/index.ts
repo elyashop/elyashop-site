@@ -134,11 +134,17 @@ ${variants.join("\n")}`;
     const parsed = parseModelJson(raw);
     if (parsed) { try { j = { ...JSON.parse(raw.trim().replace(/^```(?:json)?/i, "").replace(/```$/, "")), ...parsed }; } catch { j = parsed; } }
   }
-  const reply = j?.reply || fallback;
+  let reply = j?.reply || fallback;
   const handoff = j ? !!j.handoff : true;
   const cart = (Array.isArray(j?.cart) ? j.cart : [])
     .map((c: any) => ({ variant_id: String(c.variant_id ?? ""), qty: Math.max(1, Math.min(20, Number(c.qty) || 1)) }))
     .filter((c: any) => validIds.has(c.variant_id)).slice(0, 10);
+
+  // After the bot fills the cart, ask once for a phone (the model alone doesn't do it reliably).
+  const PHONE_ASK = "📱 אם תרצה, השאר כאן מספר טלפון ואשמור לך את הסל — אם משהו ייתקע בהזמנה נחזור אליך.";
+  const gavePhone = /\d{9,}/.test(String(j?.phone ?? "").replace(/\D/g, "")) || /0\d[\d\s-]{7,}/.test(text);
+  const askedBefore = (hist ?? []).some((h: any) => h.direction === "out_bot" && /השאר כאן מספר|מספר טלפון/.test(h.body ?? ""));
+  if (cart.length && !conv?.contact_phone && !gavePhone && !askedBefore && !/טלפון|מספר/.test(reply)) reply += "\n\n" + PHONE_ASK;
 
   const productIds = new Set((products ?? []).map((p: any) => String(p.id)));
   const show: string[] = [...new Set<string>((Array.isArray(j?.show) ? j.show : []).map((x: unknown) => String(x)))].filter((id) => productIds.has(id)).slice(0, 4);
