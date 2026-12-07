@@ -120,10 +120,10 @@
         if (error) { if (!quiet) fail(error, 'טעינת השיחה'); return; }
         const paused = isPaused(c);
         const web = c.phone.startsWith('web:');
-        const last24 = !web && c.last_customer_at && (Date.now() - new Date(c.last_customer_at)) < 24 * 3600e3;
+        const last24 = web || c.last_customer_at && (Date.now() - new Date(c.last_customer_at)) < 24 * 3600e3;
         box.innerHTML = `
             <div class="wa-thread-head">
-                <div><b>${esc(web ? '🌐 מבקר באתר' : (c.name || prettyPhone(c.phone)))}</b> <span class="muted small" dir="ltr">${web ? '' : esc(prettyPhone(c.phone))}</span>
+                <div><b>${esc(web ? '🌐 ' + (c.name || 'מבקר באתר') : (c.name || prettyPhone(c.phone)))}</b> <span class="muted small" dir="ltr">${web ? (c.contact_phone ? esc(String(c.contact_phone).replace(/^972/, '0')) : '') : esc(prettyPhone(c.phone))}</span>
                     ${/^\d+$/.test(c.phone) ? `<a class="small" href="https://wa.me/${esc(c.phone)}" target="_blank" rel="noopener">פתיחה בוואטסאפ ↗</a>` : ''}</div>
                 <button type="button" class="btn small ${paused ? 'primary' : ''}" id="wa-toggle">${paused ? '🤖 החזר לבוט' : '✋ אני לוקח את השיחה'}</button>
             </div>
@@ -135,7 +135,7 @@
                     <small class="muted">${esc(fmtDate(m.created_at))}${m.meta && m.meta.send_error ? ' · ⚠️ לא נשלח' : ''}</small>
                 </div>`).join('')}</div>
             <form id="wa-reply-form" class="wa-reply">
-                <textarea id="wa-reply" rows="2" placeholder="${web ? 'שיחה מהצ\'אט באתר: אי אפשר לענות מכאן. אם הלקוח השאיר טלפון, חזור אליו.' : last24 ? 'כתוב תשובה ללקוח… (הבוט ישתוק בשיחה הזו)' : 'עברו 24 שעות מההודעה האחרונה של הלקוח. WhatsApp מאפשר עכשיו רק לפתוח בוואטסאפ ולכתוב משם.'}" ${last24 ? '' : 'disabled'}>${esc(draft)}</textarea>
+                <textarea id="wa-reply" rows="2" placeholder="${web ? 'התשובה תופיע ללקוח בצ\'אט באתר' : last24 ? 'כתוב תשובה ללקוח… (הבוט ישתוק בשיחה הזו)' : 'עברו 24 שעות מההודעה האחרונה של הלקוח. WhatsApp מאפשר עכשיו רק לפתוח בוואטסאפ ולכתוב משם.'}" ${last24 ? '' : 'disabled'}>${esc(draft)}</textarea>
                 <button class="btn primary" type="submit" ${last24 ? '' : 'disabled'}>שליחה</button>
             </form>`;
         const list = $('#wa-msgs', box); list.scrollTop = list.scrollHeight;
@@ -153,8 +153,14 @@
             const text = $('#wa-reply', box).value.trim();
             if (!text) return;
             busy(e.submitter, async () => {
-                const { data, error: er } = await db.functions.invoke('wa-admin', { body: { action: 'send', phone, text } });
-                const msg = er ? (await er.context?.json?.().catch(() => null))?.error || er.message : data?.error;
+                let msg;
+                if (phone.startsWith('web:')) {
+                    const { error: er } = await db.rpc('admin_web_reply', { p_phone: phone, p_text: text });
+                    msg = er && 'השליחה נכשלה';
+                } else {
+                    const { data, error: er } = await db.functions.invoke('wa-admin', { body: { action: 'send', phone, text } });
+                    msg = er ? (await er.context?.json?.().catch(() => null))?.error || er.message : data?.error;
+                }
                 if (msg) { toast(msg, true); return; }
                 $('#wa-reply', box).value = '';
                 toast('נשלח');

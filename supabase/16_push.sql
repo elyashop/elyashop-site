@@ -3,3 +3,5 @@
 -- סודות ב-vault: push_vapid_private, push_vapid_public, push_key (לא נשמרים כאן).
 -- public._push(kind, title, body, url, tag) קוראת לפונקציית push-send.
 -- טריגרים: orders_push (הזמנה חדשה / תשלום התקבל), wa_messages_push (הודעה נכנסת), wa_conversations_push (הבוט העביר שיחה).
+
+-- צ'אט באתר: wa_conversations.contact_phone (טלפון שהלקוח השאיר), ו-admin_web_reply(p_phone, p_text) לתשובת בעל החנות בצ'אט באתר.

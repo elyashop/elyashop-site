@@ -29,7 +29,7 @@
         set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch { /* ignore */ } }
     };
     const prettyPhone = p => /^972\d{8,9}$/.test(p) ? '0' + p.slice(3).replace(/(\d{2})(\d{3})(\d+)/, '$1-$2-$3') : p;
-    const nameOf = c => String(c.phone).startsWith('web:') ? 'מבקר באתר' : (c.name || prettyPhone(c.phone));
+    const nameOf = c => String(c.phone).startsWith('web:') ? (c.name && c.name !== 'מבקר באתר' ? c.name + ' · אתר' : 'מבקר באתר') : (c.name || prettyPhone(c.phone));
     const isWeb = c => String(c.phone).startsWith('web:');
     const initials = c => {
         if (isWeb(c)) return '🌐';
@@ -226,15 +226,18 @@
         wa.href = `https://wa.me/${c.phone}`;
 
         const p = paused(c);
-        if (isWeb(c)) {
-            $('#chat-sub').textContent = 'צ\'אט באתר';
-            $('#chat-mode').className = 'mode web';
-            $('#chat-mode').innerHTML = `<span>🌐 <b>שיחה מהצ'אט באתר</b>${c.handoff_reason ? ` · ${esc(c.handoff_reason)}` : ''}<br><small>אי אפשר לענות מכאן. אם הלקוח השאיר טלפון, חזור אליו בטלפון או בוואטסאפ.</small></span>${c.handoff_reason ? '<button data-mode="done">טופל</button>' : ''}`;
-        } else {
         $('#chat-mode').className = 'mode' + (p ? ' you' : '');
         $('#chat-mode').innerHTML = p
             ? `<span>✋ <b>אתה עונה</b>${c.handoff_reason ? ` · ${esc(c.handoff_reason)}` : ''}<br><small>הבוט שותק עד ${esc(untilText(c.human_until))}</small></span><button data-mode="bot">החזר לבוט</button>`
             : `<span>🤖 <b>הבוט עונה בשיחה הזו</b></span><button data-mode="human">אני אענה</button>`;
+        if (isWeb(c)) {
+            const cp = c.contact_phone ? String(c.contact_phone).replace(/^972/, '0') : '';
+            const intl = c.contact_phone ? String(c.contact_phone).replace(/^0/, '972') : '';
+            $('#chat-sub').textContent = cp ? `🌐 צ'אט באתר · ${cp}` : '🌐 צ\'אט באתר';
+            $('#chat-mode').insertAdjacentHTML('afterbegin', `<div class="web-info">${c.handoff_reason ? `<span>🙋 ${esc(c.handoff_reason)}</span>` : ''}
+                ${cp ? `<a href="tel:${esc(cp)}">📞 התקשר</a><a href="https://wa.me/${esc(intl)}" target="_blank" rel="noopener">💬 וואטסאפ</a>` : ''}
+                ${c.handoff_reason ? '<button data-mode="done">טופל</button>' : ''}</div>`);
+            $('#chat-mode').classList.add('has-web');
         }
 
         const box = $('#msgs');
@@ -255,9 +258,9 @@
         if (atBottom || !renderChat._opened || renderChat._opened !== c.phone) { box.scrollTop = box.scrollHeight; renderChat._opened = c.phone; }
 
         const lastIn = c.last_customer_at ? Date.now() - new Date(c.last_customer_at) : Infinity;
-        const can = lastIn < 24 * 3600e3 && !isWeb(c);
+        const can = isWeb(c) || lastIn < 24 * 3600e3;
         $('#reply').disabled = !can;
-        $('#reply').placeholder = isWeb(c) ? 'שיחה מהאתר: אין אפשרות לענות מכאן' : can ? (p ? 'הודעה' : 'הודעה (הבוט ישתוק בשיחה הזו)') : 'עברו 24 שעות מההודעה האחרונה של הלקוח. אפשר לכתוב לו רק מוואטסאפ.';
+        $('#reply').placeholder = isWeb(c) ? 'התשובה תופיע ללקוח בצ\'אט באתר' : can ? (p ? 'הודעה' : 'הודעה (הבוט ישתוק בשיחה הזו)') : 'עברו 24 שעות מההודעה האחרונה של הלקוח. אפשר לכתוב לו רק מוואטסאפ.';
         $('#composer .send').disabled = !can;
     }
     const linkify = s => s.replace(/(https?:\/\/[^\s<]+)/g, '<a href="$1" target="_blank" rel="noopener">$1</a>');
@@ -293,9 +296,15 @@
         const text = $('#reply').value.trim();
         if (!text || S.sending) return;
         S.sending = true; $('#composer .send').disabled = true;
-        const { data, error } = await db.functions.invoke('wa-admin', { body: { action: 'send', phone: S.open, text } });
+        let msg;
+        if (S.open.startsWith('web:')) {
+            const { error } = await db.rpc('admin_web_reply', { p_phone: S.open, p_text: text });
+            msg = error && 'השליחה נכשלה';
+        } else {
+            const { data, error } = await db.functions.invoke('wa-admin', { body: { action: 'send', phone: S.open, text } });
+            msg = await fnError(error, data);
+        }
         S.sending = false; $('#composer .send').disabled = false;
-        const msg = await fnError(error, data);
         if (msg) { toast(msg, true); return; }
         $('#reply').value = ''; autoGrow();
         const d = store.get('elya-draft', {}); delete d[S.open]; store.set('elya-draft', d);
