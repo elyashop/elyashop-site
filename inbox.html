@@ -14,7 +14,7 @@
     <meta name="apple-mobile-web-app-status-bar-style" content="default">
     <meta name="apple-mobile-web-app-title" content="Elyashop">
     <link href="https://fonts.googleapis.com/css2?family=Assistant:wght@400;600;700&display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="css/inbox.css?v=202612072200">
+    <link rel="stylesheet" href="css/inbox.css?v=202612082300">
 </head>
 <body>
     <!-- התחברות -->
@@ -38,6 +38,7 @@
                 <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>
             </button>
         </header>
+        <nav class="appnav"><a href="#" data-nav="chats" class="on">💬 צ'אטים</a><a href="#crm" data-nav="crm">👥 לקוחות</a></nav>
         <div class="tools">
             <input type="search" id="search" placeholder="חיפוש שם או מספר">
             <div class="chips" id="filters">
@@ -64,6 +65,17 @@
         </form>
     </section>
 
+    <!-- לקוחות והודעות -->
+    <section id="crm-view" class="view" hidden>
+        <header class="bar">
+            <h1>לקוחות</h1>
+            <nav class="subtabs" id="crm-tabs"></nav>
+        </header>
+        <nav class="appnav"><a href="#" data-nav="chats">💬 צ'אטים</a><a href="#crm" data-nav="crm" class="on">👥 לקוחות</a></nav>
+        <div class="crm-body" id="crm-body"></div>
+    </section>
+    <div class="sheet" id="contact-sheet" hidden><div class="sheet-card" id="contact-card"></div></div>
+
     <!-- הגדרות -->
     <div class="sheet" id="settings" hidden>
         <div class="sheet-card">
@@ -85,6 +97,7 @@
 
     <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.min.js"></script>
     <script src="js/config.js?v=202612071500"></script>
-    <script src="js/inbox.js?v=202612072200"></script>
+    <script src="js/inbox.js?v=202612082300"></script>
+    <script src="js/crm.js?v=202612082300"></script>
 </body>
 </html>

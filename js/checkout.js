@@ -102,6 +102,9 @@
             if (/לא זמין|מלאי/.test(error.message || '')) { await E.loadProducts(); E.syncCart(); render(); }
             return;
         }
+        if ($('#f-marketing') && $('#f-marketing').checked) {
+            try { await E.db.rpc('marketing_optin', { p_order: data.order_number, p_phone: c.phone }); } catch (e) { /* not critical */ }
+        }
         E.track('purchase', { transaction_id: data.order_number, currency: 'ILS', value: Number(data.total), shipping: Number(data.shipping),
             coupon: data.coupon_code || undefined,
             items: data.items.map(i => ({ item_id: i.sku || i.variant_id, item_name: i.name, item_variant: i.option, price: Number(i.price), quantity: i.qty })) });

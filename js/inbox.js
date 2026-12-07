@@ -71,6 +71,10 @@
     };
     const fnError = async (error, data) => error ? ((await error.context?.json?.().catch(() => null))?.error || error.message) : data?.error;
 
+    window.ElyaDB = db;
+    window.ElyaToast = (m, e) => toast(m, e);
+    window.ElyaHasChat = p => S.convs.some(c => c.phone === p);
+
     // ---------- התחברות ----------
     async function boot() {
         const { data: { session } } = await db.auth.getSession();
@@ -174,7 +178,15 @@
 
     // ---------- ניווט ----------
     function route() {
-        const phone = decodeURIComponent(location.hash.slice(1));
+        const h = decodeURIComponent(location.hash.slice(1));
+        if (h.startsWith('crm')) {
+            S.open = null;
+            $('#chat-view').hidden = true; $('#list-view').hidden = true;
+            window.ElyaCRM && window.ElyaCRM.show(h);
+            return;
+        }
+        window.ElyaCRM && window.ElyaCRM.hide();
+        const phone = h;
         if (phone && /^[\w.:+-]+$/.test(phone)) openChat(phone);
         else {
             S.open = null;

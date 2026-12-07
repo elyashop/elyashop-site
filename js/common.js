@@ -206,7 +206,7 @@
             } catch (e) { console.error(e); }
             E.renderChrome(active);
             // צ'אט באתר (לא בעמודי תשלום/מעקב, כדי לא להפריע)
-            if (!/checkout|paid|slip|track|review/.test(location.pathname)) {
+            if (!/checkout|paid|slip|track|review|\/u(\.html)?$/.test(location.pathname)) {
                 const sc = document.createElement('script');
                 sc.src = '/js/chat.js?v=202612072200'; sc.defer = true;
                 document.body.appendChild(sc);

@@ -1,0 +1,55 @@
+<!DOCTYPE html>
+<html lang="he" dir="rtl">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>הסרה מרשימת התפוצה | Elyashop</title>
+    <meta name="description" content="הסרה מרשימת התפוצה של Elyashop.">
+    <meta name="robots" content="noindex">
+    <meta name="theme-color" content="#2E6B4A">
+    <meta property="og:title" content="הסרה מרשימת התפוצה | Elyashop">
+    <meta property="og:site_name" content="Elyashop">
+    <meta property="og:locale" content="he_IL">
+    <meta property="og:description" content="הסרה מרשימת התפוצה של Elyashop.">
+    <meta property="og:type" content="website">
+    <meta property="og:image" content="https://www.elyashop.net/images/og-image.jpg">
+    <meta name="twitter:card" content="summary_large_image">
+    <link rel="icon" href="favicon.ico" sizes="any">
+    <link rel="icon" href="images/favicon-48.png" type="image/png" sizes="48x48">
+    <link rel="icon" href="images/favicon-96.png" type="image/png" sizes="96x96">
+    <link rel="icon" href="images/favicon-192.png" type="image/png" sizes="192x192">
+    <link rel="apple-touch-icon" href="images/apple-touch-icon.png">
+    <link rel="manifest" href="site.webmanifest">
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Rubik:wght@500;600;700&family=Assistant:wght@400;600;700&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="css/site.css?v=202612082300">
+    <script async src="https://www.googletagmanager.com/gtag/js?id=G-JYFHZY0Q2X"></script>
+    <script>window.dataLayer=window.dataLayer||[];function gtag(){dataLayer.push(arguments);}gtag('js',new Date());gtag('config','G-JYFHZY0Q2X');</script>
+</head>
+<body>
+<div id="site-header"></div>
+<main id="main" class="wrap" style="padding:48px 24px 72px;max-width:620px;text-align:center">
+    <div class="card" style="padding:32px 24px" id="u-box" aria-live="polite">
+        <h1 style="font-size:clamp(26px,4vw,32px)">רגע...</h1>
+    </div>
+</main>
+<div id="site-footer"></div>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.min.js"></script>
+<script src="js/config.js?v=202612062323"></script>
+<script src="js/common.js?v=202612082300"></script>
+<script>
+(async function () {
+    const box = document.getElementById('u-box');
+    const t = new URLSearchParams(location.search).get('t') || '';
+    const show = (title, text) => { box.innerHTML = '<h1 style="font-size:clamp(26px,4vw,32px)"></h1><p style="font-size:18px;color:var(--muted)"></p><p><a class="btn btn-primary" href="./">לאתר</a></p>'; box.querySelector('h1').textContent = title; box.querySelector('p').textContent = text; };
+    if (!/^[a-f0-9]{8,40}$/.test(t)) return show('הקישור לא תקין', 'אפשר להשיב "הסר" להודעה בוואטסאפ, או לכתוב לנו ונסיר אותך.');
+    const cfg = window.ELYA_CONFIG || {};
+    const db = window.supabase.createClient(cfg.SUPABASE_URL, cfg.SUPABASE_KEY);
+    const { data, error } = await db.rpc('unsubscribe', { p_token: t });
+    if (error || data !== true) return show('לא הצלחנו להסיר', 'אפשר להשיב "הסר" להודעה בוואטסאפ, או לכתוב לנו ונסיר אותך.');
+    show('הוסרת מרשימת התפוצה ✓', 'לא נשלח לך יותר עדכונים ומבצעים. אם תפנה אלינו בעצמך, נשמח לעזור כרגיל.');
+})();
+</script>
+</body>
+</html>

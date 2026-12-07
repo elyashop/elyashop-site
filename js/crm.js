@@ -1,0 +1,276 @@
+// Elyashop – לקוחות והודעות (בתוך אפליקציית הצ'אטים).
+// שליחה ידנית אחד-אחד דרך וואטסאפ, לפי חוק הספאם (סעיף 30א לחוק התקשורת):
+//  • הודעת יידוע (notice) – רק ללקוחות שקנו ועוד לא קיבלו אותה. בלי תוכן שיווקי, עם אפשרות לסרב.
+//  • פרסומת (promo) – רק למי שהסכים, או לקוח שקיבל הודעת יידוע לפני 3 ימים לפחות ולא סירב.
+//    מתחילה תמיד ב"פרסומת:" ומסתיימת תמיד בפרטי העסק ובדרך להסרה – אי אפשר למחוק אותם.
+(function () {
+    'use strict';
+    const $ = (s, r = document) => r.querySelector(s);
+    const $$ = (s, r = document) => Array.from(r.querySelectorAll(s));
+    const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+    const db = () => window.ElyaDB;
+    const toast = (m, e) => window.ElyaToast ? window.ElyaToast(m, e) : alert(m);
+    const SITE = 'https://www.elyashop.net';
+    const NOTICE_DAYS = 3;
+    const DAY = 86400000;
+
+    const C = { contacts: [], campaigns: [], sends: {}, settings: {}, products: [], filter: 'all', q: '', loaded: false, edit: null };
+
+    const pretty = p => /^972\d{8,9}$/.test(p) ? '0' + p.slice(3).replace(/(\d{2})(\d{3})(\d+)/, '$1-$2-$3') : p;
+    const first = n => String(n || '').trim().split(/\s+/)[0] || '';
+    const fmtDate = d => d ? new Date(d).toLocaleDateString('he-IL', { day: 'numeric', month: 'numeric', year: '2-digit' }) : '';
+    const CONSENT = {
+        none: ['אין הסכמה', 'gray', 'אפשר לכתוב לו רק בענייני שירות (לא פרסומת).'],
+        notice: ['קיבל הודעת יידוע', 'blue', 'קיבל הודעה שנשלח לו עדכונים עם אפשרות לסרב, ולא סירב.'],
+        granted: ['הסכים לעדכונים', 'green', 'הסכים במפורש לקבל עדכונים ומבצעים.'],
+        optout: ['ביקש לא לפנות', 'red', 'לא שולחים לו שום פרסומת, לעולם.']
+    };
+    const promoOk = c => c.consent === 'granted' || (c.consent === 'notice' && c.consent_at && Date.now() - new Date(c.consent_at) >= NOTICE_DAYS * DAY);
+    const noticeOk = c => c.status === 'buyer' && c.consent === 'none';
+    const promoFrom = c => c.consent === 'notice' && c.consent_at ? new Date(new Date(c.consent_at).getTime() + NOTICE_DAYS * DAY) : null;
+
+    // ---------- טקסט ההודעה ----------
+    const unsubUrl = c => `${SITE}/u?t=${c.unsub_token}`;
+    function footer(c) {
+        const s = C.settings;
+        const who = [s.storeName || 'Elyashop', s.businessName, s.businessAddress].filter(x => x && !String(x).startsWith('[')).join(' · ');
+        const contact = [s.whatsappDisplay, s.email].filter(Boolean).join(' · ');
+        return `—\n${who}\n${contact}\nלהסרה מרשימת התפוצה השב/י "הסר" או לחץ/י: ${unsubUrl(c)}`;
+    }
+    function personal(body, c) {
+        const n = first(c.name);
+        return body.replace(/\s?\{שם\}/g, n ? ' ' + n : '').replace(/\{קישור הסרה\}/g, unsubUrl(c));
+    }
+    function finalText(camp, c) {
+        let body = personal(camp.body, c).trim();
+        if (camp.link) body += '\n' + camp.link;
+        if (camp.kind === 'promo') return `פרסומת: ${body}\n\n${footer(c)}`;
+        if (!/\/u\?t=/.test(body)) body += `\nאם אינך מעוניין/ת, השב/י "הסר" או לחץ/י: ${unsubUrl(c)}`;
+        return body;
+    }
+    const TEMPLATES = {
+        notice: { title: 'הודעת יידוע ללקוחות שקנו', body: 'היי{שם}, כאן אליסף מ-Elyashop 👋\nתודה שקנית אצלנו! אם צריך עזרה עם המוצר, אני כאן.\nמדי פעם נשלח לך כאן עדכונים ומבצעים על מוצרי בית חכם דומים.\nאם אינך מעוניין/ת, השב/י "הסר" או לחץ/י כאן ולא נשלח: {קישור הסרה}' },
+        promo: { title: 'מבצע', body: 'היי{שם}! 🎉\n' }
+    };
+
+    // ---------- נתונים ----------
+    async function load() {
+        const [c, k, s, st, p] = await Promise.all([
+            db().from('contacts').select('*').order('last_contact', { ascending: false, nullsFirst: false }),
+            db().from('campaigns').select('*').order('id', { ascending: false }),
+            db().from('campaign_sends').select('campaign_id,phone,sent_at'),
+            db().from('site_config').select('value').eq('key', 'settings').maybeSingle(),
+            db().from('products').select('id,name').eq('active', true).order('sort_order')
+        ]);
+        if (c.error) { toast('טעינת הלקוחות נכשלה', true); return; }
+        C.contacts = c.data || [];
+        C.campaigns = k.data || [];
+        C.sends = {};
+        for (const r of s.data || []) (C.sends[r.campaign_id] ||= {})[r.phone] = r.sent_at;
+        C.settings = st.data?.value || {};
+        C.products = p.data || [];
+        C.loaded = true;
+    }
+    const byPhone = p => C.contacts.find(c => c.phone === p);
+
+    // ---------- תצוגה ----------
+    function show(hash) {
+        $('#crm-view').hidden = false;
+        const go = () => {
+            const [, a, b] = hash.split('/');
+            if (a === 'new') renderCompose(b === 'notice' ? 'notice' : 'promo');
+            else if (a === 'c') renderCampaign(Number(b));
+            else if (a === 'msgs') renderCampaigns();
+            else renderContacts();
+        };
+        if (!C.loaded) { $('#crm-body').innerHTML = '<p class="empty">טוען...</p>'; load().then(go); } else go();
+    }
+    function hide() { $('#crm-view').hidden = true; closeContact(); }
+    function tabs(on) {
+        $('#crm-tabs').innerHTML = `<a href="#crm" class="${on === 'contacts' ? 'on' : ''}">אנשי קשר</a><a href="#crm/msgs" class="${on === 'msgs' ? 'on' : ''}">הודעות</a>`;
+    }
+
+    function renderContacts() {
+        tabs('contacts');
+        const all = C.contacts;
+        const cnt = f => all.filter(f).length;
+        const F = {
+            all: ['הכול', () => true], buyer: ['קנו', c => c.status === 'buyer'], lead: ['מתעניינים', c => c.status === 'lead'],
+            promo: ['אפשר לשלוח פרסומת', promoOk], notice: ['מחכים להודעת יידוע', noticeOk], optout: ['ביקשו לא לפנות', c => c.consent === 'optout']
+        };
+        const q = C.q.trim().toLowerCase();
+        const rows = all.filter(F[C.filter][1]).filter(c => !q || `${c.name || ''} ${c.phone} ${pretty(c.phone)} ${c.topics || ''} ${c.notes || ''}`.toLowerCase().includes(q));
+        $('#crm-body').innerHTML = `
+            <div class="tools">
+                <input type="search" id="crm-q" placeholder="חיפוש: שם, מספר, נושא (למשל דוד)" value="${esc(C.q)}">
+                <div class="chips" id="crm-f">${Object.entries(F).map(([k, [l, f]]) => `<button data-f="${k}" class="${C.filter === k ? 'on' : ''}">${l} <small>${cnt(f)}</small></button>`).join('')}</div>
+            </div>
+            <div class="crm-actions">
+                <a class="pill-btn" href="#crm/new/notice">📨 הודעת יידוע ללקוחות שקנו <small>${cnt(noticeOk)}</small></a>
+                <a class="pill-btn primary" href="#crm/new/promo">📣 מבצע / עדכון <small>${cnt(promoOk)}</small></a>
+                <button class="pill-btn" id="crm-add">➕ איש קשר</button>
+            </div>
+            <ul class="convs crm-list">${rows.length ? rows.map(c => `<li><button data-c="${esc(c.phone)}">
+                <span class="avatar">${c.status === 'buyer' ? '🛍️' : '👤'}</span>
+                <span class="mid"><span class="line1"><b>${esc(c.name || pretty(c.phone))}</b><time>${esc(fmtDate(c.last_contact))}</time></span>
+                <span class="line2"><span class="prev">${esc(c.topics || (c.name ? pretty(c.phone) : ''))}</span><span class="tag c-${CONSENT[c.consent][1]}">${CONSENT[c.consent][0]}</span></span></span>
+            </button></li>`).join('') : '<li class="empty">אין אנשי קשר שמתאימים</li>'}</ul>`;
+        $('#crm-q').addEventListener('input', e => { C.q = e.target.value; const pos = e.target.selectionStart; renderContacts(); const i = $('#crm-q'); i.focus(); i.setSelectionRange(pos, pos); });
+        $('#crm-f').addEventListener('click', e => { const b = e.target.closest('[data-f]'); if (b) { C.filter = b.dataset.f; renderContacts(); } });
+        $('#crm-add').addEventListener('click', () => openContact(null));
+        $('.crm-list').addEventListener('click', e => { const b = e.target.closest('[data-c]'); if (b) openContact(b.dataset.c); });
+    }
+
+    // ---------- כרטיס איש קשר ----------
+    function openContact(phone) {
+        const c = phone ? byPhone(phone) : { phone: '', name: '', status: 'lead', consent: 'none', notes: '', log: [] };
+        C.edit = c;
+        const [label, color, expl] = CONSENT[c.consent];
+        const wa = phone ? `https://wa.me/${c.phone}` : '';
+        const hasChat = phone && window.ElyaHasChat && window.ElyaHasChat(c.phone);
+        const pf = promoFrom(c);
+        $('#contact-card').innerHTML = `
+            <div class="sheet-head"><h2>${phone ? esc(c.name || pretty(c.phone)) : 'איש קשר חדש'}</h2><button class="icon" data-close aria-label="סגירה">✕</button></div>
+            ${phone ? `${c.name ? `<p class="muted small" dir="ltr" style="text-align:right">${esc(pretty(c.phone))}</p>` : ''}
+            <div class="btns">${hasChat ? `<a class="pill-btn" href="#${encodeURIComponent(c.phone)}">💬 השיחה באפליקציה</a>` : ''}<a class="pill-btn" href="${wa}" target="_blank" rel="noopener">פתח בוואטסאפ ↗</a></div>` :
+            `<label class="fld">טלפון<input id="ct-phone" inputmode="tel" placeholder="050-1234567" dir="ltr"></label>`}
+            <label class="fld">שם<input id="ct-name" value="${esc(c.name || '')}"></label>
+            <label class="fld">סטטוס<select id="ct-status"><option value="lead" ${c.status === 'lead' ? 'selected' : ''}>מתעניין</option><option value="buyer" ${c.status === 'buyer' ? 'selected' : ''}>קנה</option></select></label>
+            <label class="fld">הערות<textarea id="ct-notes" rows="2">${esc(c.notes || '')}</textarea></label>
+            ${c.topics ? `<p class="small"><b>שאל על:</b> ${esc(c.topics)}</p>` : ''}
+            <div class="btns"><button class="primary" id="ct-save">שמירה</button></div>
+            ${phone ? `<h3>הסכמה לקבל פרסומת</h3>
+            <div class="consent c-${color}"><b>${label}</b><span>${expl}</span>${pf && pf > new Date() ? `<span>אפשר לשלוח לו פרסומת מ-${fmtDate(pf)}.</span>` : ''}</div>
+            <div class="btns">
+                ${c.consent !== 'optout' ? '<button id="ct-optout" class="danger-btn">ביקש להסיר / לא לפנות</button>' : ''}
+                ${c.consent !== 'granted' ? '<button id="ct-grant">הלקוח הסכים לקבל עדכונים</button>' : ''}
+            </div>
+            ${(c.log || []).length ? `<details class="log"><summary>היסטוריה (${c.log.length})</summary>${c.log.slice().reverse().map(l => `<div><time>${esc(fmtDate(l.at))}</time> ${esc(CONSENT[l.consent]?.[0] || l.consent)} – ${esc(l.note || '')}</div>`).join('')}</details>` : ''}` : ''}`;
+        $('#contact-sheet').hidden = false;
+        $('#ct-save').addEventListener('click', saveContact);
+        $('#ct-optout')?.addEventListener('click', () => setConsent('optout', prompt('איך הלקוח ביקש? (למשל: כתב "הסר" בוואטסאפ)', 'כתב "הסר" בוואטסאפ')));
+        $('#ct-grant')?.addEventListener('click', () => {
+            const note = prompt(c.consent === 'optout'
+                ? 'הלקוח ביקש בעבר לא לפנות. כתוב איך ומתי הוא ביקש לחזור (חובה):'
+                : 'איך ומתי הלקוח הסכים? (למשל: "כתב לי בוואטסאפ 7.12 שהוא רוצה עדכונים"). זו הראיה שלך אם יהיה צורך.');
+            if (note && note.trim().length >= 5) setConsent('granted', note);
+            else if (note !== null) toast('צריך לכתוב איך הלקוח הסכים', true);
+        });
+    }
+    function closeContact() { $('#contact-sheet').hidden = true; C.edit = null; }
+    async function saveContact() {
+        const c = C.edit;
+        const row = { name: $('#ct-name').value.trim() || null, status: $('#ct-status').value, notes: $('#ct-notes').value.trim() || null, updated_at: new Date().toISOString() };
+        let error;
+        if (c.phone) ({ error } = await db().from('contacts').update(row).eq('phone', c.phone));
+        else {
+            const d = $('#ct-phone').value.replace(/\D/g, '');
+            const phone = d.startsWith('0') ? '972' + d.slice(1) : d;
+            if (!/^972\d{8,9}$/.test(phone)) return toast('מספר טלפון לא תקין', true);
+            if (byPhone(phone)) return toast('המספר הזה כבר ברשימה', true);
+            ({ error } = await db().from('contacts').insert({ ...row, phone, source: 'manual', first_contact: new Date().toISOString().slice(0, 10), last_contact: new Date().toISOString().slice(0, 10) }));
+        }
+        if (error) return toast('השמירה נכשלה', true);
+        toast('נשמר');
+        await load(); closeContact(); renderContacts();
+    }
+    async function setConsent(consent, note) {
+        if (note === null) return;
+        const phone = C.edit.phone;
+        const { error } = await db().rpc('admin_contact_consent', { p_phone: phone, p_consent: consent, p_note: note || '' });
+        if (error) return toast('העדכון נכשל', true);
+        toast(consent === 'optout' ? 'סומן: לא לפנות' : 'סומן: הסכים לעדכונים');
+        await load(); openContact(phone); if (!$('#crm-view').hidden && location.hash === '#crm') renderContacts();
+    }
+
+    // ---------- כתיבת הודעה ----------
+    function renderCompose(kind) {
+        tabs('msgs');
+        const t = TEMPLATES[kind];
+        const audience = C.contacts.filter(kind === 'notice' ? noticeOk : promoOk);
+        const sample = audience[0] || C.contacts[0] || { name: 'דני', unsub_token: 'xxxx', phone: '' };
+        const waiting = C.contacts.filter(c => c.consent === 'notice' && !promoOk(c)).length;
+        $('#crm-body').innerHTML = `<div class="compose">
+            <a href="#crm/msgs" class="muted small">→ חזרה להודעות</a>
+            <h2>${kind === 'notice' ? '📨 הודעת יידוע ללקוחות שקנו' : '📣 מבצע / עדכון'}</h2>
+            <div class="law ${kind}">${kind === 'notice'
+                ? `<b>מה זה ולמה?</b> לפי סעיף 30א(ג), מותר לשלוח פרסומת ללקוח שקנה אצלך אם הודעת לו שתשלח עדכונים על מוצרים דומים ונתת לו אפשרות לסרב. ההודעה הזו היא היידוע. <b>אל תכניס בה מבצע או הנחה</b> – רק תודה, שירות והאפשרות לסרב. אחרי ${NOTICE_DAYS} ימים בלי "הסר", הלקוח עובר לרשימה שמותר לשלוח לה פרסומת.`
+                : `<b>נשלח רק למי שמותר:</b> מי שהסכים במפורש, ולקוחות שקיבלו הודעת יידוע לפני ${NOTICE_DAYS} ימים לפחות ולא סירבו. ההודעה מתחילה ב"פרסומת:" ומסתיימת בפרטי העסק ובדרך להסרה – זה נוסף אוטומטית ואי אפשר להוריד.${waiting ? ` <br>עוד ${waiting} לקוחות יצטרפו כשיעברו ${NOTICE_DAYS} ימים מהיידוע.` : ''}`}</div>
+            <label class="fld">שם פנימי (רק אתה רואה)<input id="cp-title" value="${esc(t.title)}"></label>
+            <label class="fld">ההודעה <small class="muted">{שם} = השם הפרטי של הלקוח, אם ידוע</small><textarea id="cp-body" rows="7">${esc(t.body)}</textarea></label>
+            ${kind === 'promo' ? `<label class="fld">קישור למוצר או לדף באתר <small class="muted">וואטסאפ יציג אותו עם תמונה</small>
+                <select id="cp-link"><option value="">בלי קישור</option><option value="${SITE}/">דף הבית</option>${C.products.map(p => `<option value="${SITE}/products/${esc(p.id)}/">${esc(p.name)}</option>`).join('')}</select></label>` : ''}
+            <h3>כך זה ייראה${sample.name ? ` אצל ${esc(first(sample.name))}` : ''}:</h3>
+            <div class="msg out preview"><span class="text" id="cp-prev"></span></div>
+            <p class="small"><b>יישלח ל-${audience.length}</b> ${kind === 'notice' ? 'לקוחות שקנו ועוד לא קיבלו יידוע' : 'אנשי קשר שמותר לשלוח להם'}.</p>
+            <div class="btns"><button class="primary" id="cp-save" ${audience.length ? '' : 'disabled'}>המשך לרשימת השליחה ←</button></div>
+        </div>`;
+        const camp = () => ({ kind, title: $('#cp-title').value.trim() || t.title, body: $('#cp-body').value, link: $('#cp-link')?.value || null });
+        const prev = () => { $('#cp-prev').textContent = finalText(camp(), sample); };
+        $('#cp-body').addEventListener('input', prev); $('#cp-link')?.addEventListener('change', prev); prev();
+        $('#cp-save').addEventListener('click', async () => {
+            const k = camp();
+            if (kind === 'promo' && k.body.replace(/\{שם\}|היי|\s|🎉|!/g, '').length < 5) return toast('כתוב מה המבצע או העדכון', true);
+            if (kind === 'notice' && /%|הנחה|קופון|₪|ש"ח|שקל|מבצע(?!ים)/.test(k.body)) return toast('בהודעת יידוע אסור מבצע או הנחה. תשאיר את זה להודעת המבצע.', true);
+            const { data, error } = await db().from('campaigns').insert(k).select().single();
+            if (error) return toast('השמירה נכשלה', true);
+            C.campaigns.unshift(data);
+            location.hash = 'crm/c/' + data.id;
+        });
+    }
+
+    // ---------- רשימת שליחה ----------
+    function audienceOf(camp) {
+        const sent = C.sends[camp.id] || {};
+        const ok = camp.kind === 'notice' ? noticeOk : promoOk;
+        // מי שכבר נשלח לו נשאר ברשימה (מסומן), גם אם מצבו השתנה בגלל ההודעה עצמה – אלא אם ביקש להסיר
+        return C.contacts.filter(c => c.consent !== 'optout' && (sent[c.phone] || ok(c)));
+    }
+    function renderCampaign(id) {
+        tabs('msgs');
+        const camp = C.campaigns.find(k => k.id === id);
+        if (!camp) { $('#crm-body').innerHTML = '<p class="empty">ההודעה לא נמצאה</p>'; return; }
+        const list = audienceOf(camp);
+        const sent = C.sends[id] || {};
+        const done = list.filter(c => sent[c.phone]).length;
+        $('#crm-body').innerHTML = `<div class="compose">
+            <a href="#crm/msgs" class="muted small">→ חזרה להודעות</a>
+            <h2>${camp.kind === 'notice' ? '📨' : '📣'} ${esc(camp.title)}</h2>
+            <div class="progress"><i style="width:${list.length ? Math.round(done / list.length * 100) : 0}%"></i></div>
+            <p class="small">נשלחו <b>${done}</b> מתוך ${list.length}. לוחצים "שלח", וואטסאפ נפתח עם ההודעה מוכנה, ושולחים משם. כדאי לא לשלוח יותר מ-15–20 ברצף.</p>
+            <details class="small"><summary>ההודעה</summary><div class="msg out preview"><span class="text">${esc(finalText(camp, list[0] || { name: '', unsub_token: 'xxxx' }))}</span></div></details>
+            <ul class="send-list">${list.map(c => `<li class="${sent[c.phone] ? 'sent' : ''}">
+                <span class="who2"><b>${esc(c.name || pretty(c.phone))}</b><small>${esc(c.name ? pretty(c.phone) : (c.topics || ''))}</small></span>
+                ${sent[c.phone] ? `<span class="ok">✓ נשלח ${esc(fmtDate(sent[c.phone]))}</span>` : ''}
+                <a class="pill-btn ${sent[c.phone] ? '' : 'primary'}" data-send="${esc(c.phone)}" href="https://wa.me/${c.phone}?text=${encodeURIComponent(finalText(camp, c))}" target="_blank" rel="noopener">${sent[c.phone] ? 'שוב' : 'שלח'}</a>
+            </li>`).join('') || '<li class="empty">אין למי לשלוח</li>'}</ul>
+        </div>`;
+        $('.send-list').addEventListener('click', async e => {
+            const a = e.target.closest('[data-send]'); if (!a) return;
+            const phone = a.dataset.send;
+            if (sent[phone]) return;
+            const { error } = await db().from('campaign_sends').upsert({ campaign_id: id, phone });
+            if (error) { toast('לא הצלחתי לסמן כנשלח', true); return; }
+            if (camp.kind === 'notice') await db().rpc('admin_contact_consent', { p_phone: phone, p_consent: 'notice', p_note: `נשלחה הודעת יידוע (${camp.title}) עם אפשרות הסרה` });
+            await load();
+            setTimeout(() => renderCampaign(id), 300);
+        });
+    }
+    function renderCampaigns() {
+        tabs('msgs');
+        $('#crm-body').innerHTML = `
+            <div class="crm-actions">
+                <a class="pill-btn" href="#crm/new/notice">📨 הודעת יידוע ללקוחות שקנו</a>
+                <a class="pill-btn primary" href="#crm/new/promo">📣 מבצע / עדכון</a>
+            </div>
+            <ul class="convs">${C.campaigns.length ? C.campaigns.map(k => {
+                const n = Object.keys(C.sends[k.id] || {}).length;
+                return `<li><button onclick="location.hash='crm/c/${k.id}'"><span class="avatar">${k.kind === 'notice' ? '📨' : '📣'}</span>
+                    <span class="mid"><span class="line1"><b>${esc(k.title)}</b><time>${esc(fmtDate(k.created_at))}</time></span>
+                    <span class="line2"><span class="prev">${esc(k.body.split('\n')[0])}</span><span class="tag c-green">נשלחו ${n}</span></span></span></button></li>`;
+            }).join('') : '<li class="empty">עוד לא שלחת הודעות. כדאי להתחיל בהודעת יידוע ללקוחות שקנו.</li>'}</ul>`;
+    }
+
+    $('#contact-sheet').addEventListener('click', e => { if (e.target.id === 'contact-sheet' || e.target.closest('[data-close]')) closeContact(); });
+    window.ElyaCRM = { show, hide, reload: load, _finalText: finalText };
+})();
