@@ -232,28 +232,35 @@
         if (!camp) { $('#crm-body').innerHTML = '<p class="empty">ההודעה לא נמצאה</p>'; return; }
         const list = audienceOf(camp);
         const sent = C.sends[id] || {};
+        const opened = (C.opened ||= {})[id] ||= {};
         const done = list.filter(c => sent[c.phone]).length;
         $('#crm-body').innerHTML = `<div class="compose">
             <a href="#crm/msgs" class="muted small">→ חזרה להודעות</a>
             <h2>${camp.kind === 'notice' ? '📨' : '📣'} ${esc(camp.title)}</h2>
             <div class="progress"><i style="width:${list.length ? Math.round(done / list.length * 100) : 0}%"></i></div>
-            <p class="small">נשלחו <b>${done}</b> מתוך ${list.length}. לוחצים "שלח", וואטסאפ נפתח עם ההודעה מוכנה, ושולחים משם. כדאי לא לשלוח יותר מ-15–20 ברצף.</p>
+            <p class="small">נשלחו <b>${done}</b> מתוך ${list.length}. לוחצים "שלח", וואטסאפ נפתח עם ההודעה מוכנה, שולחים משם, וחוזרים לכאן לאשר "✓ כן". רק אז הלקוח מסומן כמי שקיבל. כדאי לא לשלוח יותר מ-15–20 ברצף.</p>
             <details class="small"><summary>ההודעה</summary><div class="msg out preview"><span class="text">${esc(finalText(camp, list[0] || { name: '', unsub_token: 'xxxx' }))}</span></div></details>
             <ul class="send-list">${list.map(c => `<li class="${sent[c.phone] ? 'sent' : ''}">
                 <span class="who2"><b>${esc(c.name || pretty(c.phone))}</b><small>${esc(c.name ? pretty(c.phone) : (c.topics || ''))}</small>${/^⚠️/.test(c.notes || '') ? `<small class="warn">${esc(c.notes)}</small>` : ''}</span>
                 ${sent[c.phone] ? `<span class="ok">✓ נשלח ${esc(fmtDate(sent[c.phone]))}</span>` : ''}
-                <a class="pill-btn ${sent[c.phone] ? '' : 'primary'}" data-send="${esc(c.phone)}" href="https://wa.me/${c.phone}?text=${encodeURIComponent(finalText(camp, c))}" target="_blank" rel="noopener">${sent[c.phone] ? 'שוב' : 'שלח'}</a>
+                ${!sent[c.phone] && opened[c.phone] ? `<span class="confirm">שלחת? <button class="pill-btn primary" data-yes="${esc(c.phone)}">✓ כן</button><button class="pill-btn" data-no="${esc(c.phone)}">לא</button></span>` :
+                `<a class="pill-btn ${sent[c.phone] ? '' : 'primary'}" data-send="${esc(c.phone)}" href="https://wa.me/${c.phone}?text=${encodeURIComponent(finalText(camp, c))}" target="_blank" rel="noopener">${sent[c.phone] ? 'שוב' : 'שלח'}</a>`}
             </li>`).join('') || '<li class="empty">אין למי לשלוח</li>'}</ul>
         </div>`;
         $('.send-list').addEventListener('click', async e => {
-            const a = e.target.closest('[data-send]'); if (!a) return;
-            const phone = a.dataset.send;
-            if (sent[phone]) return;
+            const a = e.target.closest('[data-send]');
+            if (a) { if (!sent[a.dataset.send]) { opened[a.dataset.send] = true; setTimeout(() => renderCampaign(id), 400); } return; }
+            const no = e.target.closest('[data-no]');
+            if (no) { delete opened[no.dataset.no]; renderCampaign(id); return; }
+            const yes = e.target.closest('[data-yes]'); if (!yes) return;
+            const phone = yes.dataset.yes;
+            yes.disabled = true;
             const { error } = await db().from('campaign_sends').upsert({ campaign_id: id, phone });
-            if (error) { toast('לא הצלחתי לסמן כנשלח', true); return; }
+            if (error) { toast('לא הצלחתי לסמן כנשלח', true); yes.disabled = false; return; }
             if (camp.kind === 'notice') await db().rpc('admin_contact_consent', { p_phone: phone, p_consent: 'notice', p_note: `נשלחה הודעת יידוע (${camp.title}) עם אפשרות הסרה` });
+            delete opened[phone];
             await load();
-            setTimeout(() => renderCampaign(id), 300);
+            renderCampaign(id);
         });
     }
     function renderCampaigns() {

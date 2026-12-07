@@ -1,4 +1,4 @@
--- 18: ביקורת + קופון תודה גם ללקוחות שקנו בוואטסאפ (בלי הזמנה באתר).
+-- 19: ביקורת + קופון תודה גם ללקוחות שקנו בוואטסאפ (בלי הזמנה באתר).
 -- הקישור: /review?o=C&k=<contacts.review_token>. אותו דף ביקורת, אותו קופון TODA.
 
 alter table public.contacts add column if not exists review_token text unique default encode(extensions.gen_random_bytes(8), 'hex');
