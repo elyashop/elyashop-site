@@ -145,7 +145,7 @@
         <div class="order s-${esc(o.status)}" data-id="${o.id}">
             <div class="order-head">
                 <div><strong>${esc(o.order_number)}</strong> · ${esc(o.customer_name)} · <span class="muted">${esc(fmtDate(o.created_at))}</span></div>
-                <div><strong>${esc(money(o.total))}</strong> <span class="pill ${esc(o.status)}">${esc(STATUS[o.status])}</span></div>
+                <div><strong>${esc(money(o.total))}</strong> <span class="pill ${esc(o.status)}">${esc(STATUS[o.status])}</span> ${payPill(o)}</div>
             </div>
             ${compact ? '' : `
             <ul class="order-items">
@@ -168,12 +168,53 @@
                 <input data-track-num placeholder="מספר מעקב משלוח" value="${esc(o.tracking_number || '')}" dir="ltr" style="flex:1;min-width:160px">
                 <input data-track-url placeholder="קישור למעקב (לא חובה)" value="${esc(o.tracking_url || '')}" dir="ltr" style="flex:2;min-width:200px">
             </div>
+            ${payRow(o)}
             ${Array.isArray(o.stock_alert) && o.stock_alert.some(a => a.kind === 'short') ? `<div class="small" style="color:#c53030;font-weight:700">⚠️ חסר במלאי: ${o.stock_alert.filter(a => a.kind === 'short').map(a => esc(a.name + ' · ' + a.option)).join(', ')}</div>` : ''}
             ${statusLogHtml(o)}
             ${messagesHtml(o)}
             <div class="composer" hidden></div>`}
         </div>`;
     }
+    // ---------- תשלום ----------
+    const PAY_VIA = { bit: 'ביט', paybox: 'פייבוקס', transfer: 'העברה בנקאית', cash: 'מזומן', card_phone: 'אשראי בטלפון' };
+    function payPill(o) {
+        if (o.payment_status === 'paid') {
+            const via = o.payment_method === 'card' ? 'אשראי באתר' : (PAY_VIA[(o.payment_info || {}).via] || 'שולם');
+            return `<span class="pill paid" title="${esc(fmtDate(o.paid_at))}">💳 ${esc(via)}</span>`;
+        }
+        if (o.payment_status === 'refunded') return '<span class="pill cancelled">הוחזר</span>';
+        if (o.payment_method === 'card' && o.payment_status === 'pending') return '<span class="pill new">ממתין לאשראי</span>';
+        return '<span class="pill new">📱 תשלום בתיאום</span>';
+    }
+    function payRow(o) {
+        if (o.payment_status === 'paid') {
+            const i = o.payment_info || {};
+            return `<div class="small">שולם ${esc(fmtDate(o.paid_at))}${o.payment_id ? ` · מזהה תשלום ב-SUMIT: ${esc(o.payment_id)}` : ''}${i.last4 ? ` · כרטיס ${esc(i.last4)}` : ''}${o.payment_method === 'card' ? ' · הקבלה הופקה אוטומטית ב-SUMIT' : ''}</div>`;
+        }
+        if (o.status === 'cancelled') return '';
+        return `<div class="order-actions">
+                <select data-pay-via aria-label="סימון תשלום שהתקבל">
+                    <option value="">✅ התקבל תשלום? בחרו איך שולם</option>
+                    ${Object.entries(PAY_VIA).map(([k, v]) => `<option value="${k}">${v}</option>`).join('')}
+                </select>
+                <span class="small muted">אחרי הסימון, להפיק קבלה ב-SUMIT על התשלום.</span>
+            </div>`;
+    }
+    $('#orders-list').addEventListener('change', async e => {
+        const el = e.target.closest('[data-pay-via]');
+        if (!el || !el.value) return;
+        const id = Number(el.closest('.order').dataset.id);
+        const o = state.orders.find(x => x.id === id);
+        const patch = { payment_status: 'paid', paid_at: new Date().toISOString(), payment_info: { via: el.value, by: 'admin' },
+            ...(['new', 'confirmed'].includes(o.status) ? { status: 'paid' } : {}) };
+        const { error } = await db.from('orders').update(patch).eq('id', id);
+        if (error) { el.value = ''; return fail(error, 'סימון תשלום'); }
+        const { data } = await db.from('orders').select('*').eq('id', id);
+        Object.assign(o, data && data[0] ? data[0] : patch);
+        renderOrders();
+        toast(`סומן כשולם ב${PAY_VIA[el.value]}. עכשיו להפיק קבלה ב-SUMIT.`);
+        window.open('https://app.sumit.co.il/', '_blank', 'noopener');
+    });
     function statusLogHtml(o) {
         const log = Array.isArray(o.status_log) ? o.status_log : [];
         if (log.length < 2) return '';
@@ -983,6 +1024,8 @@
         SETTING_KEYS.forEach(k => { $('#s-' + k).value = state.settings[k] ?? ''; });
         $('#s-pickupEnabled').checked = !!state.settings.pickupEnabled;
         $('#s-customerEmails').checked = !!state.settings.customerEmails;
+        $('#s-cardPayments').checked = !!state.settings.cardPayments;
+        $('#s-maxPayments').value = state.settings.maxPayments || 1;
     }
     $('#settings-form').addEventListener('submit', async e => {
         e.preventDefault();
@@ -997,6 +1040,8 @@
         s.reviewCouponDays = Math.max(1, parseInt(s.reviewCouponDays, 10) || 90);
         s.pickupEnabled = $('#s-pickupEnabled').checked;
         s.customerEmails = $('#s-customerEmails').checked;
+        s.cardPayments = $('#s-cardPayments').checked;
+        s.maxPayments = Math.min(12, Math.max(1, parseInt($('#s-maxPayments').value, 10) || 1));
         if (!/^972\d{8,9}$/.test(s.whatsapp)) { toast('מספר וואטסאפ צריך להתחיל ב-972, בלי 0 בהתחלה', true); return; }
         await busy(e.submitter, async () => {
             const { error } = await db.from('site_config').upsert({ key: 'settings', value: s, updated_at: new Date().toISOString() });

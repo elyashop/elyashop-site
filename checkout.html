@@ -56,9 +56,9 @@
                 </section>
                 <section class="card">
                     <h2>3. תשלום</h2>
-                    <div class="pay-note" id="pay-note">
-                        <b style="color:var(--ink)">התשלום מתואם אחרי ההזמנה</b><br>
-                        אחרי שליחת ההזמנה ניצור איתכם קשר לתשלום מאובטח באשראי או ב-Bit. ההזמנה יוצאת למשלוח אחרי התשלום.
+                    <div style="display:grid;gap:10px" id="pay-choices">
+                        <label class="choice" id="pay-card-choice" hidden><input type="radio" name="pay" value="card"><span><b>תשלום באשראי עכשיו</b><small>דף תשלום מאובטח. הקבלה נשלחת אוטומטית.</small></span><b aria-hidden="true">💳</b></label>
+                        <label class="choice"><input type="radio" name="pay" value="phone" checked><span><b>ביט / פייבוקס בתיאום טלפוני</b><small>אחרי ההזמנה ניצור איתכם קשר לתשלום. ההזמנה יוצאת אחרי התשלום.</small></span><b aria-hidden="true">📱</b></label>
                     </div>
                     <label style="display:flex;gap:10px;align-items:flex-start;margin-top:16px;cursor:pointer">
                         <input type="checkbox" id="f-terms" style="width:20px;height:20px;margin-top:4px;accent-color:var(--green);flex:none">
@@ -94,6 +94,6 @@
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.min.js"></script>
 <script src="js/config.js?v=202612062323"></script>
 <script src="js/common.js?v=202612070100"></script>
-<script src="js/checkout.js?v=202612062323"></script>
+<script src="js/checkout.js?v=202612070900"></script>
 </body>
 </html>

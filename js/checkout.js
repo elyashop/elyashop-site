@@ -4,6 +4,7 @@
     let coupon = null;   // { code, discount, subtotal }
 
     const delivery = () => ($('input[name="delivery"]:checked') || {}).value || 'delivery';
+    const payMethod = () => ($('input[name="pay"]:checked') || {}).value || 'phone';
     function items() {
         return E.cart.map(i => { const f = E.findVariant(i.variant_id); return f ? { ...i, p: f.p, v: f.v } : null; }).filter(Boolean);
     }
@@ -50,7 +51,7 @@
         $('#delivery-price').textContent = t.sub - t.disc >= Number(s.freeShippingFrom) ? 'חינם' : money(s.shippingCost);
         const left = Number(s.freeShippingFrom) - (t.sub - t.disc);
         $('#free-hint').textContent = delivery() === 'delivery' && left > 0 ? `עוד ${money(left)} ומשלוח חינם` : '';
-        $('#submit').textContent = `שליחת ההזמנה · ${money(t.total)}`;
+        $('#submit').textContent = `${payMethod() === 'card' ? 'להמשך לתשלום' : 'שליחת ההזמנה'} · ${money(t.total)}`;
     }
 
     // ---------- קופון ----------
@@ -105,6 +106,15 @@
             coupon: data.coupon_code || undefined,
             items: data.items.map(i => ({ item_id: i.sku || i.variant_id, item_name: i.name, item_variant: i.option, price: Number(i.price), quantity: i.qty })) });
 
+        let payError = '';
+        if (payMethod() === 'card') {
+            btn.disabled = true; btn.textContent = 'פותחים דף תשלום...';
+            const r = await E.db.functions.invoke('pay', { body: { action: 'start', order: data.order_number } });
+            const url = r.data && r.data.url;
+            if (url && /^https:\/\//.test(url)) { E.cart = []; E.saveCart(); location.href = url; return; }
+            btn.disabled = false;
+            payError = 'לא הצלחנו לפתוח את דף התשלום באשראי, אבל ההזמנה נשמרה. ניצור איתך קשר לתשלום.';
+        }
         const waText = `היי, שלחתי הזמנה ${data.order_number} באתר (${money(data.total)}).`;
         const mailed = c.email && E.settings.customerEmails;
         E.cart = []; E.saveCart();
@@ -117,7 +127,8 @@
                     ${data.items.map(i => `<div style="display:flex;justify-content:space-between;gap:12px"><span>${esc(i.name)} · ${esc(i.option)} ×${i.qty}</span><b>${money(i.price * i.qty)}</b></div>`).join('')}
                     <div style="display:flex;justify-content:space-between;margin-top:8px;color:var(--muted)"><span>${d === 'pickup' ? 'איסוף עצמי' : 'משלוח'}</span><span>${Number(data.shipping) ? money(data.shipping) : 'חינם'}</span></div>
                 </div>
-                <p>ניצור איתך קשר בקרוב לתיאום התשלום ${d === 'pickup' ? 'ומועד האיסוף' : 'והמשלוח'}.${mailed ? `<br>סיכום ההזמנה נשלח אל ${esc(c.email)}.` : ''}</p>
+                ${payError ? `<p class="msg-err">${esc(payError)}</p>` : ''}
+                <p>ניצור איתך קשר בקרוב לתיאום התשלום בביט או בפייבוקס ${d === 'pickup' ? 'ומועד האיסוף' : 'והמשלוח'}.${mailed ? `<br>סיכום ההזמנה נשלח אל ${esc(c.email)}.` : ''}</p>
                 <div class="actions" style="justify-content:center;margin-top:16px">
                     <a class="btn btn-primary" href="./">חזרה לחנות</a>
                     <a class="btn btn-ghost" href="track?o=${encodeURIComponent(data.order_number)}">מעקב אחרי ההזמנה</a>
@@ -133,6 +144,8 @@
         document.title = `סל וקופה | ${s.storeName}`;
         if (!items().length) { renderEmpty(); return; }
         $('#delivery-note').textContent = s.deliveryTime && !/^\[/.test(s.deliveryTime) ? `${s.deliveryTime} ימי עסקים` : `חינם בהזמנה מעל ${money(s.freeShippingFrom)}`;
+        if (s.cardPayments) { $('#pay-card-choice').hidden = false; $('input[name="pay"][value="card"]').checked = true; }
+        $$('input[name="pay"]').forEach(r => r.addEventListener('change', render));
         if (s.pickupEnabled) { $('#pickup-choice').hidden = false; $('#pickup-note').textContent = s.pickupAddress || ''; }
         $$('input[name="delivery"]').forEach(r => r.addEventListener('change', () => {
             $('#address-fields').hidden = delivery() === 'pickup'; render();

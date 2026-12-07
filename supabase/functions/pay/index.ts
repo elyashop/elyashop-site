@@ -1,0 +1,145 @@
+// Elyashop card payments through SUMIT (clearing by Upay).
+// POST { action: "start",  order }               -> opens a SUMIT payment page for the order, returns { url }
+// POST { action: "verify", order, payment_id }   -> asks SUMIT whether the payment is real and marks the order paid
+// The amount always comes from the order in the database, never from the browser.
+// Secrets (Supabase > Edge Functions > Secrets): SUMIT_COMPANY_ID, SUMIT_API_KEY. Optional: SUMIT_DOCUMENT_TYPE.
+import { createClient } from "npm:@supabase/supabase-js@2";
+
+const env = (k: string) => Deno.env.get(k) ?? "";
+const API = "https://api.sumit.co.il";
+const db = createClient(env("SUPABASE_URL"), env("SUPABASE_SERVICE_ROLE_KEY"), { auth: { persistSession: false } });
+const cors = {
+  "Access-Control-Allow-Origin": "*",
+  "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type",
+  "Access-Control-Allow-Methods": "POST, OPTIONS",
+};
+const json = (body: unknown, status = 200) =>
+  new Response(JSON.stringify(body), { status, headers: { ...cors, "Content-Type": "application/json" } });
+const fail = (msg: string, status = 400) => json({ error: msg }, status);
+
+// SUMIT answers in PascalCase and nests things in Data. Find a key anywhere, ignoring case.
+function pick(obj: any, key: string, depth = 0): any {
+  if (!obj || typeof obj !== "object" || depth > 5) return undefined;
+  for (const [k, v] of Object.entries(obj)) if (k.toLowerCase() === key.toLowerCase()) return v;
+  for (const v of Object.values(obj)) { const r = pick(v, key, depth + 1); if (r !== undefined) return r; }
+  return undefined;
+}
+
+async function sumit(path: string, body: Record<string, unknown>) {
+  const companyId = Number(env("SUMIT_COMPANY_ID")), apiKey = env("SUMIT_API_KEY");
+  if (!companyId || !apiKey) throw new Error("התשלום באשראי עוד לא הוגדר");
+  const res = await fetch(API + path, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ Credentials: { CompanyID: companyId, APIKey: apiKey }, ...body }),
+  });
+  const out = await res.json().catch(() => ({}));
+  const status = pick(out, "Status");
+  if (!res.ok || (status !== undefined && Number(status) !== 0)) {
+    console.log("[pay] sumit error", path, res.status, JSON.stringify(out).slice(0, 500));
+    throw new Error(pick(out, "UserErrorMessage") || "שירות התשלום לא זמין כרגע");
+  }
+  return out;
+}
+
+async function settings() {
+  const { data } = await db.from("site_config").select("value").eq("key", "settings").maybeSingle();
+  return (data?.value ?? {}) as Record<string, any>;
+}
+async function loadOrder(orderNumber: string) {
+  if (!/^E\d{3,9}$/.test(orderNumber)) return null;
+  const { data } = await db.from("orders").select("*").eq("order_number", orderNumber).maybeSingle();
+  return data;
+}
+const round2 = (n: number) => Math.round(n * 100) / 100;
+
+async function start(orderNumber: string) {
+  const s = await settings();
+  if (!s.cardPayments) return fail("תשלום באשראי באתר עוד לא פעיל. ניצור איתך קשר לתשלום.");
+  const o = await loadOrder(orderNumber);
+  if (!o) return fail("ההזמנה לא נמצאה", 404);
+  if (o.payment_status === "paid") return fail("ההזמנה כבר שולמה");
+  if (o.status === "cancelled") return fail("ההזמנה בוטלה");
+  if (Date.now() - new Date(o.created_at).getTime() > 3 * 24 * 3600e3) return fail("עבר זמן רב מדי מההזמנה. כתבו לנו בוואטסאפ.");
+
+  const total = round2(Number(o.total));
+  const discount = Number(o.discount) || 0;
+  let items: { Item: { Name: string }; Quantity: number; UnitPrice: number }[];
+  if (discount > 0) {
+    items = [{ Item: { Name: `הזמנה ${o.order_number} (כולל הנחה ומשלוח)` }, Quantity: 1, UnitPrice: total }];
+  } else {
+    items = (o.items as any[]).map((i) => ({ Item: { Name: `${i.name} · ${i.option}` }, Quantity: Number(i.qty), UnitPrice: round2(Number(i.price)) }));
+    if (Number(o.shipping) > 0) items.push({ Item: { Name: "משלוח" }, Quantity: 1, UnitPrice: round2(Number(o.shipping)) });
+    const sum = round2(items.reduce((a, i) => a + i.Quantity * i.UnitPrice, 0));
+    if (sum !== total) items = [{ Item: { Name: `הזמנה ${o.order_number}` }, Quantity: 1, UnitPrice: total }];
+  }
+
+  const site = String(s.siteUrl || "https://www.elyashop.net").replace(/\/$/, "");
+  const back = `${site}/paid?o=${encodeURIComponent(o.order_number)}`;
+  const body: Record<string, unknown> = {
+    Customer: {
+      Name: o.customer_name, Phone: o.phone, EmailAddress: o.email || undefined,
+      City: o.delivery === "pickup" ? undefined : o.city || undefined,
+      Address: o.delivery === "pickup" ? undefined : o.street || undefined,
+    },
+    Items: items,
+    VATIncluded: true,
+    ExternalIdentifier: o.order_number,
+    RedirectURL: back,
+    CancelRedirectURL: back + "&cancel=1",
+    MaximumPayments: Math.max(1, Math.min(12, Number(s.maxPayments) || 1)),
+    ExpirationHours: 24,
+    SendUpdateByEmailAddress: o.email || undefined,
+  };
+  if (env("SUMIT_DOCUMENT_TYPE")) body.DocumentType = Number(env("SUMIT_DOCUMENT_TYPE"));
+
+  const out = await sumit("/billing/payments/beginredirect/", body);
+  const url = pick(out, "RedirectURL");
+  if (!url) throw new Error("לא התקבל דף תשלום");
+  await db.from("orders").update({ payment_method: "card", payment_status: "pending" }).eq("id", o.id).neq("payment_status", "paid");
+  return json({ url });
+}
+
+async function verify(orderNumber: string, paymentId: string) {
+  const o = await loadOrder(orderNumber);
+  if (!o) return fail("ההזמנה לא נמצאה", 404);
+  if (o.payment_status === "paid") return json({ paid: true, order: o.order_number, total: o.total });
+  if (!/^\d{1,20}$/.test(paymentId)) return json({ paid: false });
+
+  const out = await sumit("/billing/payments/get/", { PaymentID: Number(paymentId) });
+  const valid = pick(out, "ValidPayment") === true;
+  const amount = round2(Number(pick(out, "Amount")));
+  const ext = pick(out, "ExternalIdentifier");
+  const okOrder = !ext || String(ext) === o.order_number;
+  const okAmount = Math.abs(amount - round2(Number(o.total))) < 0.01;
+  if (!valid || !okOrder || !okAmount) {
+    console.log("[pay] not accepted", o.order_number, { valid, amount, ext });
+    return json({ paid: false });
+  }
+  const info = {
+    via: "sumit", amount, payments: pick(out, "Payments_Count") ?? pick(out, "NumberOfPayments") ?? null,
+    document_id: pick(out, "DocumentID") ?? null, last4: pick(out, "CreditCard_LastDigits") ?? null,
+  };
+  const { error } = await db.from("orders").update({
+    payment_method: "card", payment_status: "paid", payment_id: paymentId, paid_at: new Date().toISOString(), payment_info: info,
+    ...(["new", "confirmed"].includes(o.status) ? { status: "paid" } : {}),
+  }).eq("id", o.id);
+  if (error) { console.log("[pay] update failed", error.message); throw new Error("התשלום התקבל אבל לא נשמר. נבדוק ונחזור אליך."); }
+  return json({ paid: true, order: o.order_number, total: o.total });
+}
+
+Deno.serve(async (req) => {
+  if (req.method === "OPTIONS") return new Response("ok", { headers: cors });
+  if (req.method !== "POST") return fail("method not allowed", 405);
+  let body: any;
+  try { body = await req.json(); } catch { return fail("bad json"); }
+  try {
+    const order = String(body.order ?? "").trim();
+    if (body.action === "start") return await start(order);
+    if (body.action === "verify") return await verify(order, String(body.payment_id ?? "").trim());
+    return fail("unknown action");
+  } catch (err) {
+    console.log("[pay] error", String(err));
+    return fail(String((err as Error)?.message ?? err), 502);
+  }
+});

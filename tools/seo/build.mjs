@@ -124,6 +124,7 @@ Disallow: /admin
 Disallow: /slip
 Disallow: /checkout
 Disallow: /review
+Disallow: /paid
 Disallow: /tools/
 Disallow: /supabase/
 
