@@ -162,7 +162,7 @@
                     </div>
                     <div class="footer-bottom">
                         <p class="credit-main">© ${new Date().getFullYear()} ${E.esc(s.storeName)} · כל הזכויות שמורות</p>
-                        <p class="credit-biz">${E.esc(s.storeName)} מופעל על ידי ${E.esc(s.businessName || '')} · אפיון, עיצוב ופיתוח מערכות</p>
+                        <p class="credit-biz">${E.esc(s.storeName)} מופעל על ידי ${E.esc(s.businessName || '')} · פיתוח מערכות</p>
                         <p class="credit-legal">כל התכנים באתר, לרבות הטקסטים, התמונות, הסרטונים, הלוגו והעיצוב, מוגנים בזכויות יוצרים. אין להעתיק, לשכפל או להשתמש בהם ללא אישור מראש ובכתב.</p>
                         <p class="credit-links"><a href="page?p=terms">תקנון</a> · <a href="page?p=privacy">פרטיות</a> · <a href="page?p=accessibility">נגישות</a></p>
                     </div>
