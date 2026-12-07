@@ -79,6 +79,9 @@
     async function boot() {
         const { data: { session } } = await db.auth.getSession();
         if (!session) return showLogin();
+        if (await ElyaMFA.needed(db)) {
+            if (!(await ElyaMFA.ask(db))) return showLogin();
+        }
         const { data: isAdmin } = await db.rpc('is_admin');
         if (isAdmin !== true) { await db.auth.signOut(); return showLogin('המשתמש הזה אינו מנהל בחנות.'); }
         $('#me').textContent = session.user.email;

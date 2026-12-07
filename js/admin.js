@@ -45,6 +45,9 @@
     async function boot() {
         const { data: { session } } = await db.auth.getSession();
         if (!session) return showLogin();
+        if (await ElyaMFA.needed(db)) {
+            if (!(await ElyaMFA.ask(db))) return showLogin();
+        }
         const { data: isAdmin, error } = await db.rpc('is_admin');
         if (error || !isAdmin) {
             await db.auth.signOut();
@@ -60,6 +63,7 @@
         renderCustomers();
         updateBadges();
         document.dispatchEvent(new CustomEvent('elya:ready'));
+        renderMfa();
     }
     function showLogin(msg) {
         $('#app-view').hidden = true;
@@ -76,6 +80,47 @@
             await boot();
         });
     });
+    // ---------- אימות דו-שלבי ----------
+    async function renderMfa() {
+        const box = $('#mfa-box'); if (!box) return;
+        let on = [];
+        try { on = await ElyaMFA.active(db); } catch (e) { box.innerHTML = '<p class="muted small">לא הצלחתי לבדוק את מצב האימות.</p>'; return; }
+        box.innerHTML = on.length
+            ? `<p>✅ <b>פעיל.</b> בכל כניסה לפאנל ולאפליקציית הצ'אטים תתבקשו להקליד קוד מאפליקציית האימות.</p>
+               <button type="button" class="btn" id="mfa-off">ביטול האימות הדו-שלבי</button>`
+            : `<p>⚠️ <b>כבוי.</b> כרגע מספיקה סיסמה כדי להיכנס לפאנל.</p>
+               <button type="button" class="btn primary" id="mfa-on">הפעלת אימות דו-שלבי</button>`;
+        $('#mfa-off')?.addEventListener('click', e => busy(e.target, async () => {
+            if (!confirm('לבטל את האימות הדו-שלבי? אחרי זה אפשר יהיה להיכנס עם סיסמה בלבד.')) return;
+            try { await ElyaMFA.disable(db); toast('האימות הדו-שלבי בוטל'); } catch (er) { fail(er, 'ביטול האימות'); }
+            renderMfa();
+        }));
+        $('#mfa-on')?.addEventListener('click', e => busy(e.target, async () => {
+            let f;
+            try { f = await ElyaMFA.enroll(db); } catch (er) { return fail(er, 'הפעלת האימות'); }
+            box.innerHTML = `
+                <ol class="small" style="padding-inline-start:18px;margin:0 0 10px">
+                    <li>פתחו את Google Authenticator בטלפון ולחצו על +.</li>
+                    <li>סרקו את הקוד, או הקלידו ידנית את המפתח שמתחתיו.</li>
+                    <li>הקלידו כאן את 6 הספרות שמופיעות באפליקציה.</li>
+                </ol>
+                <img src="${ElyaMFA.esc(f.qr)}" alt="קוד QR לאפליקציית האימות" width="180" height="180" style="background:#fff;padding:8px;border-radius:8px;display:block;margin:0 auto">
+                <p class="small muted" style="text-align:center">מפתח ידני: <code dir="ltr" style="user-select:all;word-break:break-all">${ElyaMFA.esc(f.secret)}</code></p>
+                <form id="mfa-confirm" style="display:flex;gap:8px;flex-wrap:wrap;justify-content:center">
+                    <input id="mfa-code" inputmode="numeric" autocomplete="one-time-code" maxlength="6" pattern="[0-9]{6}" required dir="ltr" placeholder="123456" aria-label="קוד אימות" style="width:130px;text-align:center;font-size:18px;letter-spacing:4px">
+                    <button class="btn primary" type="submit">אישור והפעלה</button>
+                    <button class="btn" type="button" id="mfa-cancel">ביטול</button>
+                </form>`;
+            $('#mfa-cancel').addEventListener('click', async () => { try { await ElyaMFA.disable(db); } catch (_) {} renderMfa(); });
+            $('#mfa-confirm').addEventListener('submit', ev => { ev.preventDefault(); busy(ev.submitter, async () => {
+                try { await ElyaMFA.confirm(db, f.id, $('#mfa-code').value.trim()); }
+                catch (er) { toast('הקוד שגוי. בדקו שהשעה בטלפון נכונה ונסו שוב.', true); return; }
+                toast('האימות הדו-שלבי הופעל ✅');
+                renderMfa();
+            }); });
+        }));
+    }
+
     $('#logout').addEventListener('click', async () => { await db.auth.signOut(); showLogin(); });
 
     $('#password-form').addEventListener('submit', async e => {
