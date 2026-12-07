@@ -62,7 +62,7 @@
             db().from('site_config').select('value').eq('key', 'settings').maybeSingle(),
             db().from('products').select('id,name').eq('active', true).order('sort_order')
         ]);
-        if (c.error) { toast('טעינת הלקוחות נכשלה', true); return; }
+        if (c.error) { toast('טעינת הלקוחות נכשלה', true); $('#crm-body').innerHTML = '<p class="empty">לא הצלחתי לטעון את הרשימה.<br><button class="pill-btn" onclick="location.reload()">נסה שוב</button></p>'; return false; }
         C.contacts = c.data || [];
         C.campaigns = k.data || [];
         C.sends = {};
@@ -83,7 +83,7 @@
             else if (a === 'msgs') renderCampaigns();
             else renderContacts();
         };
-        if (!C.loaded) { $('#crm-body').innerHTML = '<p class="empty">טוען...</p>'; load().then(go); } else go();
+        if (!C.loaded) { $('#crm-body').innerHTML = '<p class="empty">טוען...</p>'; load().then(ok => { if (ok !== false) go(); }); } else go();
     }
     function hide() { $('#crm-view').hidden = true; closeContact(); }
     function tabs(on) {

@@ -151,3 +151,8 @@ begin
 end $$;
 revoke all on function public.admin_contact_consent(text,text,text) from public, anon;
 grant execute on function public.admin_contact_consent(text,text,text) to authenticated;
+
+-- הרשאות: מנהל מחובר בלבד (RLS עם is_admin), אף פעם לא מבקרים
+grant select, insert, update, delete on public.contacts, public.campaigns, public.campaign_sends to authenticated;
+grant usage, select on sequence public.campaigns_id_seq to authenticated;
+revoke all on public.contacts, public.campaigns, public.campaign_sends from anon;
