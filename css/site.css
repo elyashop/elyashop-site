@@ -275,3 +275,48 @@ s.was { font-size: .6em; font-weight: 400; color: var(--muted); margin-inline-st
 .footer-bottom .credit-main { font-weight: 600; }
 .footer-bottom .credit-biz, .footer-bottom .credit-legal { font-size: 12px; opacity: .75; max-width: 640px; margin-inline: auto; }
 .footer-bottom .credit-links a { color: inherit; font-size: 13px; }
+
+/* ===== צ'אט באתר ===== */
+.ec { position: fixed; left: 18px; bottom: 18px; z-index: 90; font-family: inherit; }
+.ec-fab { display: flex; align-items: center; gap: 8px; height: 54px; padding: 0 18px 0 16px; border: 0; border-radius: 999px; background: var(--green); color: #fff; box-shadow: 0 8px 24px rgba(31,77,53,.28); cursor: pointer; font: inherit; font-weight: 700; font-size: 15px; transition: transform .15s, background .15s; }
+.ec-fab:hover { background: var(--green-dark); transform: translateY(-2px); }
+.ec.open .ec-fab { width: 54px; padding: 0; justify-content: center; }
+.ec.open .ec-fab-label { display: none; }
+.ec-panel { position: absolute; left: 0; bottom: 66px; width: 370px; height: min(560px, calc(100vh - 110px)); background: #fff; border-radius: 18px; box-shadow: 0 18px 50px rgba(20,35,28,.22); display: flex; flex-direction: column; overflow: hidden; border: 1px solid rgba(0,0,0,.06); }
+.ec-head { display: flex; align-items: center; gap: 10px; padding: 14px 16px; background: var(--green); color: #fff; }
+.ec-head div { flex: 1; display: grid; line-height: 1.25; }
+.ec-head small { opacity: .85; font-size: 12.5px; }
+.ec-ava { width: 36px; height: 36px; border-radius: 50%; background: rgba(255,255,255,.18); display: grid; place-items: center; font-weight: 800; }
+.ec-x { border: 0; background: transparent; color: #fff; font-size: 18px; width: 34px; height: 34px; border-radius: 50%; cursor: pointer; }
+.ec-x:hover { background: rgba(255,255,255,.15); }
+.ec-msgs { flex: 1; overflow-y: auto; padding: 14px 12px; display: flex; flex-direction: column; gap: 8px; background: #F7F5F0; }
+.ec-m { display: flex; }
+.ec-m > div { max-width: 85%; padding: 9px 12px; border-radius: 14px; line-height: 1.45; font-size: 15px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.ec-m.bot > div { background: #fff; border: 1px solid rgba(0,0,0,.05); border-start-start-radius: 4px; }
+.ec-m.me { justify-content: flex-end; }
+.ec-m.me > div { background: var(--green-soft); color: var(--green-dark); border-start-end-radius: 4px; }
+.ec-m a { font-weight: 700; }
+.ec-dots { display: flex; gap: 4px; padding: 13px 14px !important; }
+.ec-dots i { width: 7px; height: 7px; border-radius: 50%; background: #9AA6A0; animation: ec-b 1s infinite; }
+.ec-dots i:nth-child(2) { animation-delay: .15s; } .ec-dots i:nth-child(3) { animation-delay: .3s; }
+@keyframes ec-b { 0%, 60%, 100% { opacity: .3; transform: translateY(0); } 30% { opacity: 1; transform: translateY(-3px); } }
+.ec-sugg { display: flex; flex-wrap: wrap; gap: 6px; padding: 0 12px; background: #F7F5F0; }
+.ec-sugg:not(:empty) { padding-bottom: 10px; }
+.ec-sugg button { border: 1px solid var(--green); background: #fff; color: var(--green-dark); border-radius: 999px; padding: 6px 12px; font: inherit; font-size: 13.5px; cursor: pointer; }
+.ec-sugg button:hover { background: var(--green-soft); }
+.ec-form { display: flex; gap: 8px; align-items: flex-end; padding: 10px; border-top: 1px solid rgba(0,0,0,.06); }
+.ec-form textarea { flex: 1; resize: none; border: 1px solid rgba(0,0,0,.12); border-radius: 20px; padding: 10px 14px; font: inherit; font-size: 15px; line-height: 1.35; max-height: 110px; outline: none; }
+.ec-form textarea:focus { border-color: var(--green); }
+.ec-send { width: 42px; height: 42px; border-radius: 50%; border: 0; background: var(--green); color: #fff; display: grid; place-items: center; cursor: pointer; flex: none; }
+.ec-send svg { transform: scaleX(-1); }
+.ec-send:disabled { opacity: .5; cursor: default; }
+.ec-foot { margin: 0; padding: 0 12px 10px; font-size: 12px; color: #6B7A73; text-align: center; }
+@media (max-width: 560px) {
+    .ec { left: 12px; bottom: 12px; }
+    .ec-fab-label { display: none; }
+    .ec-fab { width: 54px; padding: 0; justify-content: center; }
+    .ec-panel { position: fixed; inset: auto 0 0 0; width: 100%; height: 88vh; height: 88dvh; border-radius: 18px 18px 0 0; }
+    .ec.open .ec-fab { display: none; }
+    .ec-form textarea { font-size: 16px; }
+}
+@media print { .ec { display: none; } }

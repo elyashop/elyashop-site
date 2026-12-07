@@ -29,8 +29,10 @@
         set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch { /* ignore */ } }
     };
     const prettyPhone = p => /^972\d{8,9}$/.test(p) ? '0' + p.slice(3).replace(/(\d{2})(\d{3})(\d+)/, '$1-$2-$3') : p;
-    const nameOf = c => c.name || prettyPhone(c.phone);
+    const nameOf = c => String(c.phone).startsWith('web:') ? 'מבקר באתר' : (c.name || prettyPhone(c.phone));
+    const isWeb = c => String(c.phone).startsWith('web:');
     const initials = c => {
+        if (isWeb(c)) return '🌐';
         const n = (c.name || '').trim();
         if (!n) return '👤';
         const parts = n.split(/\s+/);
@@ -77,7 +79,7 @@
         if (isAdmin !== true) { await db.auth.signOut(); return showLogin('המשתמש הזה אינו מנהל בחנות.'); }
         $('#me').textContent = session.user.email;
         $('#login').hidden = true;
-        await Promise.all([loadAll(), loadBot(), setupPush()]);
+        await Promise.all([loadAll(), loadBot(), loadSiteChat(), setupPush()]);
         route();
         clearInterval(S.timer);
         S.timer = setInterval(() => { if (!document.hidden) refresh(); }, 8000);
@@ -135,7 +137,7 @@
     function renderList() {
         const q = S.q.trim().toLowerCase();
         const rows = S.convs.filter(c => {
-            if (S.filter === 'wait' && !paused(c)) return false;
+            if (S.filter === 'wait' && !(paused(c) || (isWeb(c) && c.handoff_reason))) return false;
             if (S.filter === 'bot' && paused(c)) return false;
             if (q && !(`${c.name || ''} ${c.phone} ${prettyPhone(c.phone)}`.toLowerCase().includes(q))) return false;
             return true;
@@ -150,7 +152,7 @@
             const who = !l ? '' : l.direction === 'out_bot' ? '🤖 ' : l.direction === 'out_owner' ? 'אתה: ' : '';
             const failed = l && l.meta && (l.meta.send_error || l.meta.status === 'failed');
             const unread = isUnread(c);
-            const tag = paused(c) ? (c.handoff_reason ? '<span class="tag wait">ממתין לך</span>' : '<span class="tag you">אתה עונה</span>') : '';
+            const tag = isWeb(c) ? (c.handoff_reason ? '<span class="tag wait">ממתין לך</span>' : '<span class="tag web">אתר</span>') : paused(c) ? (c.handoff_reason ? '<span class="tag wait">ממתין לך</span>' : '<span class="tag you">אתה עונה</span>') : '';
             return `<li><button data-phone="${esc(c.phone)}" class="${unread ? 'unread' : ''}">
                 <span class="avatar">${initials(c)}</span>
                 <span class="mid"><span class="line1"><b>${esc(nameOf(c))}</b><time>${esc(shortTime(l?.created_at || c.updated_at))}</time></span>
@@ -173,7 +175,7 @@
     // ---------- ניווט ----------
     function route() {
         const phone = decodeURIComponent(location.hash.slice(1));
-        if (phone && /^[\w.+-]+$/.test(phone)) openChat(phone);
+        if (phone && /^[\w.:+-]+$/.test(phone)) openChat(phone);
         else {
             S.open = null;
             $('#chat-view').hidden = true;
@@ -224,10 +226,16 @@
         wa.href = `https://wa.me/${c.phone}`;
 
         const p = paused(c);
+        if (isWeb(c)) {
+            $('#chat-sub').textContent = 'צ\'אט באתר';
+            $('#chat-mode').className = 'mode web';
+            $('#chat-mode').innerHTML = `<span>🌐 <b>שיחה מהצ'אט באתר</b>${c.handoff_reason ? ` · ${esc(c.handoff_reason)}` : ''}<br><small>אי אפשר לענות מכאן. אם הלקוח השאיר טלפון, חזור אליו בטלפון או בוואטסאפ.</small></span>${c.handoff_reason ? '<button data-mode="done">טופל</button>' : ''}`;
+        } else {
         $('#chat-mode').className = 'mode' + (p ? ' you' : '');
         $('#chat-mode').innerHTML = p
             ? `<span>✋ <b>אתה עונה</b>${c.handoff_reason ? ` · ${esc(c.handoff_reason)}` : ''}<br><small>הבוט שותק עד ${esc(untilText(c.human_until))}</small></span><button data-mode="bot">החזר לבוט</button>`
             : `<span>🤖 <b>הבוט עונה בשיחה הזו</b></span><button data-mode="human">אני אענה</button>`;
+        }
 
         const box = $('#msgs');
         const atBottom = box.scrollHeight - box.scrollTop - box.clientHeight < 80;
@@ -247,9 +255,9 @@
         if (atBottom || !renderChat._opened || renderChat._opened !== c.phone) { box.scrollTop = box.scrollHeight; renderChat._opened = c.phone; }
 
         const lastIn = c.last_customer_at ? Date.now() - new Date(c.last_customer_at) : Infinity;
-        const can = lastIn < 24 * 3600e3;
+        const can = lastIn < 24 * 3600e3 && !isWeb(c);
         $('#reply').disabled = !can;
-        $('#reply').placeholder = can ? (p ? 'הודעה' : 'הודעה (הבוט ישתוק בשיחה הזו)') : 'עברו 24 שעות מההודעה האחרונה של הלקוח. אפשר לכתוב לו רק מוואטסאפ.';
+        $('#reply').placeholder = isWeb(c) ? 'שיחה מהאתר: אין אפשרות לענות מכאן' : can ? (p ? 'הודעה' : 'הודעה (הבוט ישתוק בשיחה הזו)') : 'עברו 24 שעות מההודעה האחרונה של הלקוח. אפשר לכתוב לו רק מוואטסאפ.';
         $('#composer .send').disabled = !can;
     }
     const linkify = s => s.replace(/(https?:\/\/[^\s<]+)/g, '<a href="$1" target="_blank" rel="noopener">$1</a>');
@@ -257,6 +265,10 @@
     $('#chat-mode').addEventListener('click', async e => {
         const b = e.target.closest('[data-mode]'); if (!b) return;
         b.disabled = true;
+        if (b.dataset.mode === 'done') {
+            await db.from('wa_conversations').update({ handoff_reason: null, updated_at: new Date().toISOString() }).eq('phone', S.open);
+            await loadAll(); await loadChat(S.open); return;
+        }
         const toBot = b.dataset.mode === 'bot';
         const patch = toBot
             ? { mode: 'bot', human_until: null, handoff_reason: null }
@@ -296,6 +308,16 @@
     function openSheet() { renderNotif(); renderInstall(); $('#settings').hidden = false; }
     function closeSheet() { $('#settings').hidden = true; }
     $('#settings').addEventListener('click', e => { if (e.target.id === 'settings' || e.target.closest('[data-close]')) closeSheet(); });
+    async function loadSiteChat() {
+        const { data } = await db.from('site_config').select('value').eq('key', 'site_chat').maybeSingle();
+        $('#site-chat-enabled').checked = data?.value?.enabled !== false;
+    }
+    $('#site-chat-enabled').addEventListener('change', async e => {
+        const enabled = e.target.checked;
+        const { error } = await db.from('site_config').upsert({ key: 'site_chat', value: { enabled }, updated_at: new Date().toISOString() });
+        if (error) { toast('השמירה נכשלה', true); e.target.checked = !enabled; return; }
+        toast(enabled ? "הצ'אט מופיע באתר" : "הצ'אט הוסתר מהאתר");
+    });
     $('#bot-enabled').addEventListener('change', async e => {
         const enabled = e.target.checked;
         const value = { ...S.bot, enabled };

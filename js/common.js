@@ -205,6 +205,12 @@
                 await E.loadConfig();
             } catch (e) { console.error(e); }
             E.renderChrome(active);
+            // צ'אט באתר (לא בעמודי תשלום/מעקב, כדי לא להפריע)
+            if (!/checkout|paid|slip|track|review/.test(location.pathname)) {
+                const sc = document.createElement('script');
+                sc.src = '/js/chat.js?v=202612071930'; sc.defer = true;
+                document.body.appendChild(sc);
+            }
             document.addEventListener('click', ev => {
                 const b = ev.target.closest('[data-quick-add]');
                 if (!b) return;
