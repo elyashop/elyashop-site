@@ -136,8 +136,8 @@
                             <a href="./#install"${active === 'install' ? ' aria-current="page"' : ''}>איך מתקינים</a>
                         </nav>
                         <div class="header-actions">
-                            <a class="icon-btn" href="${E.esc(E.waLink('היי, יש לי שאלה'))}" target="_blank" rel="noopener" aria-label="וואטסאפ">
-                                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a9 9 0 0 1-13.5 7.8L3 21l1.2-4.5A9 9 0 1 1 21 12z"/></svg>
+                            <a class="icon-btn bot-btn" href="${E.esc(E.waLink('היי, יש לי שאלה'))}" target="_blank" rel="noopener" data-open-chat aria-label="הסוכן החכם" title="הסוכן החכם">
+                                <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="8" width="16" height="12" rx="4"/><path d="M12 8V4M9 14h.01M15 14h.01M2 13v3M22 13v3"/><circle cx="12" cy="3.5" r="1"/></svg>
                             </a>
                             <a class="icon-btn solid cart-link" href="checkout" aria-label="סל קניות">
                                 <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 4h2l2.5 11h11L21 7H6.5"/><circle cx="9.5" cy="19.5" r="1.5"/><circle cx="17.5" cy="19.5" r="1.5"/></svg>
@@ -208,7 +208,7 @@
             // צ'אט באתר (לא בעמודי תשלום/מעקב, כדי לא להפריע)
             if (!/checkout|paid|slip|track|review/.test(location.pathname)) {
                 const sc = document.createElement('script');
-                sc.src = '/js/chat.js?v=202612072030'; sc.defer = true;
+                sc.src = '/js/chat.js?v=202612072100'; sc.defer = true;
                 document.body.appendChild(sc);
             }
             document.addEventListener('click', ev => {

@@ -1,4 +1,4 @@
-/* Elyashop — צ'אט באתר: העוזר של החנות (AI), שיכול גם להוסיף לסל, ונציג מהצוות יכול לענות כאן */
+/* Elyashop — הסוכן החכם באתר: עונה, ממליץ על מוצרים, מוסיף לסל, ונציג מהצוות יכול לענות כאן */
 (function () {
     'use strict';
     const E = window.E;
@@ -8,11 +8,11 @@
 
     const cfg = window.ELYA_CONFIG || {};
     const API = cfg.SUPABASE_URL + '/functions/v1/site-chat';
-    const KEY = 'elya-chat-v2';
+    const KEY = 'elya-chat-v3';
     const TTL = 3 * 864e5;
-    const SUGGEST = ['איזה מתג מתאים לי?', 'צריך קו אפס?', 'כמה עולה משלוח?'];
-    const HELLO = 'היי! 👋 אני העוזר של Elyashop. איך קוראים לך?';
+    const SUGGEST = ['איזה מתג מתאים לי?', 'צריך קו אפס?', 'מה יש לדוד?', 'כמה עולה משלוח?'];
     const esc = E.esc;
+    const BOT_ICON = '<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="8" width="16" height="12" rx="4"/><path d="M12 8V4M9 14h.01M15 14h.01M2 13v3M22 13v3"/><circle cx="12" cy="3.5" r="1"/></svg>';
 
     function load() {
         try {
@@ -20,38 +20,106 @@
             if (s && Date.now() - s.at < TTL) return s;
         } catch { /* ignore */ }
         const id = Array.from(crypto.getRandomValues(new Uint8Array(12)), b => b.toString(16).padStart(2, '0')).join('');
-        return { id, at: Date.now(), msgs: [], open: false, lastId: 0, unread: 0, owner: false };
+        let name = '';
+        try { name = (JSON.parse(localStorage.getItem(KEY)) || {}).name || ''; } catch { /* ignore */ }
+        return { id, name, at: Date.now(), msgs: [], open: false, lastId: 0, unread: 0, owner: false, tab: 'chat' };
     }
     const S = load();
     const save = () => { S.at = Date.now(); try { localStorage.setItem(KEY, JSON.stringify(S)); } catch { /* ignore */ } };
-    let busy = false, timer = null;
+    let busy = false, timer = null, teaserTimer = null;
 
     const root = document.createElement('div');
     root.className = 'ec';
     root.innerHTML = `
-        <button class="ec-fab" type="button" aria-label="צ'אט עם Elyashop" aria-expanded="false">
-            <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a8 8 0 0 1-11.8 7L4 20l1.1-4.6A8 8 0 1 1 21 12z"/><path d="M8.5 12h.01M12 12h.01M15.5 12h.01"/></svg>
-            <span class="ec-fab-label">שאלה? כתבו לנו</span><b class="ec-badge" hidden></b>
+        <div class="ec-teaser" hidden><button class="ec-teaser-x" type="button" aria-label="סגירה">✕</button><div class="ec-teaser-body"></div></div>
+        <button class="ec-fab" type="button" aria-label="הסוכן החכם של Elyashop" aria-expanded="false">
+            <span class="ec-fab-ico">${BOT_ICON}</span>
+            <span class="ec-fab-label"><b>נסו את הסוכן החכם שלנו</b><small>עונה מיד · ממליץ · מוסיף לסל</small></span>
+            <b class="ec-badge" hidden></b>
         </button>
-        <section class="ec-panel" role="dialog" aria-label="צ'אט עם Elyashop" hidden>
+        <section class="ec-panel" role="dialog" aria-label="הסוכן החכם של Elyashop" hidden>
             <header class="ec-head">
-                <span class="ec-ava" aria-hidden="true">E</span>
-                <div><b>Elyashop</b><small class="ec-sub">העוזר החכם · עונה מיד</small></div>
+                <span class="ec-ava">${BOT_ICON}</span>
+                <div><b>הסוכן החכם של Elyashop</b><small class="ec-sub">מחובר · עונה מיד</small></div>
                 <button class="ec-x" type="button" aria-label="סגירה">✕</button>
             </header>
-            <div class="ec-msgs" aria-live="polite"></div>
-            <div class="ec-sugg"></div>
-            <form class="ec-form">
-                <textarea rows="1" maxlength="800" placeholder="כתבו כאן…" aria-label="הודעה"></textarea>
-                <button class="ec-send" aria-label="שליחה"><svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M20.6 3.4 3.2 10.9a1 1 0 0 0 0 1.8l17.4 7.5a1 1 0 0 0 1.4-1.2L19.5 12 22 4.6a1 1 0 0 0-1.4-1.2z"/></svg></button>
-            </form>
-            <p class="ec-foot">מעדיפים וואטסאפ? <a href="${esc(E.waLink('היי, יש לי שאלה'))}" target="_blank" rel="noopener">${esc(E.settings.whatsappDisplay || 'כתבו לנו')}</a> · אל תשתפו כאן פרטי אשראי</p>
+            <nav class="ec-tabs" role="tablist">
+                <button type="button" data-tab="chat" role="tab">💬 צ'אט</button>
+                <button type="button" data-tab="shop" role="tab">🛍️ מוצרים</button>
+            </nav>
+            <div class="ec-gate" hidden>
+                <div class="ec-gate-ico">${BOT_ICON}</div>
+                <h3>היי! 👋 נעים להכיר</h3>
+                <p>אני הסוכן החכם של Elyashop. איך קוראים לך?</p>
+                <form class="ec-gate-form">
+                    <input type="text" maxlength="40" placeholder="השם שלך" autocomplete="given-name" aria-label="השם שלך" required>
+                    <button class="ec-btn">בואו נתחיל ←</button>
+                </form>
+            </div>
+            <div class="ec-chat">
+                <div class="ec-msgs" aria-live="polite"></div>
+                <div class="ec-sugg"></div>
+                <form class="ec-form">
+                    <textarea rows="1" maxlength="800" placeholder="כתבו כאן…" aria-label="הודעה"></textarea>
+                    <button class="ec-send" aria-label="שליחה"><svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M20.6 3.4 3.2 10.9a1 1 0 0 0 0 1.8l17.4 7.5a1 1 0 0 0 1.4-1.2L19.5 12 22 4.6a1 1 0 0 0-1.4-1.2z"/></svg></button>
+                </form>
+            </div>
+            <div class="ec-shop" hidden></div>
+            <p class="ec-foot">מעדיפים לדבר עם אדם? <a href="${esc(E.waLink('היי, יש לי שאלה'))}" target="_blank" rel="noopener">כתבו לנו בוואטסאפ</a> · אל תשתפו כאן פרטי אשראי</p>
         </section>`;
     document.body.appendChild(root);
 
     const $ = s => root.querySelector(s);
-    const panel = $('.ec-panel'), fab = $('.ec-fab'), box = $('.ec-msgs'), ta = $('textarea');
+    const panel = $('.ec-panel'), fab = $('.ec-fab'), box = $('.ec-msgs'), ta = $('.ec-form textarea');
 
+    // ---------- כרטיסי מוצר ----------
+    const productById = id => (E.products || []).find(p => p.id === id);
+    const imgOf = p => p.image_url || p.variants[0]?.image_url || (Array.isArray(p.images) && p.images[0]) || E.NO_IMG;
+    function card(p) {
+        const prices = p.variants.map(v => v.price);
+        const min = Math.min(...prices), range = min !== Math.max(...prices);
+        const opts = p.variants.length > 1
+            ? `<div class="ec-opts" hidden>${p.variants.map(v => `<button type="button" data-add="${esc(v.id)}">${esc(v.option)} · ${E.money(v.price)}</button>`).join('')}</div>` : '';
+        return `<div class="ec-card">
+            <a href="${E.productUrl(p.id)}" class="ec-card-img"><img src="${esc(imgOf(p))}" alt="" loading="lazy" ${E.IMG_ERR}></a>
+            <div class="ec-card-body">
+                <a href="${E.productUrl(p.id)}" class="ec-card-name">${esc(p.name)}</a>
+                <span class="ec-card-price">${range ? '<small>החל מ-</small>' : ''}${E.money(min)}</span>
+                <div class="ec-card-btns">
+                    ${p.variants.length > 1 ? '<button type="button" class="ec-btn sm" data-pick>הוספה לסל</button>' : `<button type="button" class="ec-btn sm" data-add="${esc(p.variants[0].id)}">הוספה לסל</button>`}
+                    <a class="ec-btn sm ghost" href="${E.productUrl(p.id)}">לדף המוצר</a>
+                </div>
+                ${opts}
+            </div>
+        </div>`;
+    }
+    const cards = ids => {
+        const list = (ids || []).map(productById).filter(Boolean);
+        return list.length ? `<div class="ec-cards">${list.map(card).join('')}</div>` : '';
+    };
+    root.addEventListener('click', e => {
+        const pick = e.target.closest('[data-pick]');
+        if (pick) { const o = pick.closest('.ec-card').querySelector('.ec-opts'); if (o) o.hidden = !o.hidden; return; }
+        const add = e.target.closest('[data-add]');
+        if (add) {
+            const f = E.findVariant(add.dataset.add);
+            if (!f) return;
+            E.addToCart(f.p, f.v, 1);
+            add.textContent = '✓ נוסף';
+            add.classList.add('done');
+            E.track && E.track('chat_card_add', {});
+        }
+    });
+
+    function renderShop() {
+        const groups = (E.CATEGORIES || []).map(c => ({ c, items: (E.products || []).filter(p => p.category === c.id) })).filter(g => g.items.length);
+        const other = (E.products || []).filter(p => !(E.CATEGORIES || []).some(c => c.id === p.category));
+        $('.ec-shop').innerHTML = groups.map(g => `<h4>${esc(g.c.name)}</h4><div class="ec-cards grid">${g.items.map(card).join('')}</div>`).join('')
+            + (other.length ? `<h4>עוד</h4><div class="ec-cards grid">${other.map(card).join('')}</div>` : '')
+            + `<p class="ec-shop-help">לא בטוחים מה מתאים? <button type="button" class="ec-linkbtn" data-tab="chat">שאלו את הסוכן</button></p>`;
+    }
+
+    // ---------- צ'אט ----------
     function linkify(t) {
         return esc(t).replace(/https?:\/\/[^\s<]+[^\s<.,!?)]/g, u => {
             const own = /^https?:\/\/(www\.)?elyashop\.net/i.test(u);
@@ -62,49 +130,83 @@
         }).replace(/\*([^*\n]+)\*/g, '<b>$1</b>');
     }
     function render(typing) {
-        box.innerHTML = `<div class="ec-m bot"><div>${esc(HELLO)}</div></div>`
-            + S.msgs.map(m => `<div class="ec-m ${m.from}">${m.from === 'owner' ? '<span class="ec-by">נציג Elyashop</span>' : ''}<div>${m.from === 'me' ? esc(m.text) : linkify(m.text)}</div>${m.note ? `<small class="ec-note">${esc(m.note)}</small>` : ''}</div>`).join('')
+        const hello = `היי ${S.name}! 👋 אני הסוכן החכם של Elyashop. אפשר לשאול אותי על מוצרים, התאמה לבית, מחירים ומשלוחים — ואני גם יכול להוסיף לסל בשבילך.`;
+        box.innerHTML = `<div class="ec-m bot"><div>${esc(hello)}</div></div>`
+            + S.msgs.map(m => `<div class="ec-m ${m.from}">${m.from === 'owner' ? '<span class="ec-by">נציג Elyashop</span>' : ''}<div>${m.from === 'me' ? esc(m.text) : linkify(m.text)}</div>${cards(m.show)}${m.note ? `<small class="ec-note">${esc(m.note)}</small>` : ''}</div>`).join('')
             + (typing ? '<div class="ec-m bot"><div class="ec-dots"><i></i><i></i><i></i></div></div>' : '');
         box.scrollTop = box.scrollHeight;
         $('.ec-sugg').innerHTML = S.msgs.length ? '' : SUGGEST.map(s => `<button type="button">${esc(s)}</button>`).join('');
-        $('.ec-sub').textContent = S.owner ? 'נציג מהצוות בשיחה' : 'העוזר החכם · עונה מיד';
+        $('.ec-sub').textContent = S.owner ? 'נציג מהצוות בשיחה' : 'מחובר · עונה מיד';
         const badge = $('.ec-badge');
         badge.hidden = !S.unread || S.open;
         badge.textContent = S.unread;
     }
+    function view() {
+        const gated = !S.name;
+        $('.ec-gate').hidden = !gated;
+        $('.ec-tabs').hidden = gated;
+        $('.ec-chat').hidden = gated || S.tab !== 'chat';
+        $('.ec-shop').hidden = gated || S.tab !== 'shop';
+        root.querySelectorAll('.ec-tabs button').forEach(b => b.classList.toggle('on', b.dataset.tab === S.tab));
+        if (!gated && S.tab === 'shop') renderShop();
+        if (!gated && S.tab === 'chat') render();
+    }
     function setOpen(open) {
         S.open = open;
-        if (open) S.unread = 0;
+        if (open) { S.unread = 0; hideTeaser(); }
         save();
         panel.hidden = !open;
         root.classList.toggle('open', open);
+        document.body.classList.toggle('ec-open', open);
         fab.setAttribute('aria-expanded', String(open));
-        render();
-        if (open) { setTimeout(() => ta.focus({ preventScroll: true }), 50); E.track && E.track('chat_open', {}); }
+        view(); render();
+        if (open) {
+            setTimeout(() => (S.name ? (S.tab === 'chat' && ta) : $('.ec-gate input')).focus?.({ preventScroll: true }), 60);
+            E.track && E.track('chat_open', {});
+        }
+        document.title = document.title.replace(/^\(\d+\) /, '');
         schedule();
     }
     fab.addEventListener('click', () => setOpen(!S.open));
     $('.ec-x').addEventListener('click', () => setOpen(false));
+    root.addEventListener('click', e => {
+        const t = e.target.closest('[data-tab]');
+        if (t && root.contains(t)) { S.tab = t.dataset.tab; save(); view(); }
+    });
+    $('.ec-gate-form').addEventListener('submit', e => {
+        e.preventDefault();
+        const v = $('.ec-gate input').value.replace(/[<>]/g, '').trim().slice(0, 40);
+        if (v.length < 2) { $('.ec-gate input').focus(); return; }
+        S.name = v; save(); view();
+        setTimeout(() => ta.focus({ preventScroll: true }), 50);
+    });
     $('.ec-sugg').addEventListener('click', e => { const b = e.target.closest('button'); if (b) send(b.textContent); });
     ta.addEventListener('input', () => { ta.style.height = 'auto'; ta.style.height = Math.min(ta.scrollHeight, 110) + 'px'; });
     ta.addEventListener('keydown', e => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); $('.ec-form').requestSubmit(); } });
     $('.ec-form').addEventListener('submit', e => { e.preventDefault(); send(ta.value); });
     document.addEventListener('keydown', e => { if (e.key === 'Escape' && S.open) setOpen(false); });
 
+    // כל כפתור באתר עם data-open-chat פותח את הסוכן (למשל הכפתור בכותרת)
+    document.addEventListener('click', e => {
+        const b = e.target.closest('[data-open-chat]');
+        if (!b || root.contains(b)) return;
+        e.preventDefault();
+        S.tab = 'chat';
+        setOpen(true);
+    });
+
     function addMsgs(list) {
-        let fresh = 0;
+        let fresh = 0, ownerText = '';
         for (const m of list || []) {
             if (m.id && S.msgs.some(x => x.id === m.id)) continue;
-            if (m.from === 'owner') S.owner = true;
-            S.msgs.push({ id: m.id || 0, from: m.from, text: m.text });
+            if (m.from === 'owner') { S.owner = true; ownerText = m.text; }
+            S.msgs.push({ id: m.id || 0, from: m.from, text: m.text, show: m.show && m.show.length ? m.show : undefined });
             if (m.id) S.lastId = Math.max(S.lastId, m.id);
             if (m.from !== 'me') fresh++;
         }
         S.msgs = S.msgs.slice(-60);
-        return fresh;
+        return { fresh, ownerText };
     }
-
-    // הבוט הוסיף מוצרים לסל
     function applyCart(items) {
         const added = [];
         for (const it of items || []) {
@@ -115,22 +217,20 @@
         }
         return added;
     }
-
     async function api(body) {
         const res = await fetch(API, { method: 'POST', headers: { 'Content-Type': 'application/json', apikey: cfg.SUPABASE_KEY }, body: JSON.stringify({ session: S.id, ...body }) });
         return res.json();
     }
-
     async function send(text) {
         text = String(text || '').trim();
-        if (!text || busy) return;
+        if (!text || busy || !S.name) return;
         busy = true; $('.ec-send').disabled = true;
         const temp = { id: 0, from: 'me', text };
         S.msgs.push(temp); save();
         ta.value = ''; ta.style.height = 'auto';
         render(!S.owner);
         try {
-            const j = await api({ action: 'send', text, page: location.pathname });
+            const j = await api({ action: 'send', text, name: S.name, page: location.pathname });
             S.msgs.splice(S.msgs.indexOf(temp), 1);
             addMsgs(j.messages);
             if (!j.messages?.length) S.msgs.push(temp);
@@ -150,14 +250,43 @@
         schedule();
     }
 
-    // תשובות של נציג מהצוות מגיעות בבדיקה תקופתית
+    // ---------- התראה כשנציג עונה ----------
+    function chime() {
+        try {
+            const a = new (window.AudioContext || window.webkitAudioContext)();
+            [880, 1175].forEach((f, i) => {
+                const o = a.createOscillator(), g = a.createGain();
+                o.frequency.value = f; o.connect(g); g.connect(a.destination);
+                const t = a.currentTime + i * 0.16;
+                g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(0.15, t + 0.02); g.gain.exponentialRampToValueAtTime(0.0001, t + 0.3);
+                o.start(t); o.stop(t + 0.32);
+            });
+        } catch { /* ignore */ }
+    }
+    function showTeaser(html, sticky) {
+        const t = $('.ec-teaser');
+        $('.ec-teaser-body').innerHTML = html;
+        t.hidden = false;
+        requestAnimationFrame(() => t.classList.add('show'));
+        clearTimeout(teaserTimer);
+        if (!sticky) teaserTimer = setTimeout(hideTeaser, 9000);
+    }
+    function hideTeaser() { const t = $('.ec-teaser'); t.classList.remove('show'); t.hidden = true; }
+    $('.ec-teaser-body').addEventListener('click', () => setOpen(true));
+    $('.ec-teaser-x').addEventListener('click', () => { hideTeaser(); try { sessionStorage.setItem('ec-teased', '1'); } catch { /* ignore */ } });
+
     async function poll() {
         if (busy || document.hidden) return schedule();
         try {
             const j = await api({ action: 'poll', after: S.lastId });
-            const fresh = addMsgs(j.messages);
+            const { fresh, ownerText } = addMsgs(j.messages);
             if (fresh) {
-                if (!S.open) S.unread += fresh;
+                if (!S.open) {
+                    S.unread += fresh;
+                    if (ownerText) showTeaser(`<b>💬 נציג Elyashop כתב לך:</b><span>${esc(ownerText.slice(0, 110))}${ownerText.length > 110 ? '…' : ''}</span>`, true);
+                    if (!/^\(\d+\) /.test(document.title)) document.title = `(${S.unread}) ` + document.title;
+                }
+                if (ownerText) chime();
                 save(); render(false);
             }
         } catch { /* ignore */ }
@@ -165,14 +294,25 @@
     }
     function schedule() {
         clearTimeout(timer);
-        if (!S.msgs.length) return;                    // אין שיחה: אין מה לבדוק
-        const quiet = Date.now() - S.at > 2 * 3600e3;    // שיחה ישנה: לא לבדוק
+        if (!S.msgs.length) return;
+        const quiet = Date.now() - S.at > 6 * 3600e3;
         if (quiet && !S.open) return;
-        timer = setTimeout(poll, S.open ? 4000 : 20000);
+        timer = setTimeout(poll, S.open ? 4000 : 15000);
     }
-    document.addEventListener('visibilitychange', () => { if (!document.hidden) poll(); });
+    document.addEventListener('visibilitychange', () => { if (!document.hidden && S.msgs.length) poll(); });
 
-    render();
-    if (S.open && S.msgs.length) setOpen(true);
+    // הצעה עדינה לנסות את הסוכן (פעם אחת בביקור)
+    let teased = false;
+    try { teased = sessionStorage.getItem('ec-teased') === '1'; } catch { /* ignore */ }
+    if (!teased && !S.msgs.length && !S.open) {
+        setTimeout(() => {
+            if (S.open) return;
+            showTeaser(`<b>🤖 יש לך שאלה על מתגים חכמים?</b><span>הסוכן החכם שלנו יעזור לבחור את המוצר המתאים ולהוסיף לסל.</span>`);
+            try { sessionStorage.setItem('ec-teased', '1'); } catch { /* ignore */ }
+        }, 6000);
+    }
+
+    view(); render();
+    if (S.open) setOpen(true);
     else if (S.msgs.length) poll();
 })();

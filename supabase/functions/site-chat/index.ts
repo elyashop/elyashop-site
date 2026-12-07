@@ -18,7 +18,7 @@ const json = (b: unknown, status = 200) => new Response(JSON.stringify(b), { sta
 const PER_SESSION_HOUR = 30;
 const SITE_DAY = 400;
 const DEFAULT_NAME = "מבקר באתר";
-const out = (r: any) => ({ id: r.id, from: r.direction === "in" ? "me" : r.direction === "out_owner" ? "owner" : "bot", text: r.body });
+const out = (r: any): any => ({ id: r.id, from: r.direction === "in" ? "me" : r.direction === "out_owner" ? "owner" : "bot", text: r.body });
 
 Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: cors });
@@ -31,8 +31,8 @@ Deno.serve(async (req) => {
 
   if (b.action === "poll") {
     const after = Number(b.after) || 0;
-    const { data } = await db.from("wa_messages").select("id,direction,body").eq("phone", phone).neq("direction", "in").gt("id", after).order("id").limit(30);
-    return json({ messages: (data ?? []).map(out) });
+    const { data } = await db.from("wa_messages").select("id,direction,body,meta").eq("phone", phone).neq("direction", "in").gt("id", after).order("id").limit(30);
+    return json({ messages: (data ?? []).map((r: any) => ({ ...out(r), show: r.meta?.show ?? [] })) });
   }
 
   const text = String(b.text ?? "").trim().slice(0, 800);
@@ -63,10 +63,13 @@ Deno.serve(async (req) => {
 
   const now = new Date().toISOString();
   const page = String(b.page ?? "").slice(0, 200);
-  if (conv) await db.from("wa_conversations").update({ last_customer_at: now, updated_at: now }).eq("phone", phone);
-  else await db.from("wa_conversations").insert({ phone, name: DEFAULT_NAME, last_customer_at: now, updated_at: now });
+  const given = String(b.name ?? "").replace(/[<>]/g, "").trim().slice(0, 40);
+  const curName = conv?.name && conv.name !== DEFAULT_NAME ? conv.name : "";
+  const useName = curName || given;
+  if (conv) await db.from("wa_conversations").update({ last_customer_at: now, updated_at: now, ...(!curName && given ? { name: given } : {}) }).eq("phone", phone);
+  else await db.from("wa_conversations").insert({ phone, name: given || DEFAULT_NAME, last_customer_at: now, updated_at: now });
   const { data: inMsg } = await db.from("wa_messages").insert({ phone, direction: "in", body: text, meta: { via: "site", page } }).select("id,direction,body").single();
-  const msgs = inMsg ? [out(inMsg)] : [];
+  const msgs: any[] = inMsg ? [out(inMsg)] : [];
 
   // The owner took over this chat: no AI, the owner answers from the chats app.
   if (conv?.mode === "human" && conv.human_until && new Date(conv.human_until) > new Date()) {
@@ -80,7 +83,7 @@ Deno.serve(async (req) => {
   ]);
   const m = Object.fromEntries((cfgRows ?? []).map((r: any) => [r.key, r.value]));
   const site = String(settings.siteUrl || "https://www.elyashop.net").replace(/\/$/, "");
-  const known = conv?.name && conv.name !== DEFAULT_NAME ? conv.name : "";
+  const known = useName;
   const variants = (products ?? []).flatMap((p: any) => (p.product_variants ?? []).filter((v: any) => v.active)
     .map((v: any) => `${v.id} = ${p.name} · ${v.option} · ₪${v.price}`));
   const validIds = new Set((products ?? []).flatMap((p: any) => (p.product_variants ?? []).filter((v: any) => v.active).map((v: any) => String(v.id))));
@@ -90,12 +93,17 @@ Deno.serve(async (req) => {
   }) + `
 
 חשוב — הערוץ הנוכחי: אתה עונה בחלונית הצ'אט שבאתר ${site}, לא בוואטסאפ. התעלם מכל מה שנאמר למעלה על הזמנות לפי מספר טלפון.
-- שם הלקוח: ${known || "עוד לא ידוע"}. בפתיחת הצ'אט הלקוח כבר נשאל איך קוראים לו. אם הוא כתב את שמו, פנה אליו בשמו והחזר אותו בשדה name. אם הוא שאל שאלה בלי לומר שם, ענה על השאלה ובקש את שמו פעם אחת בנימוס, בסוף. אל תתעקש.
+- שם הלקוח: ${known || "לא ידוע"}. פנה אליו בשמו מדי פעם, בטבעיות (לא בכל הודעה). אם השם לא ידוע ואמר אותו — החזר אותו בשדה name.
 - אל תבקש מספר טלפון סתם. בקש אותו רק כשצריך להעביר לנציג: הצעת מחיר, תקלה, החזרה, הזמנה גדולה, שאלה שאין לך עליה תשובה, או כשהלקוח מבקש נציג. כשהלקוח נותן מספר, החזר אותו בשדה phone (ספרות בלבד), אמור שהצוות יחזור אליו בהקדם, וסמן handoff=true.
+- כשאתה לא מצליח לעזור, או שהלקוח מעדיף לדבר עם אדם: הצע לו להשאיר כאן מספר, או לכתוב לנו ישירות בוואטסאפ ${wa}.
 - נציג מהצוות יכול גם לענות כאן בצ'אט. הודעות שמתחילות ב-[נכתב על ידי בעל החנות] נכתבו על ידיו.
 - אין לך גישה להזמנות. לשאלה על הזמנה קיימת: הפנה לעמוד המעקב ${site}/track.
 - סל קניות: אתה יכול להוסיף מוצרים לסל של הלקוח באתר. עשה זאת רק כשהלקוח ביקש או אישר מפורשות ("תוסיף לי", "אני רוצה לקנות", "כן"), וכשברור איזה דגם, צבע וכמות. אם חסר משהו (למשל צבע או מספר לחצנים) — שאל קודם. החזר בשדה cart את המזהים מהרשימה למטה בלבד, ובתשובה אמור מה הוספת והוסף בשורה נפרדת ${site}/checkout כדי להשלים את ההזמנה. הלקוח משלים את ההזמנה ואת הפרטים בעצמו בעמוד התשלום; אל תבקש כתובת או פרטי תשלום.
+- כרטיסי מוצר: כשאתה ממליץ על מוצר אחד או כמה (או כשהלקוח מבקש לראות מוצרים), החזר בשדה show את מזהי המוצרים (product_id) מהרשימה למטה, עד 4, לפי סדר ההתאמה. הלקוח יראה כרטיס עם תמונה, מחיר, כפתור לדף המוצר וכפתור הוספה לסל — לכן כשיש show אל תכתוב בטקסט את קישורי המוצרים.
 - אל תבקש ואל תקבל פרטי אשראי או תעודת זהות.
+
+מזהי מוצרים לכרטיסים (product_id = שם):
+${(products ?? []).map((p: any) => `${p.id} = ${p.name}`).join("\n")}
 
 מזהים לסל (variant_id = מוצר · אפשרות · מחיר):
 ${variants.join("\n")}`;
@@ -111,6 +119,7 @@ ${variants.join("\n")}`;
         properties: {
           reply: { type: "STRING" }, handoff: { type: "BOOLEAN" }, reason: { type: "STRING" },
           name: { type: "STRING" }, phone: { type: "STRING" },
+          show: { type: "ARRAY", items: { type: "STRING" } },
           cart: { type: "ARRAY", items: { type: "OBJECT", properties: { variant_id: { type: "STRING" }, qty: { type: "INTEGER" } }, required: ["variant_id", "qty"] } },
         },
         required: ["reply", "handoff"],
@@ -130,8 +139,10 @@ ${variants.join("\n")}`;
     .map((c: any) => ({ variant_id: String(c.variant_id ?? ""), qty: Math.max(1, Math.min(20, Number(c.qty) || 1)) }))
     .filter((c: any) => validIds.has(c.variant_id)).slice(0, 10);
 
-  const { data: outMsg } = await db.from("wa_messages").insert({ phone, direction: "out_bot", body: reply, meta: { via: "site", model: r.ok ? r.model : null, cart: cart.length ? cart : undefined } }).select("id,direction,body").single();
-  if (outMsg) msgs.push(out(outMsg));
+  const productIds = new Set((products ?? []).map((p: any) => String(p.id)));
+  const show: string[] = [...new Set<string>((Array.isArray(j?.show) ? j.show : []).map((x: unknown) => String(x)))].filter((id) => productIds.has(id)).slice(0, 4);
+  const { data: outMsg } = await db.from("wa_messages").insert({ phone, direction: "out_bot", body: reply, meta: { via: "site", model: r.ok ? r.model : null, cart: cart.length ? cart : undefined, show: show.length ? show : undefined } }).select("id,direction,body").single();
+  if (outMsg) msgs.push({ ...out(outMsg), show });
 
   const patch: Record<string, unknown> = {};
   const name = String(j?.name ?? "").trim().slice(0, 60);
