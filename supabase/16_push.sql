@@ -1,0 +1,5 @@
+-- התראות לטלפון (Web Push) לאפליקציית הניהול. הוחל ישירות על הפרויקט ב-7.12.2026.
+-- טבלה: push_subscriptions (מכשיר לכל שורה, prefs לכל סוג התראה).
+-- סודות ב-vault: push_vapid_private, push_vapid_public, push_key (לא נשמרים כאן).
+-- public._push(kind, title, body, url, tag) קוראת לפונקציית push-send.
+-- טריגרים: orders_push (הזמנה חדשה / תשלום התקבל), wa_messages_push (הודעה נכנסת), wa_conversations_push (הבוט העביר שיחה).

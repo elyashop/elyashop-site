@@ -230,3 +230,19 @@ td input, td select { padding: .35rem .5rem; }
 .wa-sim-bar label { display: flex; flex-direction: column; gap: .25rem; max-width: 260px; }
 .wa-sim-handoff { color: #9a5b00; font-weight: 600; margin-top: .3rem; }
 .sticky-save .btn { max-width: 100%; white-space: normal; }
+
+/* אפליקציה והתראות */
+.btn.ghost { background: transparent; border-color: transparent; color: var(--muted, #5B6A71); }
+.btn.ghost:hover { background: rgba(0,0,0,.04); }
+.push-card { border-inline-start: 4px solid var(--green); }
+.push-head { display: flex; align-items: center; gap: .7rem; flex-wrap: wrap; }
+.push-head h2 { margin: 0; }
+.push-head-btns { margin-inline-start: auto; }
+.push-ok { color: var(--green); font-weight: 600; font-size: .92rem; }
+.push-body { margin-top: .8rem; display: grid; gap: .8rem; }
+.push-body p { margin: 0; }
+.push-prefs { display: grid; gap: .45rem; }
+.push-prefs label { display: flex; align-items: center; gap: .5rem; font-weight: 500; }
+.push-prefs input { width: auto; }
+.push-actions { display: flex; gap: .5rem; flex-wrap: wrap; }
+.push-steps { margin: 0; padding-inline-start: 1.3rem; display: grid; gap: .3rem; }
