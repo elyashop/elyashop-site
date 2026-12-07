@@ -271,3 +271,7 @@ s.was { font-size: .6em; font-weight: 400; color: var(--muted); margin-inline-st
 .star-pick button { font-size: 40px; line-height: 1; width: 52px; height: 52px; border: none; background: none; color: var(--line-strong); cursor: pointer; padding: 0; }
 .star-pick button.on { color: #E8A33D; }
 .coupon-code { font-family: 'Rubik', monospace; font-size: 30px; font-weight: 700; letter-spacing: 3px; background: var(--sand); border: 2px dashed var(--honey); border-radius: 14px; padding: 14px; margin: 8px auto 12px; max-width: 320px; }
+.footer-bottom p { margin: 4px 0; }
+.footer-bottom .credit-main { font-weight: 600; }
+.footer-bottom .credit-biz, .footer-bottom .credit-legal { font-size: 12px; opacity: .75; max-width: 640px; margin-inline: auto; }
+.footer-bottom .credit-links a { color: inherit; font-size: 13px; }

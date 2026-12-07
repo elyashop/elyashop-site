@@ -160,18 +160,17 @@
                             <li><a href="track">מעקב הזמנה</a></li>
                         </ul></div>
                     </div>
-                    <div class="footer-bottom"><span id="copyright">© ${new Date().getFullYear()} ${E.esc(s.storeName)} · כל הזכויות שמורות</span></div>
+                    <div class="footer-bottom">
+                        <p class="credit-main">© ${new Date().getFullYear()} ${E.esc(s.storeName)} · כל הזכויות שמורות</p>
+                        <p class="credit-biz">${E.esc(s.storeName)} מופעל על ידי ${E.esc(s.businessName || '')}${s.businessType ? ` · ${E.esc(s.businessType)}` : ''}${s.businessId && !/^\[/.test(s.businessId) ? ` מס' ${E.esc(s.businessId)}` : ''}</p>
+                        <p class="credit-legal">כל התכנים באתר, לרבות הטקסטים, התמונות, הסרטונים, הלוגו והעיצוב, מוגנים בזכויות יוצרים. אין להעתיק, לשכפל או להשתמש בהם ללא אישור מראש ובכתב.</p>
+                        <p class="credit-links"><a href="page?p=terms">תקנון</a> · <a href="page?p=privacy">פרטיות</a> · <a href="page?p=accessibility">נגישות</a></p>
+                    </div>
                 </footer>`;
             const btn = E.$('.menu-btn'), navEl = E.$('#main-nav');
             btn.addEventListener('click', () => {
                 const open = navEl.classList.toggle('open');
                 btn.setAttribute('aria-expanded', open);
-            });
-            // כניסה לניהול: 7 לחיצות על זכויות היוצרים
-            let clicks = 0, tm;
-            E.$('#copyright').addEventListener('click', () => {
-                clicks++; clearTimeout(tm); tm = setTimeout(() => { clicks = 0; }, 2000);
-                if (clicks >= 7) location.href = 'admin';
             });
             E.updateCartBadge();
         },
