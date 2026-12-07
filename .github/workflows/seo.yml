@@ -22,7 +22,7 @@ jobs:
       - run: node tools/seo/build.mjs
       - name: Commit if changed
         run: |
-          git add -A products sitemap.xml robots.txt
+          git add -A products sitemap.xml robots.txt feed.xml
           if git diff --cached --quiet; then echo "no changes"; exit 0; fi
           git -c user.name="Elyashop bot" -c user.email="bot@elyashop.net" commit -m "Update product pages and sitemap"
           git push

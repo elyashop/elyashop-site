@@ -130,4 +130,46 @@ Disallow: /supabase/
 
 Sitemap: ${SITE}/sitemap.xml
 `);
+// פיד מוצרים ל-Google Merchant Center (מודעות שופינג חינמיות): /feed.xml, שורה לכל וריאנט
+const xmlEsc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&apos;' }[c]));
+const feedItems = [];
+for (const p of products) {
+    const vars = (p.product_variants || []).filter(v => v.active).sort((a, b) => a.sort_order - b.sort_order);
+    if (!vars.length) continue;
+    const extra = (Array.isArray(p.images) ? p.images : []).slice(0, 10).map(abs);
+    for (const v of vars) {
+        const multi = vars.length > 1;
+        const title = clip(multi ? `${p.name} · ${v.option}` : p.name, 150);
+        const link = `${SITE}/products/${encodeURIComponent(p.id)}/` + (multi ? `?v=${encodeURIComponent(v.id)}` : '');
+        const price = Number(v.price).toFixed(2) + ' ILS';
+        const was = Number(v.compare_at_price) > Number(v.price) ? Number(v.compare_at_price).toFixed(2) + ' ILS' : '';
+        feedItems.push(`  <item>
+    <g:id>${xmlEsc(v.sku || v.id)}</g:id>
+    ${multi ? `<g:item_group_id>${xmlEsc(p.id)}</g:item_group_id>` : ''}
+    <title>${xmlEsc(title)}</title>
+    <description>${xmlEsc(clip(p.description, 4900))}</description>
+    <link>${xmlEsc(link)}</link>
+    <g:image_link>${xmlEsc(abs(v.image_url || p.image_url))}</g:image_link>
+${extra.map(u => `    <g:additional_image_link>${xmlEsc(u)}</g:additional_image_link>`).join('\n')}
+    <g:availability>in_stock</g:availability>
+    <g:condition>new</g:condition>
+    ${was ? `<g:price>${was}</g:price>\n    <g:sale_price>${price}</g:sale_price>` : `<g:price>${price}</g:price>`}
+    <g:identifier_exists>no</g:identifier_exists>
+    ${CATS[p.category] ? `<g:product_type>${xmlEsc('בית חכם > ' + CATS[p.category])}</g:product_type>` : ''}
+    ${p.color ? `<g:color>${xmlEsc(p.color)}</g:color>` : ''}
+  </item>`);
+    }
+}
+fs.writeFileSync(path.join(ROOT, 'feed.xml'), `<?xml version="1.0" encoding="UTF-8"?>
+<rss version="2.0" xmlns:g="http://base.google.com/ns/1.0">
+<channel>
+  <title>Elyashop</title>
+  <link>${SITE}/</link>
+  <description>מתגים חכמים ומוצרי בית חכם</description>
+${feedItems.join('\n')}
+</channel>
+</rss>
+`);
+console.log(`feed: ${feedItems.length} items`);
+
 console.log(`built ${fs.readdirSync(outDir).length} product pages, ${urls.length} sitemap urls`);
