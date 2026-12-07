@@ -42,12 +42,29 @@ Deno.serve(async (req) => {
   let events: Event[] = [];
   try { events = parseWebhook(JSON.parse(raw)); } catch { return new Response("bad json", { status: 400 }); }
   log("events", events.length, events.map((e) => e.kind + (e.kind === "message" ? ":" + e.type : "")).join(","));
+  await recordStatuses(raw);
 
   // Finish the work before answering: background tasks get dropped early on this runtime.
   // Meta may retry a slow delivery; duplicates are ignored by the unique message id.
   await Promise.all(events.map((e) => handle(e).catch((err) => log("handle error", String(err?.stack ?? err)))));
   return new Response("ok", { status: 200 });
 });
+
+// Delivery receipts from Meta: keep failures (with Meta's reason) on the message so they show in the admin page.
+async function recordStatuses(raw: string) {
+  try {
+    const b = JSON.parse(raw);
+    const changes: any[] = b?.entry ? b.entry.flatMap((e: any) => e?.changes ?? []) : b?.field ? [b] : [];
+    for (const c of changes) {
+      for (const s of c?.value?.statuses ?? []) {
+        log("status", s.status, s.id, s.errors ? JSON.stringify(s.errors).slice(0, 500) : "");
+        if (s.status === "failed") {
+          await db.from("wa_messages").update({ meta: { status: "failed", send_error: s.errors?.[0] ?? true } }).eq("wa_message_id", s.id);
+        }
+      }
+    }
+  } catch (err) { log("status parse failed", String(err)); }
+}
 
 async function handle(e: Event) {
   if (e.kind === "echo") return handleEcho(e);

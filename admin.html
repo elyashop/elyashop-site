@@ -7,7 +7,7 @@
     <link rel="icon" href="favicon.ico" sizes="any">
     <title>ניהול — Elyashop</title>
     <link href="https://fonts.googleapis.com/css2?family=Rubik:wght@500;600;700&family=Assistant:wght@400;600;700&display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="css/admin.css?v=202612070100">
+    <link rel="stylesheet" href="css/admin.css?v=202612071500">
 </head>
 <body>
     <!-- התחברות -->
@@ -170,6 +170,19 @@
                 <!-- הגדרות הבוט -->
                 <div data-wa-panel="bot" hidden>
                     <div class="card">
+                        <h2>🧪 נסה את הבוט</h2>
+                        <p class="muted small">כתוב כאן כמו לקוח וראה מה הבוט היה עונה. זה אותו AI, עם אותם מוצרים, מחירים וכללים, רק בלי וואטסאפ באמצע: שום דבר לא נשלח ללקוח ולא נשמר בשיחות. שינית משהו בהגדרות למטה? שמור, ונסה שוב.</p>
+                        <div class="wa-msgs wa-sim-msgs" id="sim-msgs"><p class="muted small" style="margin:auto;text-align:center">למשל: "יש לי 2 מתגים בקופסה, מה מתאים?" או "מתי ההזמנה שלי תגיע?"</p></div>
+                        <form id="sim-form" class="wa-reply">
+                            <textarea id="sim-text" rows="2" placeholder="כתוב הודעה כמו לקוח…" required></textarea>
+                            <button class="btn primary" id="sim-send">שליחה</button>
+                        </form>
+                        <div class="wa-sim-bar">
+                            <label class="muted small">לבדוק הזמנות של מספר טלפון (לא חובה)<input id="sim-phone" inputmode="tel" placeholder="050-0000000"></label>
+                            <button class="btn" type="button" id="sim-clear">🗑️ שיחה חדשה</button>
+                        </div>
+                    </div>
+                    <div class="card">
                         <h2>מצב הבוט</h2>
                         <form id="wa-bot-form" class="grid-form">
                             <label style="flex-direction:row;align-items:center;gap:.5rem" class="wide"><input id="wb-enabled" type="checkbox" style="width:auto"> הבוט פעיל ועונה ללקוחות</label>
@@ -318,8 +331,8 @@
     <div class="toast" id="toast"></div>
 
     <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.min.js"></script>
-    <script src="js/config.js?v=202612070100"></script>
-    <script src="js/admin.js?v=202612071345"></script>
-    <script src="js/admin-wa.js?v=202612070100"></script>
+    <script src="js/config.js?v=202612071500"></script>
+    <script src="js/admin.js?v=202612071500"></script>
+    <script src="js/admin-wa.js?v=202612071500"></script>
 </body>
 </html>

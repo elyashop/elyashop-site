@@ -246,4 +246,39 @@
         try { await navigator.clipboard.writeText(b.dataset.copy); toast('הועתק'); }
         catch { toast('לא הצלחתי להעתיק. סמן את הטקסט והעתק ידנית', true); }
     });
+
+    // ---------- נסה את הבוט (בלי וואטסאפ) ----------
+    const sim = { msgs: [], busy: false };
+    function renderSim(typing) {
+        const box = $('#sim-msgs');
+        if (!sim.msgs.length && !typing) { box.innerHTML = '<p class="muted small" style="margin:auto;text-align:center">למשל: "יש לי 2 מתגים בקופסה, מה מתאים?" או "מתי ההזמנה שלי תגיע?"</p>'; return; }
+        box.innerHTML = sim.msgs.map(m => `<div class="wa-msg ${m.from === 'customer' ? 'in' : 'out_bot'}"><div class="wa-body">${esc(m.text)}</div>${
+            m.note ? `<small class="${m.handoff ? 'wa-sim-handoff' : 'muted'}">${esc(m.note)}</small>` : ''}</div>`).join('')
+            + (typing ? '<div class="wa-msg out_bot"><div class="wa-body muted">מקליד…</div></div>' : '');
+        box.scrollTop = box.scrollHeight;
+    }
+    $('#sim-form').addEventListener('submit', async e => {
+        e.preventDefault();
+        const text = $('#sim-text').value.trim();
+        if (!text || sim.busy) return;
+        sim.busy = true; $('#sim-send').disabled = true;
+        sim.msgs.push({ from: 'customer', text });
+        $('#sim-text').value = '';
+        renderSim(true);
+        try {
+            const body = { action: 'simulate', phone: $('#sim-phone').value.trim(), messages: sim.msgs.map(m => ({ from: m.from, text: m.text })) };
+            const { data, error } = await db.functions.invoke('wa-admin', { body });
+            const msg = error ? (await error.context?.json?.().catch(() => null))?.error || error.message : data?.error;
+            if (msg) { sim.msgs.pop(); $('#sim-text').value = text; toast(msg, true); return; }
+            sim.msgs.push({
+                from: 'bot', text: data.reply, handoff: !!data.handoff,
+                note: data.handoff ? `🙋 כאן הבוט היה מעביר אליך את השיחה ושולח לך מייל${data.reason ? `: ${data.reason}` : ''}` : ''
+            });
+        } catch (err) { sim.msgs.pop(); $('#sim-text').value = text; toast(String(err?.message || err), true); }
+        finally { sim.busy = false; $('#sim-send').disabled = false; renderSim(false); $('#sim-text').focus(); }
+    });
+    $('#sim-text').addEventListener('keydown', e => {
+        if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); $('#sim-form').requestSubmit(); }
+    });
+    $('#sim-clear').addEventListener('click', () => { sim.msgs = []; renderSim(false); });
 })();

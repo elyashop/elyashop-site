@@ -223,3 +223,10 @@ td input, td select { padding: .35rem .5rem; }
 .ms-cta { display: inline-block; align-self: flex-start; background: var(--green); color: #fff; border-radius: 8px; padding: .2rem .7rem; font-weight: 700; font-size: .88rem; }
 .wa-insights ul { padding-right: 1.2rem; display: grid; gap: .3rem; }
 @media (max-width: 900px) { .wa-chat { grid-template-columns: 1fr; } .wa-list { max-height: 40vh; } }
+
+/* נסה את הבוט */
+.wa-sim-msgs { min-height: 220px; max-height: 45vh; }
+.wa-sim-bar { display: flex; justify-content: space-between; align-items: flex-end; gap: .8rem; flex-wrap: wrap; margin-top: .7rem; }
+.wa-sim-bar label { display: flex; flex-direction: column; gap: .25rem; max-width: 260px; }
+.wa-sim-handoff { color: #9a5b00; font-weight: 600; margin-top: .3rem; }
+.sticky-save .btn { max-width: 100%; white-space: normal; }

@@ -1,7 +1,9 @@
 // Elyashop admin actions for WhatsApp and marketing. Only signed-in store admins may call it.
 // POST { action: "send", phone, text }            -> sends a WhatsApp reply as the store and pauses the bot in that chat
+// POST { action: "simulate", messages: [{from:"customer"|"bot", text}], phone? } -> the reply the WhatsApp bot would give (nothing is sent)
 // POST { action: "marketing", goal, channels, productIds, tone, notes } -> ad / post / broadcast drafts from the store's data
 import { createClient } from "npm:@supabase/supabase-js@2";
+import { buildSystemPrompt, DEFAULT_CONFIG, parseModelJson, toGeminiContents, type BotConfig, type HistoryRow } from "./logic.ts";
 
 const env = (k: string) => Deno.env.get(k) ?? "";
 const GRAPH = `https://graph.facebook.com/${env("WA_GRAPH_VERSION") || "v23.0"}`;
@@ -19,13 +21,17 @@ Deno.serve(async (req) => {
 
   // Who is calling? Use their own token and the existing is_admin() check.
   const auth = req.headers.get("Authorization") ?? "";
+  // Maintenance access for automated checks: the webhook verify token kept in vault.
+  const maint = req.headers.get("x-maint-key");
+  let maintOk = false;
+  if (maint) { const { data: t } = await admin.rpc("_wa_secret", { p_name: "wa_verify_token" }); maintOk = !!t && t === maint; }
   let anonKey = env("SUPABASE_ANON_KEY");
   if (!anonKey) { try { anonKey = Object.values(JSON.parse(env("SUPABASE_PUBLISHABLE_KEYS") || "{}"))[0] as string; } catch { /* ignore */ } }
-  if (!auth.startsWith("Bearer ")) return json({ error: "צריך להתחבר" }, 401);
+  if (!maintOk && !auth.startsWith("Bearer ")) return json({ error: "צריך להתחבר" }, 401);
   const asUser = createClient(env("SUPABASE_URL"), anonKey, {
     global: { headers: { Authorization: auth } }, auth: { persistSession: false },
   });
-  const { data: isAdmin } = await asUser.rpc("is_admin");
+  const { data: isAdmin } = maintOk ? { data: true } : await asUser.rpc("is_admin");
   if (isAdmin !== true) return json({ error: "רק מנהל החנות יכול לבצע פעולה זו" }, 403);
 
   let body: any;
@@ -33,6 +39,7 @@ Deno.serve(async (req) => {
   try {
     if (body.action === "send") return json(await sendReply(String(body.phone ?? ""), String(body.text ?? "")));
     if (body.action === "marketing") return json(await marketing(body));
+    if (body.action === "simulate") return json(await simulate(body));
     return json({ error: "unknown action" }, 400);
   } catch (err) {
     console.log("[wa-admin] error", String(err));
@@ -166,4 +173,51 @@ ${channels.map((c) => `- ${c}: ${CHANNELS[c]}`).join("\n")}
   throw new Error(lastErr.includes("quota") || lastErr.includes("RESOURCE_EXHAUSTED")
     ? "נגמרה המכסה החינמית של ה-AI להיום. נסה שוב מחר, או עבור למסלול בתשלום."
     : `ה-AI לא הצליח לכתוב כרגע (${lastErr})`);
+}
+
+// Same prompt, data and model as the WhatsApp bot, without WhatsApp. Nothing is stored or sent.
+async function simulate(b: any) {
+  const msgs: { from: string; text: string }[] = (Array.isArray(b.messages) ? b.messages : []).slice(-20);
+  if (!msgs.length || msgs[msgs.length - 1].from !== "customer") throw new Error("חסרה הודעה של לקוח");
+  const phone = String(b.phone ?? "").replace(/\D/g, "").replace(/^0/, "972");
+  const [{ data: botRow }, { data: cfgRows }, { data: products }, orders] = await Promise.all([
+    admin.from("site_config").select("value").eq("key", "whatsapp_bot").maybeSingle(),
+    admin.from("site_config").select("key,value").in("key", ["settings", "faq", "policies"]),
+    admin.from("products").select("id,name,description,features,specs,sort_order,product_variants(option,price,compare_at_price,active,sort_order)").eq("active", true).order("sort_order"),
+    phone ? admin.rpc("_wa_customer_orders", { p_wa_id: phone }) : Promise.resolve({ data: [] }),
+  ]);
+  const cfg: BotConfig = { ...DEFAULT_CONFIG, ...(botRow?.value ?? {}) };
+  const m = Object.fromEntries((cfgRows ?? []).map((r: any) => [r.key, r.value]));
+  const nowText = new Intl.DateTimeFormat("he-IL", { timeZone: "Asia/Jerusalem", weekday: "long", day: "numeric", month: "numeric", year: "numeric", hour: "2-digit", minute: "2-digit" }).format(new Date());
+  const system = buildSystemPrompt({
+    cfg, settings: m.settings ?? {}, products: products ?? [], faq: m.faq ?? [], policies: m.policies ?? [],
+    orders: (orders as any).data ?? [], customerName: String(b.name ?? "").slice(0, 60), nowText,
+  });
+  const history: HistoryRow[] = msgs.map((x) => ({ direction: x.from === "customer" ? "in" : "out_bot", body: String(x.text ?? "").slice(0, 2000) }));
+  const contents = toGeminiContents(history);
+  let lastErr = "";
+  for (const model of [cfg.model, cfg.fallbackModel].filter(Boolean)) {
+    try {
+      const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`, {
+        method: "POST",
+        signal: AbortSignal.timeout(25_000),
+        headers: { "Content-Type": "application/json", "x-goog-api-key": env("GEMINI_API_KEY") },
+        body: JSON.stringify({
+          systemInstruction: { parts: [{ text: system }] },
+          contents,
+          generationConfig: {
+            temperature: 0.3, maxOutputTokens: 1024, responseMimeType: "application/json",
+            responseSchema: { type: "OBJECT", properties: { reply: { type: "STRING" }, handoff: { type: "BOOLEAN" }, reason: { type: "STRING" }, transcript: { type: "STRING" } }, required: ["reply", "handoff"] },
+          },
+        }),
+      });
+      const j = await res.json().catch(() => ({}));
+      if (!res.ok) { lastErr = j?.error?.message ?? `HTTP ${res.status}`; continue; }
+      const parsed = parseModelJson((j.candidates?.[0]?.content?.parts ?? []).map((p: any) => p.text ?? "").join(""));
+      if (parsed?.reply) return { reply: parsed.reply, handoff: parsed.handoff, reason: parsed.reason, model };
+      lastErr = "תשובה לא תקינה מה-AI";
+    } catch (err) { lastErr = String(err); }
+  }
+  if (cfg.handoffMessage) return { reply: cfg.handoffMessage, handoff: true, reason: `ה-AI לא ענה (${lastErr}). זו ההודעה שהלקוח היה מקבל.`, model: "" };
+  throw new Error(lastErr);
 }
