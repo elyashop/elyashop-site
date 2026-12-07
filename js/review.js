@@ -27,7 +27,7 @@
     function renderForm(info) {
         $('#rv').innerHTML = `
             <div class="card" style="padding:24px">
-                <h1 style="font-size:clamp(26px,4vw,32px)">היי ${esc(info.first_name)}, איך היה?</h1>
+                <h1 style="font-size:clamp(26px,4vw,32px)">היי${info.first_name ? ' ' + esc(info.first_name) : ''}, איך היה?</h1>
                 <p style="font-size:18px">כתבו לנו כמה מילים על ${esc((info.items || []).join(', ') || 'המוצרים')}, וקבלו <b>${esc(info.percent)}% הנחה</b> להזמנה הבאה.</p>
                 <form id="rv-form" novalidate>
                     <fieldset style="border:0;padding:0;margin:16px 0">

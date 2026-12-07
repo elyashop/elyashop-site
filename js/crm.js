@@ -39,7 +39,7 @@
     }
     function personal(body, c) {
         const n = first(c.name);
-        return body.replace(/\s?\{שם\}/g, n ? ' ' + n : '').replace(/\{קישור הסרה\}/g, unsubUrl(c));
+        return body.replace(/\s?\{שם\}/g, n ? ' ' + n : '').replace(/\{קישור הסרה\}/g, unsubUrl(c)).replace(/\{קישור ביקורת\}/g, c.review_token ? `${SITE}/review?o=C&k=${c.review_token}` : SITE);
     }
     function finalText(camp, c) {
         let body = personal(camp.body, c).trim();
@@ -49,7 +49,7 @@
         return body;
     }
     const TEMPLATES = {
-        notice: { title: 'הודעת יידוע ללקוחות שקנו', body: 'היי{שם}, כאן אליסף מ-Elyashop 👋\nתודה שקנית אצלנו! אם צריך עזרה עם המוצר, אני כאן.\nמדי פעם נשלח לך כאן עדכונים ומבצעים על מוצרי בית חכם דומים.\nאם אינך מעוניין/ת, השב/י "הסר" או לחץ/י כאן ולא נשלח: {קישור הסרה}' },
+        notice: { title: 'תודה + ביקורת ללקוחות שקנו', body: 'היי{שם}, כאן אליסף מ-Elyashop 👋\nתודה שקנית אצלנו! איך המוצר עובד לך?\nאשמח מאוד אם תכתוב/י כמה מילים על החוויה כאן: {קישור ביקורת}\nואם צריך עזרה עם ההתקנה או האפליקציה, אני כאן.\n\nמדי פעם נשלח לך כאן עדכונים ומבצעים על מוצרי בית חכם דומים. אם אינך מעוניין/ת, השב/י "הסר" או לחץ/י כאן ולא נשלח: {קישור הסרה}' },
         promo: { title: 'מבצע', body: 'היי{שם}! 🎉\n' }
     };
 
@@ -197,7 +197,7 @@
                 ? `<b>מה זה ולמה?</b> לפי סעיף 30א(ג), מותר לשלוח פרסומת ללקוח שקנה אצלך אם הודעת לו שתשלח עדכונים על מוצרים דומים ונתת לו אפשרות לסרב. ההודעה הזו היא היידוע. <b>אל תכניס בה מבצע או הנחה</b> – רק תודה, שירות והאפשרות לסרב. אחרי ${NOTICE_DAYS} ימים בלי "הסר", הלקוח עובר לרשימה שמותר לשלוח לה פרסומת.`
                 : `<b>נשלח רק למי שמותר:</b> מי שהסכים במפורש, ולקוחות שקיבלו הודעת יידוע לפני ${NOTICE_DAYS} ימים לפחות ולא סירבו. ההודעה מתחילה ב"פרסומת:" ומסתיימת בפרטי העסק ובדרך להסרה – זה נוסף אוטומטית ואי אפשר להוריד.${waiting ? ` <br>עוד ${waiting} לקוחות יצטרפו כשיעברו ${NOTICE_DAYS} ימים מהיידוע.` : ''}`}</div>
             <label class="fld">שם פנימי (רק אתה רואה)<input id="cp-title" value="${esc(t.title)}"></label>
-            <label class="fld">ההודעה <small class="muted">{שם} = השם הפרטי של הלקוח, אם ידוע</small><textarea id="cp-body" rows="7">${esc(t.body)}</textarea></label>
+            <label class="fld">ההודעה <small class="muted">{שם} = השם הפרטי, אם ידוע${kind === 'notice' ? ' · {קישור ביקורת} = דף ביקורת אישי, שבסופו הלקוח מקבל קופון תודה' : ''}</small><textarea id="cp-body" rows="7">${esc(t.body)}</textarea></label>
             ${kind === 'promo' ? `<label class="fld">קישור למוצר או לדף באתר <small class="muted">וואטסאפ יציג אותו עם תמונה</small>
                 <select id="cp-link"><option value="">בלי קישור</option><option value="${SITE}/">דף הבית</option>${C.products.map(p => `<option value="${SITE}/products/${esc(p.id)}/">${esc(p.name)}</option>`).join('')}</select></label>` : ''}
             <h3>כך זה ייראה${sample.name ? ` אצל ${esc(first(sample.name))}` : ''}:</h3>
@@ -240,7 +240,7 @@
             <p class="small">נשלחו <b>${done}</b> מתוך ${list.length}. לוחצים "שלח", וואטסאפ נפתח עם ההודעה מוכנה, ושולחים משם. כדאי לא לשלוח יותר מ-15–20 ברצף.</p>
             <details class="small"><summary>ההודעה</summary><div class="msg out preview"><span class="text">${esc(finalText(camp, list[0] || { name: '', unsub_token: 'xxxx' }))}</span></div></details>
             <ul class="send-list">${list.map(c => `<li class="${sent[c.phone] ? 'sent' : ''}">
-                <span class="who2"><b>${esc(c.name || pretty(c.phone))}</b><small>${esc(c.name ? pretty(c.phone) : (c.topics || ''))}</small></span>
+                <span class="who2"><b>${esc(c.name || pretty(c.phone))}</b><small>${esc(c.name ? pretty(c.phone) : (c.topics || ''))}</small>${/^⚠️/.test(c.notes || '') ? `<small class="warn">${esc(c.notes)}</small>` : ''}</span>
                 ${sent[c.phone] ? `<span class="ok">✓ נשלח ${esc(fmtDate(sent[c.phone]))}</span>` : ''}
                 <a class="pill-btn ${sent[c.phone] ? '' : 'primary'}" data-send="${esc(c.phone)}" href="https://wa.me/${c.phone}?text=${encodeURIComponent(finalText(camp, c))}" target="_blank" rel="noopener">${sent[c.phone] ? 'שוב' : 'שלח'}</a>
             </li>`).join('') || '<li class="empty">אין למי לשלוח</li>'}</ul>

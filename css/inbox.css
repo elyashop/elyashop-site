@@ -169,3 +169,4 @@ input, textarea { font: inherit; color: inherit; }
 .who2 { flex: 1; min-width: 0; display: grid; }
 .who2 small { color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ok { color: var(--green); font-size: .8rem; font-weight: 700; }
+.who2 .warn { color: #B42318; white-space: normal; font-weight: 600; }
