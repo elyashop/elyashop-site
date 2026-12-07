@@ -2,6 +2,8 @@
 // POST { action: "start",  order }               -> opens a SUMIT payment page for the order, returns { url }
 // POST { action: "verify", order, payment_id }   -> asks SUMIT whether the payment is real and marks the order paid
 // POST { action: "link",   order } (store admin)  -> payment link for an order, to send the customer by WhatsApp
+// POST { action: "receipt", order, via } (admin)   -> SUMIT receipt for a payment received outside the site (Bit, PayBox, cash...)
+// POST { action: "manual", mode, customer, lines, custom, shipping, via } (admin) -> new order from the panel, then a link or a receipt
 // The amount always comes from the order in the database, never from the browser.
 // Secrets (Supabase > Edge Functions > Secrets): SUMIT_COMPANY_ID, SUMIT_API_KEY. Optional: SUMIT_DOCUMENT_TYPE.
 import { createClient } from "npm:@supabase/supabase-js@2";
@@ -64,6 +66,94 @@ async function isAdmin(req: Request) {
   return data === true;
 }
 
+type Line = { Item: { Name: string }; Quantity: number; UnitPrice: number };
+function itemsFor(o: any): Line[] {
+  const total = round2(Number(o.total));
+  if ((Number(o.discount) || 0) > 0) return [{ Item: { Name: `הזמנה ${o.order_number} (כולל הנחה ומשלוח)` }, Quantity: 1, UnitPrice: total }];
+  const items: Line[] = (o.items as any[]).map((i) => ({ Item: { Name: i.option ? `${i.name} · ${i.option}` : i.name }, Quantity: Number(i.qty), UnitPrice: round2(Number(i.price)) }));
+  if (Number(o.shipping) > 0) items.push({ Item: { Name: "משלוח" }, Quantity: 1, UnitPrice: round2(Number(o.shipping)) });
+  const sum = round2(items.reduce((a, i) => a + i.Quantity * i.UnitPrice, 0));
+  return sum === total ? items : [{ Item: { Name: `הזמנה ${o.order_number}` }, Quantity: 1, UnitPrice: total }];
+}
+
+const VIA: Record<string, { label: string; payment: (amount: number) => Record<string, unknown> }> = {
+  bit: { label: "ביט", payment: (a) => ({ Amount: a, Type: 6, Details_Digital: { Type: "Bit" } }) },
+  paybox: { label: "פייבוקס", payment: (a) => ({ Amount: a, Type: 6, Details_Digital: { Type: "PayBox" } }) },
+  cash: { label: "מזומן", payment: (a) => ({ Amount: a, Type: 2, Details_Cash: {} }) },
+  transfer: { label: "העברה בנקאית", payment: (a) => ({ Amount: a, Type: 3, Details_BankTransfer: {} }) },
+  card_phone: { label: "אשראי בטלפון", payment: (a) => ({ Amount: a, Type: 1, Details_General: {} }) },
+};
+
+async function receipt(orderNumber: string, via: string) {
+  const v = VIA[via];
+  if (!v) return fail("אמצעי תשלום לא מוכר");
+  const o = await loadOrder(orderNumber);
+  if (!o) return fail("ההזמנה לא נמצאה", 404);
+  if (o.payment_status === "paid") return fail("ההזמנה כבר סומנה כשולמה");
+  const total = round2(Number(o.total));
+  const out = await sumit("/accounting/documents/create/", {
+    Details: {
+      Type: Number(env("SUMIT_RECEIPT_TYPE") || 2), // 2 = קבלה (עוסק פטור)
+      Customer: { Name: o.customer_name, Phone: o.phone || undefined, EmailAddress: o.email || undefined, SearchMode: 0 },
+      SendByEmail: o.email ? { EmailAddress: o.email, Original: true } : undefined,
+      Language: 0, Currency: "ILS",
+      Description: `הזמנה ${o.order_number}`, ExternalReference: o.order_number,
+    },
+    Items: itemsFor(o),
+    Payments: [v.payment(total)],
+    VATIncluded: true,
+  });
+  const info = {
+    via, document_id: pick(out, "DocumentID") ?? null, document_number: pick(out, "DocumentNumber") ?? null,
+    receipt_url: pick(out, "DocumentDownloadURL") ?? null, by: "admin",
+  };
+  const { error } = await db.from("orders").update({
+    payment_status: "paid", paid_at: new Date().toISOString(), payment_info: info,
+    ...(["new", "confirmed"].includes(o.status) ? { status: "paid" } : {}),
+  }).eq("id", o.id);
+  if (error) throw new Error("הקבלה הופקה אבל ההזמנה לא עודכנה: " + error.message);
+  return json({ ok: true, order: o.order_number, document_number: info.document_number, url: info.receipt_url });
+}
+
+async function manual(body: any) {
+  const c = body.customer ?? {};
+  const name = String(c.name ?? "").trim().slice(0, 100), phone = String(c.phone ?? "").replace(/[^\d+]/g, "").slice(0, 20);
+  const email = String(c.email ?? "").trim().slice(0, 200) || null;
+  if (!name) return fail("חסר שם לקוח");
+  const lines = Array.isArray(body.lines) ? body.lines : [];
+  const ids = lines.map((l: any) => String(l.variant_id)).filter(Boolean);
+  const items: any[] = [];
+  if (ids.length) {
+    const { data, error } = await db.from("product_variants").select("id,option,price,sku,products(name)").in("id", ids);
+    if (error) throw new Error(error.message);
+    for (const l of lines) {
+      const v = (data ?? []).find((x: any) => x.id === l.variant_id);
+      const qty = Math.max(1, Math.min(99, parseInt(l.qty, 10) || 1));
+      if (v) items.push({ variant_id: v.id, sku: v.sku, name: (v as any).products?.name ?? "", option: v.option, qty, price: Number(v.price) });
+    }
+  }
+  for (const x of Array.isArray(body.custom) ? body.custom : []) {
+    const price = round2(Number(x.price)), qty = Math.max(1, Math.min(99, parseInt(x.qty, 10) || 1));
+    const nm = String(x.name ?? "").trim().slice(0, 120);
+    if (nm && price > 0) items.push({ name: nm, option: "", qty, price });
+  }
+  if (!items.length) return fail("לא נבחרו מוצרים");
+  const shipping = Math.max(0, round2(Number(body.shipping) || 0));
+  const itemsTotal = round2(items.reduce((a, i) => a + i.qty * i.price, 0));
+  const { data: ins, error } = await db.from("orders").insert({
+    customer_name: name, phone, email, delivery: "pickup", address: "הזמנה ידנית מהפאנל",
+    notes: String(body.notes ?? "").slice(0, 500) || null, items, items_total: itemsTotal, discount: 0,
+    shipping, total: round2(itemsTotal + shipping), status: "new",
+  }).select("id").single();
+  if (error) throw new Error("יצירת ההזמנה נכשלה: " + error.message);
+  const orderNumber = "E" + (1000 + Number(ins.id));
+  await db.from("orders").update({ order_number: orderNumber }).eq("id", ins.id);
+  if (body.mode === "receipt") return await receipt(orderNumber, String(body.via ?? ""));
+  const res = await start(orderNumber, true);
+  const out = await res.json();
+  return json({ ...out, order: orderNumber, total: round2(itemsTotal + shipping) }, res.status);
+}
+
 async function start(orderNumber: string, admin = false) {
   const s = await settings();
   if (!s.cardPayments && !admin) return fail("תשלום באשראי באתר עוד לא פעיל. ניצור איתך קשר לתשלום.");
@@ -73,17 +163,7 @@ async function start(orderNumber: string, admin = false) {
   if (o.status === "cancelled") return fail("ההזמנה בוטלה");
   if (!admin && Date.now() - new Date(o.created_at).getTime() > 3 * 24 * 3600e3) return fail("עבר זמן רב מדי מההזמנה. כתבו לנו בוואטסאפ.");
 
-  const total = round2(Number(o.total));
-  const discount = Number(o.discount) || 0;
-  let items: { Item: { Name: string }; Quantity: number; UnitPrice: number }[];
-  if (discount > 0) {
-    items = [{ Item: { Name: `הזמנה ${o.order_number} (כולל הנחה ומשלוח)` }, Quantity: 1, UnitPrice: total }];
-  } else {
-    items = (o.items as any[]).map((i) => ({ Item: { Name: `${i.name} · ${i.option}` }, Quantity: Number(i.qty), UnitPrice: round2(Number(i.price)) }));
-    if (Number(o.shipping) > 0) items.push({ Item: { Name: "משלוח" }, Quantity: 1, UnitPrice: round2(Number(o.shipping)) });
-    const sum = round2(items.reduce((a, i) => a + i.Quantity * i.UnitPrice, 0));
-    if (sum !== total) items = [{ Item: { Name: `הזמנה ${o.order_number}` }, Quantity: 1, UnitPrice: total }];
-  }
+  const items = itemsFor(o);
 
   const site = String(s.siteUrl || "https://www.elyashop.net").replace(/\/$/, "");
   const back = `${site}/paid?o=${encodeURIComponent(o.order_number)}`;
@@ -150,6 +230,10 @@ Deno.serve(async (req) => {
     if (body.action === "link") {
       if (!(await isAdmin(req))) return fail("רק מנהל החנות יכול ליצור קישור לתשלום", 403);
       return await start(order, true);
+    }
+    if (body.action === "receipt" || body.action === "manual") {
+      if (!(await isAdmin(req))) return fail("רק מנהל החנות יכול לבצע פעולה זו", 403);
+      return body.action === "receipt" ? await receipt(order, String(body.via ?? "")) : await manual(body);
     }
     if (body.action === "verify") return await verify(order, String(body.payment_id ?? "").trim());
     return fail("unknown action");

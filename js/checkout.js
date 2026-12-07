@@ -109,7 +109,7 @@
         let payError = '';
         if (payMethod() === 'card') {
             btn.disabled = true; btn.textContent = 'פותחים דף תשלום...';
-            const r = await E.db.functions.invoke('pay', { body: { action: 'start', order: data.order_number } });
+            const r = await E.db.functions.invoke('pay', { body: { action: E.settings.cardPayments ? 'start' : 'link', order: data.order_number } });
             const url = r.data && r.data.url;
             if (url && /^https:\/\//.test(url)) { E.cart = []; E.saveCart(); location.href = url; return; }
             btn.disabled = false;
@@ -145,6 +145,19 @@
         if (!items().length) { renderEmpty(); return; }
         $('#delivery-note').textContent = s.deliveryTime && !/^\[/.test(s.deliveryTime) ? `${s.deliveryTime} ימי עסקים` : `חינם בהזמנה מעל ${money(s.freeShippingFrom)}`;
         if (s.cardPayments) { $('#pay-card-choice').hidden = false; $('input[name="pay"][value="card"]').checked = true; }
+        else {
+            // מנהל מחובר רואה את האשראי גם כשהוא כבוי ללקוחות, כדי לבדוק את התהליך
+            try {
+                const { data: ses } = await E.db.auth.getSession();
+                if (ses && ses.session) {
+                    const { data: adm } = await E.db.rpc('is_admin');
+                    if (adm === true) {
+                        $('#pay-card-choice').hidden = false;
+                        $('#pay-card-choice small').textContent = 'מוצג רק לך כמנהל. לקוחות לא רואים את האפשרות הזו עד שתדליק אותה בהגדרות.';
+                    }
+                }
+            } catch (_) { /* לא מנהל */ }
+        }
         $$('input[name="pay"]').forEach(r => r.addEventListener('change', render));
         if (s.pickupEnabled) { $('#pickup-choice').hidden = false; $('#pickup-note').textContent = s.pickupAddress || ''; }
         $$('input[name="delivery"]').forEach(r => r.addEventListener('change', () => {

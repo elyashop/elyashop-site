@@ -189,16 +189,16 @@
     function payRow(o) {
         if (o.payment_status === 'paid') {
             const i = o.payment_info || {};
-            return `<div class="small">שולם ${esc(fmtDate(o.paid_at))}${o.payment_id ? ` · מזהה תשלום ב-SUMIT: ${esc(o.payment_id)}` : ''}${i.last4 ? ` · כרטיס ${esc(i.last4)}` : ''}${o.payment_method === 'card' ? ' · הקבלה הופקה אוטומטית ב-SUMIT' : ''}</div>`;
+            return `<div class="small">שולם ${esc(fmtDate(o.paid_at))}${o.payment_id ? ` · מזהה תשלום ב-SUMIT: ${esc(o.payment_id)}` : ''}${i.last4 ? ` · כרטיס ${esc(i.last4)}` : ''}${o.payment_method === 'card' ? ' · הקבלה הופקה אוטומטית ב-SUMIT' : ''}${i.document_number ? ` · קבלה ${esc(i.document_number)}` : ''}${i.receipt_url ? ` · <a href="${esc(i.receipt_url)}" target="_blank" rel="noopener">צפייה בקבלה</a>` : ''}${i.no_receipt ? ' · <b style="color:#c53030">בלי קבלה – להפיק ב-SUMIT</b>' : ''}</div>`;
         }
         if (o.status === 'cancelled') return '';
         return `<div class="order-actions">
                 <select data-pay-via aria-label="סימון תשלום שהתקבל">
-                    <option value="">✅ התקבל תשלום? בחרו איך שולם</option>
+                    <option value="">🧾 התקבל תשלום? בחרו איך — תופק קבלה</option>
                     ${Object.entries(PAY_VIA).map(([k, v]) => `<option value="${k}">${v}</option>`).join('')}
                 </select>
                 <button type="button" class="btn small" data-pay-link>💳 קישור לתשלום באשראי</button>
-                <span class="small muted">תשלום בביט/פייבוקס: אחרי הסימון, להפיק קבלה ב-SUMIT.</span>
+
             </div>`;
     }
     $('#orders-list').addEventListener('click', async e => {
@@ -218,18 +218,118 @@
     $('#orders-list').addEventListener('change', async e => {
         const el = e.target.closest('[data-pay-via]');
         if (!el || !el.value) return;
+        const via = el.value;
         const id = Number(el.closest('.order').dataset.id);
         const o = state.orders.find(x => x.id === id);
-        const patch = { payment_status: 'paid', paid_at: new Date().toISOString(), payment_info: { via: el.value, by: 'admin' },
-            ...(['new', 'confirmed'].includes(o.status) ? { status: 'paid' } : {}) };
-        const { error } = await db.from('orders').update(patch).eq('id', id);
-        if (error) { el.value = ''; return fail(error, 'סימון תשלום'); }
-        const { data } = await db.from('orders').select('*').eq('id', id);
-        Object.assign(o, data && data[0] ? data[0] : patch);
+        el.disabled = true;
+        const { data, error } = await db.functions.invoke('pay', { body: { action: 'receipt', order: o.order_number, via } });
+        el.disabled = false;
+        if (error || !data || !data.ok) {
+            const msg = (data && data.error) || (error && error.message) || 'שגיאה';
+            if (!confirm(`הקבלה לא הופקה ב-SUMIT (${msg}).\nלסמן את ההזמנה כשולמה בלי קבלה? אחר כך תצטרך להפיק קבלה ידנית ב-SUMIT.`)) { el.value = ''; return; }
+            const patch = { payment_status: 'paid', paid_at: new Date().toISOString(), payment_info: { via, by: 'admin', no_receipt: true },
+                ...(['new', 'confirmed'].includes(o.status) ? { status: 'paid' } : {}) };
+            const r = await db.from('orders').update(patch).eq('id', id);
+            if (r.error) { el.value = ''; return fail(r.error, 'סימון תשלום'); }
+        }
+        const { data: fresh } = await db.from('orders').select('*').eq('id', id);
+        if (fresh && fresh[0]) Object.assign(o, fresh[0]);
         renderOrders();
-        toast(`סומן כשולם ב${PAY_VIA[el.value]}. עכשיו להפיק קבלה ב-SUMIT.`);
-        window.open('https://app.sumit.co.il/', '_blank', 'noopener');
+        if (data && data.ok) {
+            toast(`שולם ב${PAY_VIA[via]} · קבלה ${data.document_number || ''} הופקה${o.email ? ' ונשלחה ללקוח במייל' : ''}`);
+            if (data.url) window.open(data.url, '_blank', 'noopener');
+        }
     });
+
+    // ---------- תשלום או קבלה ידנית (בלי הזמנה מהאתר) ----------
+    function manualVariants() {
+        return (state.products || []).flatMap(p => p.product_variants.filter(v => v.active !== false)
+            .map(v => ({ id: v.id, label: `${p.name}${p.product_variants.length > 1 ? ' · ' + v.option : ''} — ${money(v.price)}`, price: Number(v.price) })));
+    }
+    function manualLineHtml() {
+        return `<div class="order-actions" data-mline>
+            <select data-mvar style="flex:2;min-width:220px"><option value="">— בחירת מוצר —</option>${manualVariants().map(v => `<option value="${esc(v.id)}" data-price="${v.price}">${esc(v.label)}</option>`).join('')}</select>
+            <input data-mqty type="number" min="1" max="99" value="1" style="width:70px" aria-label="כמות">
+            <button type="button" class="btn small" data-mdel>✕</button></div>`;
+    }
+    function manualTotal() {
+        const box = $('#manual-pay');
+        let t = 0;
+        $$('[data-mline]', box).forEach(l => { const opt = $('[data-mvar]', l).selectedOptions[0]; if (opt && opt.value) t += Number(opt.dataset.price) * (parseInt($('[data-mqty]', l).value, 10) || 1); });
+        const cp = Number($('#m-cprice').value) || 0, cq = parseInt($('#m-cqty').value, 10) || 1;
+        if ($('#m-cname').value.trim() && cp > 0) t += cp * cq;
+        t += Number($('#m-ship').value) || 0;
+        $('#m-total').textContent = money(t);
+        return t;
+    }
+    function openManual() {
+        const box = $('#manual-pay');
+        if (!box.hidden) { box.hidden = true; return; }
+        box.hidden = false;
+        box.innerHTML = `
+            <h2 style="margin-top:0">תשלום או קבלה ידנית</h2>
+            <p class="small muted">ללקוח שקנה בוואטסאפ, בטלפון או באיסוף. נוצרת הזמנה בפאנל, ואחר כך שולחים לו קישור לתשלום באשראי, או מפיקים קבלה על תשלום שכבר התקבל.</p>
+            <div class="grid-form">
+                <label>שם הלקוח *<input id="m-name" maxlength="100"></label>
+                <label>טלפון<input id="m-phone" dir="ltr" maxlength="20" placeholder="050-1234567"></label>
+                <label>אימייל (לשליחת הקבלה)<input id="m-email" type="email" dir="ltr" maxlength="200"></label>
+            </div>
+            <h3 style="margin:1rem 0 .3rem">מוצרים</h3>
+            <div id="m-lines">${manualLineHtml()}</div>
+            <button type="button" class="btn small" id="m-addline">+ עוד מוצר</button>
+            <div class="grid-form" style="margin-top:.8rem">
+                <label>פריט חופשי (לא חובה)<input id="m-cname" maxlength="120" placeholder="למשל: התקנה"></label>
+                <label>מחיר (₪)<input id="m-cprice" type="number" min="0" step="1"></label>
+                <label>כמות<input id="m-cqty" type="number" min="1" value="1"></label>
+                <label>משלוח (₪)<input id="m-ship" type="number" min="0" step="1" value="0"></label>
+            </div>
+            <p style="font-size:1.2rem;margin:.8rem 0">סה"כ: <strong id="m-total">₪0</strong></p>
+            <div class="order-actions">
+                <button type="button" class="btn primary" id="m-link">💳 יצירת קישור לתשלום ושליחה בוואטסאפ</button>
+                <span class="muted">או</span>
+                <select id="m-via" style="width:auto"><option value="">🧾 הפקת קבלה — שולם ב...</option>${Object.entries(PAY_VIA).map(([k, v]) => `<option value="${k}">${v}</option>`).join('')}</select>
+                <button type="button" class="btn" id="m-receipt">הפקת קבלה</button>
+                <button type="button" class="btn small" id="m-close">סגירה</button>
+            </div>`;
+        manualTotal();
+    }
+    async function submitManual(mode, btn) {
+        const lines = $$('#m-lines [data-mline]').map(l => ({ variant_id: $('[data-mvar]', l).value, qty: $('[data-mqty]', l).value })).filter(l => l.variant_id);
+        const custom = $('#m-cname').value.trim() ? [{ name: $('#m-cname').value.trim(), price: $('#m-cprice').value, qty: $('#m-cqty').value }] : [];
+        const customer = { name: $('#m-name').value.trim(), phone: $('#m-phone').value.trim(), email: $('#m-email').value.trim() };
+        const via = $('#m-via').value;
+        if (!customer.name) { toast('חסר שם לקוח', true); return; }
+        if (!lines.length && !custom.length) { toast('לא נבחרו מוצרים', true); return; }
+        if (mode === 'receipt' && !via) { toast('בחרו איך הלקוח שילם', true); return; }
+        if (mode === 'link' && !customer.phone) { toast('כדי לשלוח בוואטסאפ צריך טלפון', true); return; }
+        await busy(btn, async () => {
+            const { data, error } = await db.functions.invoke('pay', { body: { action: 'manual', mode, via, customer, lines, custom, shipping: $('#m-ship').value } });
+            if (error || !data || data.error) { toast((data && data.error) || 'הפעולה נכשלה', true); return; }
+            if (mode === 'link') {
+                try { await navigator.clipboard.writeText(data.url); } catch (_) { /* ignore */ }
+                const text = `היי ${customer.name.split(' ')[0]}, זה הקישור לתשלום מאובטח על הזמנה ${data.order} ב-Elyashop (${money(data.total)}):\n${data.url}\nהקישור בתוקף ל-3 ימים. אחרי התשלום הקבלה תישלח אליך.`;
+                window.open(waLink(customer.phone, text), '_blank', 'noopener');
+                toast(`נוצרה הזמנה ${data.order}. הקישור הועתק ונפתח בוואטסאפ`);
+            } else {
+                toast(`נוצרה הזמנה ${data.order} · קבלה ${data.document_number || ''} הופקה${customer.email ? ' ונשלחה במייל' : ''}`);
+                if (data.url) window.open(data.url, '_blank', 'noopener');
+            }
+            $('#manual-pay').hidden = true;
+            await loadOrders();
+        });
+    }
+    document.addEventListener('click', e => {
+        if (e.target.closest('#manual-open')) { openManual(); return; }
+        if (!e.target.closest('#manual-pay')) return;
+        if (e.target.closest('#m-addline')) { $('#m-lines').insertAdjacentHTML('beforeend', manualLineHtml()); return; }
+        if (e.target.closest('[data-mdel]')) { e.target.closest('[data-mline]').remove(); manualTotal(); return; }
+        if (e.target.closest('#m-close')) { $('#manual-pay').hidden = true; return; }
+        if (e.target.closest('#m-link')) { submitManual('link', e.target.closest('#m-link')); return; }
+        if (e.target.closest('#m-receipt')) { submitManual('receipt', e.target.closest('#m-receipt')); }
+    });
+    document.addEventListener('input', e => { if (e.target.closest('#manual-pay')) manualTotal(); });
+    document.addEventListener('change', e => { if (e.target.closest('#manual-pay')) manualTotal(); });
+
     function statusLogHtml(o) {
         const log = Array.isArray(o.status_log) ? o.status_log : [];
         if (log.length < 2) return '';
