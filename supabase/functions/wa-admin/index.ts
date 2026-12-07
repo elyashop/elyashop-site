@@ -3,7 +3,7 @@
 // POST { action: "simulate", messages: [{from:"customer"|"bot", text}], phone? } -> the reply the WhatsApp bot would give (nothing is sent)
 // POST { action: "marketing", goal, channels, productIds, tone, notes } -> ad / post / broadcast drafts from the store's data
 import { createClient } from "npm:@supabase/supabase-js@2";
-import { buildSystemPrompt, DEFAULT_CONFIG, parseModelJson, toGeminiContents, type BotConfig, type HistoryRow } from "./logic.ts";
+import { buildSystemPrompt, callGemini, DEFAULT_CONFIG, parseModelJson, toGeminiContents, type BotConfig, type HistoryRow } from "./logic.ts";
 
 const env = (k: string) => Deno.env.get(k) ?? "";
 const GRAPH = `https://graph.facebook.com/${env("WA_GRAPH_VERSION") || "v23.0"}`;
@@ -151,20 +151,14 @@ ${channels.map((c) => `- ${c}: ${CHANNELS[c]}`).join("\n")}
   const { data: botCfg } = await admin.from("site_config").select("value").eq("key", "whatsapp_bot").maybeSingle();
   const models = [botCfg?.value?.model || "gemini-flash-latest", botCfg?.value?.fallbackModel || "gemini-flash-lite-latest"];
   let lastErr = "";
-  for (const model of models) {
-    const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`, {
-      method: "POST",
-      signal: AbortSignal.timeout(45_000),
-      headers: { "Content-Type": "application/json", "x-goog-api-key": env("GEMINI_API_KEY") },
-      body: JSON.stringify({
-        systemInstruction: { parts: [{ text: system }] },
-        contents: [{ role: "user", parts: [{ text: ask }] }],
-        generationConfig: { temperature: 0.9, maxOutputTokens: 4096, responseMimeType: "application/json", responseSchema: schema },
-      }),
-    });
-    const j = await res.json().catch(() => ({}));
-    if (!res.ok) { lastErr = j?.error?.message ?? `HTTP ${res.status}`; continue; }
-    const text = (j.candidates?.[0]?.content?.parts ?? []).map((p: any) => p.text ?? "").join("");
+  for (let attempt = 0; attempt < 2; attempt++) {
+    const r = await callGemini(env("GEMINI_API_KEY"), models, {
+      systemInstruction: { parts: [{ text: system }] },
+      contents: [{ role: "user", parts: [{ text: ask }] }],
+      generationConfig: { temperature: 0.9, maxOutputTokens: 4096, responseMimeType: "application/json", responseSchema: schema },
+    }, { deadlineMs: 90_000 });
+    if (!r.ok) { lastErr = r.error; break; }
+    const text = (r.json.candidates?.[0]?.content?.parts ?? []).map((p: any) => p.text ?? "").join("");
     try {
       const out = JSON.parse(text);
       return { insights: out.insights ?? [], items: (out.items ?? []).filter((i: any) => i?.text) };
@@ -195,29 +189,20 @@ async function simulate(b: any) {
   });
   const history: HistoryRow[] = msgs.map((x) => ({ direction: x.from === "customer" ? "in" : "out_bot", body: String(x.text ?? "").slice(0, 2000) }));
   const contents = toGeminiContents(history);
-  let lastErr = "";
-  for (const model of [cfg.model, cfg.fallbackModel].filter(Boolean)) {
-    try {
-      const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`, {
-        method: "POST",
-        signal: AbortSignal.timeout(25_000),
-        headers: { "Content-Type": "application/json", "x-goog-api-key": env("GEMINI_API_KEY") },
-        body: JSON.stringify({
-          systemInstruction: { parts: [{ text: system }] },
-          contents,
-          generationConfig: {
-            temperature: 0.3, maxOutputTokens: 1024, responseMimeType: "application/json",
-            responseSchema: { type: "OBJECT", properties: { reply: { type: "STRING" }, handoff: { type: "BOOLEAN" }, reason: { type: "STRING" }, transcript: { type: "STRING" } }, required: ["reply", "handoff"] },
-          },
-        }),
-      });
-      const j = await res.json().catch(() => ({}));
-      if (!res.ok) { lastErr = j?.error?.message ?? `HTTP ${res.status}`; continue; }
-      const parsed = parseModelJson((j.candidates?.[0]?.content?.parts ?? []).map((p: any) => p.text ?? "").join(""));
-      if (parsed?.reply) return { reply: parsed.reply, handoff: parsed.handoff, reason: parsed.reason, model };
-      lastErr = "תשובה לא תקינה מה-AI";
-    } catch (err) { lastErr = String(err); }
+  const r = await callGemini(env("GEMINI_API_KEY"), [cfg.model, cfg.fallbackModel], {
+    systemInstruction: { parts: [{ text: system }] },
+    contents,
+    generationConfig: {
+      temperature: 0.3, maxOutputTokens: 1024, responseMimeType: "application/json",
+      responseSchema: { type: "OBJECT", properties: { reply: { type: "STRING" }, handoff: { type: "BOOLEAN" }, reason: { type: "STRING" }, transcript: { type: "STRING" } }, required: ["reply", "handoff"] },
+    },
+  }, { deadlineMs: 60_000 });
+  let lastErr = r.ok ? "" : r.error;
+  if (r.ok) {
+    const parsed = parseModelJson((r.json.candidates?.[0]?.content?.parts ?? []).map((p: any) => p.text ?? "").join(""));
+    if (parsed?.reply) return { reply: parsed.reply, handoff: parsed.handoff, reason: parsed.reason, model: r.model };
+    lastErr = "תשובה לא תקינה מה-AI";
   }
-  if (cfg.handoffMessage) return { reply: cfg.handoffMessage, handoff: true, reason: `ה-AI לא ענה (${lastErr}). זו ההודעה שהלקוח היה מקבל.`, model: "" };
+  if (cfg.handoffMessage) return { reply: cfg.handoffMessage, handoff: true, reason: /high demand|overloaded|UNAVAILABLE|503|quota|RESOURCE_EXHAUSTED|429/i.test(lastErr) ? 'ה-AI של גוגל היה עמוס גם אחרי כמה ניסיונות. זו ההודעה שהלקוח היה מקבל.' : `ה-AI לא ענה (${lastErr}). זו ההודעה שהלקוח היה מקבל.`, model: "" };
   throw new Error(lastErr);
 }

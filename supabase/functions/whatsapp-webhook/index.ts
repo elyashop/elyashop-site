@@ -3,7 +3,7 @@
 // Optional: WA_GRAPH_VERSION (default v23.0). The webhook verify token lives in vault as "wa_verify_token".
 import { createClient } from "npm:@supabase/supabase-js@2";
 import {
-  buildSystemPrompt, DEFAULT_CONFIG, hmacHex, isPhoneId, isShabbat, parseModelJson, parseWebhook, safeEqual,
+  buildSystemPrompt, callGemini, DEFAULT_CONFIG, hmacHex, isPhoneId, isShabbat, parseModelJson, parseWebhook, safeEqual,
   toGeminiContents, verifySignatureInput, type BotConfig, type Echo, type Event, type HistoryRow, type Incoming,
 } from "./logic.ts";
 
@@ -183,40 +183,25 @@ async function handoff(m: Incoming, cfg: BotConfig, reason: string, lastText: st
 async function askGemini(cfg: BotConfig, system: string, contents: any[]) {
   const key = env("GEMINI_API_KEY");
   if (!key) { log("GEMINI_API_KEY missing"); return null; }
-  for (const model of [cfg.model, cfg.fallbackModel].filter(Boolean)) {
-    try {
-      const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json", "x-goog-api-key": key },
-        signal: AbortSignal.timeout(25_000),
-        body: JSON.stringify({
-          systemInstruction: { parts: [{ text: system }] },
-          contents,
-          generationConfig: {
-            temperature: 0.3,
-            maxOutputTokens: 1024,
-            responseMimeType: "application/json",
-            responseSchema: {
-              type: "OBJECT",
-              properties: {
-                reply: { type: "STRING" }, handoff: { type: "BOOLEAN" }, reason: { type: "STRING" }, transcript: { type: "STRING" },
-              },
-              required: ["reply", "handoff"],
-            },
-          },
-        }),
-      });
-      const j = await res.json();
-      if (!res.ok) { log("gemini error", model, res.status, JSON.stringify(j).slice(0, 400)); continue; }
-      const text = (j.candidates?.[0]?.content?.parts ?? []).map((p: any) => p.text ?? "").join("");
-      const parsed = parseModelJson(text);
-      if (parsed) return parsed;
-      log("gemini bad json", model, text.slice(0, 300));
-    } catch (err) {
-      log("gemini fetch failed", model, String(err));
-    }
-  }
-  return null;
+  const r = await callGemini(key, [cfg.model, cfg.fallbackModel], {
+    systemInstruction: { parts: [{ text: system }] },
+    contents,
+    generationConfig: {
+      temperature: 0.3,
+      maxOutputTokens: 1024,
+      responseMimeType: "application/json",
+      responseSchema: {
+        type: "OBJECT",
+        properties: { reply: { type: "STRING" }, handoff: { type: "BOOLEAN" }, reason: { type: "STRING" }, transcript: { type: "STRING" } },
+        required: ["reply", "handoff"],
+      },
+    },
+  }, { deadlineMs: 60_000, log });
+  if (!r.ok) { log("gemini gave up", r.error.slice(0, 200)); return null; }
+  const text = (r.json.candidates?.[0]?.content?.parts ?? []).map((p: any) => p.text ?? "").join("");
+  const parsed = parseModelJson(text);
+  if (!parsed) log("gemini bad json", r.model, text.slice(0, 300));
+  return parsed;
 }
 
 async function graph(path: string, body: unknown) {

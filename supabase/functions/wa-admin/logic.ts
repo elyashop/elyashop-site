@@ -239,3 +239,39 @@ export function parseModelJson(raw: string): { reply: string; handoff: boolean; 
     return null;
   }
 }
+
+// Google's free models are sometimes briefly overloaded (503 "high demand") or rate-limited (429).
+// Try the configured models, then backups; retry busy ones after a short wait; give up at the deadline.
+export const BACKUP_MODELS = ["gemini-3.6-flash", "gemini-3.5-flash", "gemini-3.7-flash", "gemini-3.8-flash", "gemini-3.5-flash-lite", "gemini-3.1-flash-lite"];
+export async function callGemini(
+  apiKey: string, models: string[], body: unknown, opts: { deadlineMs?: number; log?: (...a: unknown[]) => void } = {},
+): Promise<{ ok: true; json: any; model: string } | { ok: false; error: string }> {
+  const deadline = Date.now() + (opts.deadlineMs ?? 50_000);
+  const list = [...new Set([...models, ...BACKUP_MODELS].filter(Boolean))];
+  let lastErr = "";
+  for (let round = 0; round < 3; round++) {
+    for (const model of [...list]) {
+      const left = deadline - Date.now();
+      if (left < 3000) return { ok: false, error: lastErr || "timeout" };
+      try {
+        const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`, {
+          method: "POST",
+          signal: AbortSignal.timeout(Math.min(25_000, left)),
+          headers: { "Content-Type": "application/json", "x-goog-api-key": apiKey },
+          body: JSON.stringify(body),
+        });
+        const j = await res.json().catch(() => ({}));
+        if (res.ok) return { ok: true, json: j, model };
+        lastErr = j?.error?.message ?? `HTTP ${res.status}`;
+        opts.log?.("gemini error", model, res.status, lastErr.slice(0, 200));
+        if (res.status === 404 || res.status === 400) list.splice(list.indexOf(model), 1); // unknown model / bad request: don't retry it
+      } catch (err) {
+        lastErr = String(err);
+        opts.log?.("gemini fetch failed", model, lastErr);
+      }
+    }
+    if (!list.length) break;
+    await new Promise((r) => setTimeout(r, 1500 * (round + 1)));
+  }
+  return { ok: false, error: lastErr };
+}
