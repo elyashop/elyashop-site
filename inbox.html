@@ -1,0 +1,88 @@
+<!DOCTYPE html>
+<html lang="he" dir="rtl">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover, interactive-widget=resizes-content">
+    <meta name="robots" content="noindex, nofollow">
+    <title>Elyashop צ'אטים</title>
+    <link rel="icon" href="favicon.ico" sizes="any">
+    <link rel="manifest" href="inbox.webmanifest">
+    <link rel="apple-touch-icon" href="images/apple-touch-icon.png">
+    <meta name="theme-color" content="#FFFFFF">
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-status-bar-style" content="default">
+    <meta name="apple-mobile-web-app-title" content="Elyashop">
+    <link href="https://fonts.googleapis.com/css2?family=Assistant:wght@400;600;700&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="css/inbox.css?v=202612071800">
+</head>
+<body>
+    <!-- התחברות -->
+    <div id="login" class="login" hidden>
+        <form id="login-form">
+            <img src="images/favicon-96.png" alt="">
+            <h1>Elyashop צ'אטים</h1>
+            <label>אימייל<input type="email" id="login-email" required autocomplete="username"></label>
+            <label>סיסמה<input type="password" id="login-password" required autocomplete="current-password"></label>
+            <p class="err" id="login-error"></p>
+            <button class="primary">כניסה</button>
+        </form>
+    </div>
+
+    <!-- רשימת שיחות -->
+    <section id="list-view" class="view" hidden>
+        <header class="bar">
+            <h1>צ'אטים</h1>
+            <span class="bot-pill" id="bot-pill"></span>
+            <button class="icon" id="open-settings" aria-label="הגדרות">
+                <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>
+            </button>
+        </header>
+        <div class="tools">
+            <input type="search" id="search" placeholder="חיפוש שם או מספר">
+            <div class="chips" id="filters">
+                <button data-f="" class="on">הכול</button><button data-f="wait">ממתינים לך</button><button data-f="bot">הבוט עונה</button>
+            </div>
+        </div>
+        <div id="notif-hint"></div>
+        <ul class="convs" id="convs"></ul>
+    </section>
+
+    <!-- שיחה -->
+    <section id="chat-view" class="view" hidden>
+        <header class="bar chat-bar">
+            <button class="icon" id="back" aria-label="חזרה"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18l6-6-6-6"/></svg></button>
+            <div class="avatar" id="chat-avatar"></div>
+            <div class="who"><b id="chat-name"></b><small id="chat-sub"></small></div>
+            <a class="icon" id="chat-wa" target="_blank" rel="noopener" aria-label="פתיחה בוואטסאפ"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/><path d="M15 3h6v6"/><path d="M10 14L21 3"/></svg></a>
+        </header>
+        <div class="mode" id="chat-mode"></div>
+        <div class="msgs" id="msgs"></div>
+        <form class="composer" id="composer">
+            <textarea id="reply" rows="1" placeholder="הודעה"></textarea>
+            <button class="send" aria-label="שליחה"><svg width="22" height="22" viewBox="0 0 24 24" fill="currentColor"><path d="M3.4 20.4l17.4-7.5a1 1 0 0 0 0-1.8L3.4 3.6a1 1 0 0 0-1.4 1.2L4.5 12l-2.5 7.2a1 1 0 0 0 1.4 1.2z" transform="scale(-1,1) translate(-24,0)"/></svg></button>
+        </form>
+    </section>
+
+    <!-- הגדרות -->
+    <div class="sheet" id="settings" hidden>
+        <div class="sheet-card">
+            <div class="sheet-head"><h2>הגדרות</h2><button class="icon" data-close aria-label="סגירה">✕</button></div>
+            <div class="row"><span>🤖 הבוט עונה ללקוחות</span><label class="switch"><input type="checkbox" id="bot-enabled"><i></i></label></div>
+            <h3>התראות במכשיר הזה</h3>
+            <div id="notif-box"></div>
+            <h3>עוד</h3>
+            <a class="link-row" href="admin" target="_blank" rel="noopener">ניהול החנות המלא (הזמנות, מוצרים, הגדרות הבוט) ↗</a>
+            <div class="install-row" id="install-row"></div>
+            <button class="link-row danger" id="logout">יציאה</button>
+            <p class="muted small" id="me"></p>
+        </div>
+    </div>
+
+    <div class="toast" id="toast"></div>
+
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.min.js"></script>
+    <script src="js/config.js?v=202612071500"></script>
+    <script src="js/inbox.js?v=202612071800"></script>
+</body>
+</html>

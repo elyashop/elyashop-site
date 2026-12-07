@@ -43,7 +43,7 @@ Deno.serve(async (req) => {
     const { data: isAdmin } = await asUser.rpc("is_admin");
     if (isAdmin !== true) return json({ error: "רק מנהל החנות" }, 403);
     userId = u.user.id;
-    b = { kind: "test", title: "✅ ההתראות עובדות", body: "ככה ייראו התראות על הזמנות והודעות חדשות.", url: "admin", tag: "test" };
+    b = { kind: "test", title: "✅ ההתראות עובדות", body: "ככה ייראו התראות על הודעות והזמנות חדשות.", url: "inbox", tag: "test" };
   }
 
   await setupVapid();

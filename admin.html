@@ -5,12 +5,6 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <meta name="robots" content="noindex, nofollow">
     <link rel="icon" href="favicon.ico" sizes="any">
-    <link rel="manifest" href="admin.webmanifest">
-    <link rel="apple-touch-icon" href="images/apple-touch-icon.png">
-    <meta name="theme-color" content="#2E6B4A">
-    <meta name="apple-mobile-web-app-capable" content="yes">
-    <meta name="mobile-web-app-capable" content="yes">
-    <meta name="apple-mobile-web-app-title" content="Elyashop">
     <title>ניהול — Elyashop</title>
     <link href="https://fonts.googleapis.com/css2?family=Rubik:wght@500;600;700&family=Assistant:wght@400;600;700&display=swap" rel="stylesheet">
     <link rel="stylesheet" href="css/admin.css?v=202612071700">
@@ -62,7 +56,6 @@
         <main class="main">
             <!-- דשבורד -->
             <section data-panel="dashboard">
-                <div class="card push-card" id="push-card" hidden></div>
                 <div class="dash-head">
                     <div class="seg" id="period" role="group" aria-label="תקופה">
                         <button data-days="7">7 ימים</button><button data-days="30" class="on">30 יום</button><button data-days="90">90 יום</button><button data-days="365">שנה</button>
@@ -164,7 +157,7 @@
                     <div class="kpis" id="wa-kpis"></div>
                     <div class="wa-chat">
                         <div class="card wa-list">
-                            <div class="toolbar"><input type="search" id="wa-search" placeholder="חיפוש לפי שם או מספר"><button class="btn small" id="wa-refresh">רענן</button></div>
+                            <div class="toolbar"><input type="search" id="wa-search" placeholder="חיפוש לפי שם או מספר"><button class="btn small" id="wa-refresh">רענן</button><a class="btn small" href="inbox" target="_blank" rel="noopener" title="אפליקציית הצ'אטים לטלפון">📱 אפליקציה</a></div>
                             <div class="chips" id="wa-filter"><button data-f="" class="on">הכל</button><button data-f="human">ממתינות לך</button><button data-f="bot">הבוט עונה</button></div>
                             <div id="wa-convs"></div>
                         </div>
@@ -288,9 +281,9 @@
             <!-- הגדרות -->
             <section data-panel="settings" hidden>
                 <div class="card">
-                    <h2>📱 אפליקציה והתראות לטלפון</h2>
-                    <p class="muted small">התראה לטלפון על הזמנות, תשלומים והודעות וואטסאפ, בנוסף למייל.</p>
-                    <button class="btn" type="button" onclick="window.ELYA_PUSH &amp;&amp; ELYA_PUSH.show()">פתח הגדרות התראות</button>
+                    <h2>📱 אפליקציית הצ'אטים לטלפון</h2>
+                    <p class="muted small">אפליקציה נפרדת, כמו וואטסאפ, רק לשיחות עם לקוחות ולבוט, עם התראות. פותחים בטלפון את <b dir="ltr">elyashop.net/inbox</b>, מתחברים, ובוחרים בתפריט "התקנת אפליקציה" (באייפון: שיתוף ← "הוסף למסך הבית").</p>
+                    <a class="btn" href="inbox" target="_blank" rel="noopener">פתח את אפליקציית הצ'אטים ↗</a>
                 </div>
                 <div class="card">
                     <h2>הגדרות חנות</h2>
@@ -346,6 +339,6 @@
     <script src="js/config.js?v=202612071500"></script>
     <script src="js/admin.js?v=202612071500"></script>
     <script src="js/admin-wa.js?v=202612071500"></script>
-    <script src="js/admin-push.js?v=202612071700"></script>
+    <script src="js/admin-push.js?v=202612071800"></script>
 </body>
 </html>

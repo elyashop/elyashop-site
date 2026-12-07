@@ -1,15 +1,16 @@
 {
-  "id": "/admin",
-  "name": "Elyashop ניהול",
+  "id": "/inbox",
+  "name": "Elyashop צ'אטים",
   "short_name": "Elyashop",
-  "description": "ניהול החנות, הזמנות ווואטסאפ",
+  "description": "שיחות הוואטסאפ של Elyashop והבוט",
   "lang": "he",
   "dir": "rtl",
-  "start_url": "/admin",
-  "scope": "/admin",
+  "start_url": "/inbox",
+  "scope": "/inbox",
   "display": "standalone",
-  "background_color": "#FBF7F0",
-  "theme_color": "#2E6B4A",
+  "orientation": "portrait",
+  "background_color": "#FFFFFF",
+  "theme_color": "#FFFFFF",
   "icons": [
     { "src": "/images/favicon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
     { "src": "/images/favicon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" }
