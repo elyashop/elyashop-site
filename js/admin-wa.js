@@ -27,6 +27,7 @@
     document.addEventListener('elya:ready', () => { loadBotConfig(); loadConvs(); });
     document.addEventListener('elya:tab', e => {
         clearInterval(wa.timer);
+        if (e.detail === 'marketing') { renderProductChips(); return; }
         if (e.detail !== 'whatsapp') return;
         loadConvs();
         wa.timer = setInterval(() => { if (!document.hidden && wa.sub === 'chats') loadConvs(true); }, 20000);
@@ -37,7 +38,6 @@
         wa.sub = b.dataset.wa;
         $$('#wa-seg button').forEach(x => x.classList.toggle('on', x === b));
         $$('[data-wa-panel]').forEach(p => { p.hidden = p.dataset.waPanel !== wa.sub; });
-        if (wa.sub === 'studio') renderProductChips();
         if (wa.sub === 'bot') renderBot();
     });
 

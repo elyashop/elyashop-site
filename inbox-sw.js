@@ -28,4 +28,9 @@ self.addEventListener('notificationclick', e => {
     })());
 });
 
+// הדפדפן החליף את הרישום: לבקש מהאפליקציה הפתוחה לשמור את החדש (ובפתיחה הבאה היא תעשה זאת בעצמה)
+self.addEventListener('pushsubscriptionchange', e => {
+    e.waitUntil(self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then(ws => ws.forEach(w => w.postMessage({ resubscribe: true }))));
+});
+
 self.addEventListener('fetch', () => {});

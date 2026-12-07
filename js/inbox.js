@@ -312,19 +312,13 @@
     };
     async function setupPush() {
         if (!('serviceWorker' in navigator)) { renderHint(); return; }
-        // ההתראות עברו מעמוד הניהול לכאן: לנקות את הרישום הישן כדי שלא יגיעו כפולות
-        try {
-            for (const r of await navigator.serviceWorker.getRegistrations()) {
-                if (new URL(r.scope).pathname.startsWith('/admin')) {
-                    const old = await r.pushManager?.getSubscription();
-                    if (old) { await db.from('push_subscriptions').delete().eq('endpoint', old.endpoint); await old.unsubscribe().catch(() => {}); }
-                    await r.unregister();
-                }
-            }
-        } catch { /* ignore */ }
         try { S.reg = await navigator.serviceWorker.register('/inbox-sw.js', { scope: '/inbox' }); } catch (err) { console.warn(err); }
         if (S.reg && pushSupported) {
             S.sub = await S.reg.pushManager.getSubscription().catch(() => null);
+            // ההתראות אושרו בעבר אבל הרישום נפל (עדכון דפדפן, ניקוי וכו'): להירשם מחדש בשקט
+            if (!S.sub && Notification.permission === 'granted' && !store.get('elya-push-off', false)) {
+                S.sub = await S.reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64ToBytes(VAPID_PUBLIC) }).catch(() => null);
+            }
             if (S.sub) {
                 const { data } = await db.from('push_subscriptions').select('*').eq('endpoint', S.sub.endpoint).maybeSingle();
                 S.row = data;
@@ -379,11 +373,13 @@
                 if (perm !== 'granted') { toast('ההתראות לא אושרו', true); renderNotif(); return; }
                 S.sub = await S.reg.pushManager.getSubscription() || await S.reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64ToBytes(VAPID_PUBLIC) });
                 await saveSub(S.sub);
+                store.set('elya-push-off', false);
                 toast('ההתראות הופעלו');
                 await sendTest(true);
             } else if (b.dataset.n === 'off') {
                 if (S.sub) { await db.from('push_subscriptions').delete().eq('endpoint', S.sub.endpoint); await S.sub.unsubscribe().catch(() => {}); }
                 S.sub = null; S.row = null;
+                store.set('elya-push-off', true);
                 toast('ההתראות כובו במכשיר הזה');
             } else if (b.dataset.n === 'test') await sendTest(false);
         } catch (err) { toast(String(err?.message || err), true); }
@@ -424,7 +420,8 @@
     // הודעות מה-Service Worker: התראה הגיעה / נלחצה
     if ('serviceWorker' in navigator) {
         navigator.serviceWorker.addEventListener('message', e => {
-            if (e.data?.open) location.hash = e.data.open;
+            if (e.data?.resubscribe) setupPush();
+            else if (e.data?.open) location.hash = e.data.open;
             else if (e.data?.refresh) refresh();
         });
     }
