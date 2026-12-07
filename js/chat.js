@@ -272,7 +272,7 @@
         if (!sticky) teaserTimer = setTimeout(hideTeaser, 9000);
     }
     function hideTeaser() { const t = $('.ec-teaser'); t.classList.remove('show'); t.hidden = true; }
-    $('.ec-teaser-body').addEventListener('click', () => setOpen(true));
+    $('.ec-teaser-body').addEventListener('click', e => { if (!e.target.closest('a')) setOpen(true); });
     $('.ec-teaser-x').addEventListener('click', () => { hideTeaser(); try { sessionStorage.setItem('ec-teased', '1'); } catch { /* ignore */ } });
 
     async function poll() {
@@ -301,9 +301,26 @@
     }
     document.addEventListener('visibilitychange', () => { if (!document.hidden && S.msgs.length) poll(); });
 
+    // תזכורת למבקר שחזר לאתר ויש לו מוצרים בסל (פעם אחת בביקור)
+    document.addEventListener('cart:change', () => { try { localStorage.setItem('ec-cart-at', String(Date.now())); } catch { /* ignore */ } });
+    let cartTeased = false;
+    try {
+        const at = Number(localStorage.getItem('ec-cart-at')) || 0;
+        const n = E.cartCount ? E.cartCount() : 0;
+        if (n > 0 && at && Date.now() - at > 20 * 60e3 && sessionStorage.getItem('ec-cart-teased') !== '1') {
+            cartTeased = true;
+            sessionStorage.setItem('ec-cart-teased', '1');
+            setTimeout(() => {
+                if (S.open) return;
+                showTeaser(`<b>🛒 ${S.name ? esc(S.name) + ', ' : ''}${n === 1 ? 'נשאר לך מוצר בסל' : `נשארו לך ${n} מוצרים בסל`}</b><span>הסל שמור. <a href="checkout" class="ec-teaser-cta">להשלמת ההזמנה ←</a></span><span class="ec-teaser-q">שאלה לפני שמזמינים? לחצו כאן לסוכן</span>`, true);
+                E.track && E.track('cart_reminder_shown', { items: n });
+            }, 2500);
+        }
+    } catch { /* ignore */ }
+
     // הצעה עדינה לנסות את הסוכן (פעם אחת בביקור)
-    let teased = false;
-    try { teased = sessionStorage.getItem('ec-teased') === '1'; } catch { /* ignore */ }
+    let teased = cartTeased;
+    try { teased = teased || sessionStorage.getItem('ec-teased') === '1'; } catch { /* ignore */ }
     if (!teased && !S.msgs.length && !S.open) {
         setTimeout(() => {
             if (S.open) return;

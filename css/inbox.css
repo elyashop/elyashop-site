@@ -124,3 +124,4 @@ input, textarea { font: inherit; color: inherit; }
 .web-info { flex-basis: 100%; display: flex; align-items: center; gap: .5rem; flex-wrap: wrap; padding-bottom: .4rem; margin-bottom: .2rem; border-bottom: 1px dashed rgba(0,0,0,.1); }
 .web-info span { flex: 1; min-width: 60%; }
 .web-info a { text-decoration: none; font-weight: 700; color: var(--green-d); background: #fff; border: 1px solid var(--line); border-radius: 99px; padding: .25rem .7rem; font-size: .85rem; }
+.cart-flag { flex-basis: 100%; font-weight: 700; color: #8A5A00; font-size: .85rem; }

@@ -7,7 +7,7 @@
     const $$ = (s, r = document) => Array.from(r.querySelectorAll(s));
     const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
     const VAPID_PUBLIC = 'BGDrclNBxqhxkeJMMCO5kFMe1NB0X2_gKNHnciKCn7qVflDz4rSUzqyjSrOICIbyo4xmwIMYoSjNCYQLMynNF8M';
-    const KINDS = [['handoff', '🙋 הבוט מעביר אליך שיחה'], ['wa_msg', '💬 כל הודעה חדשה מלקוח'], ['order', '🛒 הזמנה חדשה באתר'], ['paid', '💳 התקבל תשלום']];
+    const KINDS = [['handoff', '🙋 הבוט מעביר אליך שיחה'], ['wa_msg', '💬 כל הודעה חדשה מלקוח'], ['cart', '🛒 לקוח מהאתר הוסיף לסל ולא הזמין'], ['order', '📦 הזמנה חדשה באתר'], ['paid', '💳 התקבל תשלום']];
     const ua = navigator.userAgent;
     const isIOS = /iPad|iPhone|iPod/.test(ua) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
     const isAndroid = /Android/.test(ua);
@@ -235,7 +235,8 @@
             const intl = c.contact_phone ? String(c.contact_phone).replace(/^0/, '972') : '';
             $('#chat-sub').textContent = cp ? `🌐 צ'אט באתר · ${cp}` : '🌐 צ\'אט באתר';
             $('#chat-mode').insertAdjacentHTML('afterbegin', `<div class="web-info">${c.handoff_reason ? `<span>🙋 ${esc(c.handoff_reason)}</span>` : ''}
-                ${cp ? `<a href="tel:${esc(cp)}">📞 התקשר</a><a href="https://wa.me/${esc(intl)}" target="_blank" rel="noopener">💬 וואטסאפ</a>` : ''}
+                ${c.cart_at ? `<span class="cart-flag">🛒 הבוט הוסיף לסל${c.cart_reminded_at ? ' · לא הוזמן' : ''}</span>` : ''}
+                ${cp ? `<a href="tel:${esc(cp)}">📞 התקשר</a><a href="https://wa.me/${esc(intl)}${c.cart_at ? '?text=' + encodeURIComponent(`היי ${c.name && c.name !== 'מבקר באתר' ? c.name : ''}, כאן Elyashop 🙂 ראיתי שהתעניינת במוצרים באתר. אפשר לעזור להשלים את ההזמנה? https://www.elyashop.net/checkout`) : ''}" target="_blank" rel="noopener">💬 ${c.cart_at ? 'תזכורת בוואטסאפ' : 'וואטסאפ'}</a>` : ''}
                 ${c.handoff_reason ? '<button data-mode="done">טופל</button>' : ''}</div>`);
             $('#chat-mode').classList.add('has-web');
         }
@@ -326,6 +327,13 @@
         const { error } = await db.from('site_config').upsert({ key: 'site_chat', value: { enabled }, updated_at: new Date().toISOString() });
         if (error) { toast('השמירה נכשלה', true); e.target.checked = !enabled; return; }
         toast(enabled ? "הצ'אט מופיע באתר" : "הצ'אט הוסתר מהאתר");
+    });
+    $('#send-report').addEventListener('click', async e => {
+        const b = e.currentTarget; b.disabled = true; b.textContent = 'שולח…';
+        const { data, error } = await db.functions.invoke('weekly-report', { body: {} });
+        const msg = await fnError(error, data);
+        b.disabled = false; b.textContent = '📊 שלח לי את הסיכום השבועי עכשיו';
+        toast(msg || 'הסיכום נשלח למייל', !!msg);
     });
     $('#bot-enabled').addEventListener('change', async e => {
         const enabled = e.target.checked;
