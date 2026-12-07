@@ -284,7 +284,8 @@
                         <label style="flex-direction:row;align-items:center;gap:.5rem" title="להדליק רק אחרי שהסליקה ב-Upay אושרה והמפתחות של SUMIT הוכנסו ל-Supabase"><input id="s-cardPayments" type="checkbox" style="width:auto"> תשלום באשראי באתר (SUMIT)</label>
                         <label>מקסימום תשלומים באשראי<input id="s-maxPayments" type="number" min="1" max="12" step="1"></label>
                         <label style="flex-direction:row;align-items:center;gap:.5rem"><input id="s-pickupEnabled" type="checkbox" style="width:auto"> לאפשר איסוף עצמי</label>
-                        <label class="wide">כתובת לאיסוף עצמי<input id="s-pickupAddress"></label>
+                        <label class="wide">איסוף עצמי — מה שמוצג באתר (בלי כתובת מלאה)<input id="s-pickupAddress" placeholder="שעלבים · הכתובת המדויקת נשלחת אחרי ההזמנה"></label>
+                        <label class="wide">כתובת מלאה לאיסוף (נשלחת רק ללקוח שהזמין, בהודעת "מוכנה לאיסוף")<input id="s-pickupAddressPrivate"></label>
                         <label>אחריות<input id="s-warranty" placeholder="למשל: שנה"></label>
                         <label>ימים לביטול עסקה<input id="s-returnDays" type="number" min="14" step="1"></label>
                         <label>התראת מלאי נמוך כשנשארים (יח')<input id="s-lowStockThreshold" type="number" min="0" step="1"></label>
@@ -313,7 +314,7 @@
 
     <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.min.js"></script>
     <script src="js/config.js?v=202612070100"></script>
-    <script src="js/admin.js?v=202612071210"></script>
+    <script src="js/admin.js?v=202612071230"></script>
     <script src="js/admin-wa.js?v=202612070100"></script>
 </body>
 </html>

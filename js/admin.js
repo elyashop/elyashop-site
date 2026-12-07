@@ -236,7 +236,7 @@
             total: money(o.total), items: (o.items || []).map(i => `• ${i.name} · ${i.option} ×${i.qty}`).join('\n'),
             tracking: o.tracking_number || '—', trackingUrl: o.tracking_url || '',
             statusLink: `${site}/track?o=${o.order_number}`, store: s.storeName || 'Elyashop',
-            whatsapp: s.whatsappDisplay || '', pickupAddress: s.pickupAddress || 'נקודת האיסוף'
+            whatsapp: s.whatsappDisplay || '', pickupAddress: s.pickupAddressPrivate || s.pickupAddress || 'נקודת האיסוף'
         };
         return String(t || '').replace(/\{(\w+)\}/g, (m, k) => vars[k] ?? m);
     }
@@ -1019,7 +1019,7 @@
     }));
 
     const SETTING_KEYS = ['storeName', 'siteUrl', 'whatsapp', 'whatsappDisplay', 'email', 'notifyEmail', 'mailFrom', 'hours', 'shippingCost', 'freeShippingFrom',
-        'deliveryTime', 'pickupAddress', 'warranty', 'returnDays', 'lowStockThreshold', 'reviewCouponPercent', 'reviewCouponDays', 'businessName', 'businessId', 'businessAddress'];
+        'deliveryTime', 'pickupAddress', 'pickupAddressPrivate', 'warranty', 'returnDays', 'lowStockThreshold', 'reviewCouponPercent', 'reviewCouponDays', 'businessName', 'businessId', 'businessAddress'];
     function renderSettings() {
         SETTING_KEYS.forEach(k => { $('#s-' + k).value = state.settings[k] ?? ''; });
         $('#s-pickupEnabled').checked = !!state.settings.pickupEnabled;
