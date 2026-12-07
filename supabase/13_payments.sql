@@ -19,3 +19,6 @@ update public.site_config
    set value = value || jsonb_build_object('cardPayments', coalesce((value->>'cardPayments')::boolean, false),
                                            'maxPayments', coalesce((value->>'maxPayments')::int, 1))
  where key = 'settings';
+
+-- פונקציית התשלום (pay) עובדת עם service_role, שצריך הרשאות על ההזמנות
+grant select, update on table public.orders to service_role;
