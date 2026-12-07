@@ -1025,6 +1025,7 @@
         $('#s-pickupEnabled').checked = !!state.settings.pickupEnabled;
         $('#s-customerEmails').checked = !!state.settings.customerEmails;
         $('#s-cardPayments').checked = !!state.settings.cardPayments;
+        $('#s-showReviews').checked = !!state.settings.showReviews;
         $('#s-maxPayments').value = state.settings.maxPayments || 1;
     }
     $('#settings-form').addEventListener('submit', async e => {
@@ -1041,6 +1042,7 @@
         s.pickupEnabled = $('#s-pickupEnabled').checked;
         s.customerEmails = $('#s-customerEmails').checked;
         s.cardPayments = $('#s-cardPayments').checked;
+        s.showReviews = $('#s-showReviews').checked;
         s.maxPayments = Math.min(12, Math.max(1, parseInt($('#s-maxPayments').value, 10) || 1));
         if (!/^972\d{8,9}$/.test(s.whatsapp)) { toast('מספר וואטסאפ צריך להתחיל ב-972, בלי 0 בהתחלה', true); return; }
         await busy(e.submitter, async () => {

@@ -280,6 +280,7 @@
                         <label>מחיר משלוח (₪)<input id="s-shippingCost" type="number" min="0" step="1" required></label>
                         <label>משלוח חינם מעל (₪)<input id="s-freeShippingFrom" type="number" min="0" step="1" required></label>
                         <label>זמן אספקה (ימי עסקים)<input id="s-deliveryTime" placeholder="למשל: 2–4"></label>
+                        <label style="flex-direction:row;align-items:center;gap:.5rem" title="ביקורות ממסך הביקורות והמלצות מתוכן האתר. להציג רק ביקורות של לקוחות אמיתיים"><input id="s-showReviews" type="checkbox" style="width:auto"> להציג ביקורות לקוחות בדף הבית</label>
                         <label style="flex-direction:row;align-items:center;gap:.5rem" title="להדליק רק אחרי שהסליקה ב-Upay אושרה והמפתחות של SUMIT הוכנסו ל-Supabase"><input id="s-cardPayments" type="checkbox" style="width:auto"> תשלום באשראי באתר (SUMIT)</label>
                         <label>מקסימום תשלומים באשראי<input id="s-maxPayments" type="number" min="1" max="12" step="1"></label>
                         <label style="flex-direction:row;align-items:center;gap:.5rem"><input id="s-pickupEnabled" type="checkbox" style="width:auto"> לאפשר איסוף עצמי</label>
@@ -312,7 +313,7 @@
 
     <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.min.js"></script>
     <script src="js/config.js?v=202612070100"></script>
-    <script src="js/admin.js?v=202612070900"></script>
+    <script src="js/admin.js?v=202612071210"></script>
     <script src="js/admin-wa.js?v=202612070100"></script>
 </body>
 </html>
