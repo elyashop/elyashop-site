@@ -74,3 +74,7 @@ begin
   end if;
   return jsonb_build_object('coupon_code', new_code, 'percent', pct, 'days', days);
 end $$;
+
+-- לאיזו קבוצה ההודעה: buyers = קנו, leads = מתעניינים ששאלו על מוצר מ-2025 (משא ומתן לרכישה), promo = פרסומת למי שמותר
+alter table public.campaigns add column if not exists audience text not null default 'buyers' check (audience in ('buyers','leads','promo'));
+update public.campaigns set audience = 'promo' where kind = 'promo';

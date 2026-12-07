@@ -26,7 +26,10 @@
         optout: ['ביקש לא לפנות', 'red', 'לא שולחים לו שום פרסומת, לעולם.']
     };
     const promoOk = c => c.consent === 'granted' || (c.consent === 'notice' && c.consent_at && Date.now() - new Date(c.consent_at) >= NOTICE_DAYS * DAY);
+    const LEADS_FROM = '2025-01-01';
     const noticeOk = c => c.status === 'buyer' && c.consent === 'none';
+    const leadNoticeOk = c => c.status === 'lead' && c.consent === 'none' && !!(c.topics || '').trim() && (c.last_contact || '') >= LEADS_FROM;
+    const audOk = aud => aud === 'leads' ? leadNoticeOk : aud === 'promo' ? promoOk : noticeOk;
     const promoFrom = c => c.consent === 'notice' && c.consent_at ? new Date(new Date(c.consent_at).getTime() + NOTICE_DAYS * DAY) : null;
 
     // ---------- טקסט ההודעה ----------
@@ -50,6 +53,7 @@
     }
     const TEMPLATES = {
         notice: { title: 'תודה + ביקורת ללקוחות שקנו', body: 'היי{שם}, כאן אליסף מ-Elyashop 👋\nתודה שקנית אצלנו! איך המוצר עובד לך?\nאשמח מאוד אם תכתוב/י כמה מילים על החוויה כאן: {קישור ביקורת}\nואם צריך עזרה עם ההתקנה או האפליקציה, אני כאן.\n\nמדי פעם נשלח לך כאן עדכונים ומבצעים על מוצרי בית חכם דומים. אם אינך מעוניין/ת, השב/י "הסר" או לחץ/י כאן ולא נשלח: {קישור הסרה}' },
+        leads: { title: 'יידוע למתעניינים (שאלו על מוצר מ-2025)', body: 'היי{שם}, כאן אליסף מ-Elyashop 👋\nדיברנו בעבר על מתגים חכמים לבית.\nמדי פעם אשלח לך כאן עדכונים ומבצעים על מוצרי בית חכם. אם אינך מעוניין/ת, השב/י "הסר" או לחץ/י כאן ולא נשלח: {קישור הסרה}' },
         promo: { title: 'מבצע', body: 'היי{שם}! 🎉\n' }
     };
 
@@ -78,7 +82,7 @@
         $('#crm-view').hidden = false;
         const go = () => {
             const [, a, b] = hash.split('/');
-            if (a === 'new') renderCompose(b === 'notice' ? 'notice' : 'promo');
+            if (a === 'new') renderCompose(b === 'notice' ? 'notice' : b === 'leads' ? 'leads' : 'promo');
             else if (a === 'c') renderCampaign(Number(b));
             else if (a === 'msgs') renderCampaigns();
             else renderContacts();
@@ -106,7 +110,8 @@
                 <div class="chips" id="crm-f">${Object.entries(F).map(([k, [l, f]]) => `<button data-f="${k}" class="${C.filter === k ? 'on' : ''}">${l} <small>${cnt(f)}</small></button>`).join('')}</div>
             </div>
             <div class="crm-actions">
-                <a class="pill-btn" href="#crm/new/notice">📨 הודעת יידוע ללקוחות שקנו <small>${cnt(noticeOk)}</small></a>
+                <a class="pill-btn" href="#crm/new/notice">📨 תודה + ביקורת <small>${cnt(noticeOk)}</small></a>
+                <a class="pill-btn" href="#crm/new/leads">📨 יידוע למתעניינים <small>${cnt(leadNoticeOk)}</small></a>
                 <a class="pill-btn primary" href="#crm/new/promo">📣 מבצע / עדכון <small>${cnt(promoOk)}</small></a>
                 <button class="pill-btn" id="crm-add">➕ איש קשר</button>
             </div>
@@ -187,31 +192,38 @@
     function renderCompose(kind) {
         tabs('msgs');
         const t = TEMPLATES[kind];
-        const audience = C.contacts.filter(kind === 'notice' ? noticeOk : promoOk);
+        const aud = kind === 'notice' ? 'buyers' : kind;           // buyers | leads | promo
+        const dbKind = kind === 'promo' ? 'promo' : 'notice';
+        const audience = C.contacts.filter(audOk(aud));
         const sample = audience[0] || C.contacts[0] || { name: 'דני', unsub_token: 'xxxx', phone: '' };
         const waiting = C.contacts.filter(c => c.consent === 'notice' && !promoOk(c)).length;
+        const H = { notice: '📨 תודה + ביקורת ללקוחות שקנו', leads: '📨 יידוע למתעניינים', promo: '📣 מבצע / עדכון' };
+        const LAW = {
+            notice: `<b>מה זה ולמה?</b> לפי סעיף 30א(ג), מותר לשלוח פרסומת ללקוח שקנה אצלך אם הודעת לו שתשלח עדכונים על מוצרים דומים ונתת לו אפשרות לסרב. ההודעה הזו היא היידוע. <b>אל תכניס בה מבצע או הנחה</b> – רק תודה, שירות והאפשרות לסרב. אחרי ${NOTICE_DAYS} ימים בלי "הסר", הלקוח עובר לרשימה שמותר לשלוח לה פרסומת.`,
+            leads: `<b>פחות בטוח מאשר ללקוחות שקנו.</b> החריג בסעיף 30א(ג) חל גם על מי שמסר פרטים "במהלך משא ומתן לרכישה". הקבוצה הזו: מתעניינים ששאלו על מחיר או מוצר מ-2025 ואילך, ולא ביקשו להסיר. מי שרק לחץ על מודעה ולא שאל כלום – לא כאן. <b>מומלץ שעורך דין יאשר לפני השליחה.</b> בלי מבצע או הנחה בהודעה.`,
+            promo: `<b>נשלח רק למי שמותר:</b> מי שהסכים במפורש, ומי שקיבל הודעת יידוע לפני ${NOTICE_DAYS} ימים לפחות ולא סירב. ההודעה מתחילה ב"פרסומת:" ומסתיימת בפרטי העסק ובדרך להסרה – זה נוסף אוטומטית ואי אפשר להוריד. רק על מוצרי בית חכם (מוצרים דומים למה שהתעניינו בו).${waiting ? ` <br>עוד ${waiting} יצטרפו כשיעברו ${NOTICE_DAYS} ימים מהיידוע.` : ''}`
+        };
+        const WHO = { notice: 'לקוחות שקנו ועוד לא קיבלו יידוע', leads: 'מתעניינים ששאלו על מוצר מ-2025', promo: 'אנשי קשר שמותר לשלוח להם' };
         $('#crm-body').innerHTML = `<div class="compose">
             <a href="#crm/msgs" class="muted small">→ חזרה להודעות</a>
-            <h2>${kind === 'notice' ? '📨 הודעת יידוע ללקוחות שקנו' : '📣 מבצע / עדכון'}</h2>
-            <div class="law ${kind}">${kind === 'notice'
-                ? `<b>מה זה ולמה?</b> לפי סעיף 30א(ג), מותר לשלוח פרסומת ללקוח שקנה אצלך אם הודעת לו שתשלח עדכונים על מוצרים דומים ונתת לו אפשרות לסרב. ההודעה הזו היא היידוע. <b>אל תכניס בה מבצע או הנחה</b> – רק תודה, שירות והאפשרות לסרב. אחרי ${NOTICE_DAYS} ימים בלי "הסר", הלקוח עובר לרשימה שמותר לשלוח לה פרסומת.`
-                : `<b>נשלח רק למי שמותר:</b> מי שהסכים במפורש, ולקוחות שקיבלו הודעת יידוע לפני ${NOTICE_DAYS} ימים לפחות ולא סירבו. ההודעה מתחילה ב"פרסומת:" ומסתיימת בפרטי העסק ובדרך להסרה – זה נוסף אוטומטית ואי אפשר להוריד.${waiting ? ` <br>עוד ${waiting} לקוחות יצטרפו כשיעברו ${NOTICE_DAYS} ימים מהיידוע.` : ''}`}</div>
+            <h2>${H[kind]}</h2>
+            <div class="law ${dbKind}">${LAW[kind]}</div>
             <label class="fld">שם פנימי (רק אתה רואה)<input id="cp-title" value="${esc(t.title)}"></label>
             <label class="fld">ההודעה <small class="muted">{שם} = השם הפרטי, אם ידוע${kind === 'notice' ? ' · {קישור ביקורת} = דף ביקורת אישי, שבסופו הלקוח מקבל קופון תודה' : ''}</small><textarea id="cp-body" rows="7">${esc(t.body)}</textarea></label>
             ${kind === 'promo' ? `<label class="fld">קישור למוצר או לדף באתר <small class="muted">וואטסאפ יציג אותו עם תמונה</small>
                 <select id="cp-link"><option value="">בלי קישור</option><option value="${SITE}/">דף הבית</option>${C.products.map(p => `<option value="${SITE}/products/${esc(p.id)}/">${esc(p.name)}</option>`).join('')}</select></label>` : ''}
             <h3>כך זה ייראה${sample.name ? ` אצל ${esc(first(sample.name))}` : ''}:</h3>
             <div class="msg out preview"><span class="text" id="cp-prev"></span></div>
-            <p class="small"><b>יישלח ל-${audience.length}</b> ${kind === 'notice' ? 'לקוחות שקנו ועוד לא קיבלו יידוע' : 'אנשי קשר שמותר לשלוח להם'}.</p>
-            <div class="btns"><button class="primary" id="cp-save" ${audience.length ? '' : 'disabled'}>המשך לרשימת השליחה ←</button></div>
+            <p class="small"><b>יישלח ל-${audience.length}</b> ${WHO[kind]}.</p>
+            <div class="btns"><button class="primary" id="cp-save" ${audience.length ? '' : 'disabled'}>שמירה ורשימת השליחה ←</button></div>
         </div>`;
-        const camp = () => ({ kind, title: $('#cp-title').value.trim() || t.title, body: $('#cp-body').value, link: $('#cp-link')?.value || null });
+        const camp = () => ({ kind: dbKind, audience: aud, title: $('#cp-title').value.trim() || t.title, body: $('#cp-body').value, link: $('#cp-link')?.value || null });
         const prev = () => { $('#cp-prev').textContent = finalText(camp(), sample); };
         $('#cp-body').addEventListener('input', prev); $('#cp-link')?.addEventListener('change', prev); prev();
         $('#cp-save').addEventListener('click', async () => {
             const k = camp();
             if (kind === 'promo' && k.body.replace(/\{שם\}|היי|\s|🎉|!/g, '').length < 5) return toast('כתוב מה המבצע או העדכון', true);
-            if (kind === 'notice' && /%|הנחה|קופון|₪|ש"ח|שקל|מבצע(?!ים)/.test(k.body)) return toast('בהודעת יידוע אסור מבצע או הנחה. תשאיר את זה להודעת המבצע.', true);
+            if (dbKind === 'notice' && /%|הנחה|קופון|₪|ש"ח|שקל|מבצע(?!ים)/.test(k.body)) return toast('בהודעת יידוע אסור מבצע או הנחה. תשאיר את זה להודעת המבצע.', true);
             const { data, error } = await db().from('campaigns').insert(k).select().single();
             if (error) return toast('השמירה נכשלה', true);
             C.campaigns.unshift(data);
@@ -222,7 +234,7 @@
     // ---------- רשימת שליחה ----------
     function audienceOf(camp) {
         const sent = C.sends[camp.id] || {};
-        const ok = camp.kind === 'notice' ? noticeOk : promoOk;
+        const ok = audOk(camp.audience || (camp.kind === 'promo' ? 'promo' : 'buyers'));
         // מי שכבר נשלח לו נשאר ברשימה (מסומן), גם אם מצבו השתנה בגלל ההודעה עצמה – אלא אם ביקש להסיר
         return C.contacts.filter(c => c.consent !== 'optout' && (sent[c.phone] || ok(c)));
     }
@@ -257,7 +269,7 @@
             yes.disabled = true;
             const { error } = await db().from('campaign_sends').upsert({ campaign_id: id, phone });
             if (error) { toast('לא הצלחתי לסמן כנשלח', true); yes.disabled = false; return; }
-            if (camp.kind === 'notice') await db().rpc('admin_contact_consent', { p_phone: phone, p_consent: 'notice', p_note: `נשלחה הודעת יידוע (${camp.title}) עם אפשרות הסרה` });
+            if (camp.kind === 'notice') await db().rpc('admin_contact_consent', { p_phone: phone, p_consent: 'notice', p_note: `נשלחה הודעת יידוע (${camp.title}) עם אפשרות הסרה${camp.audience === 'leads' ? ' – מתעניין, על בסיס משא ומתן לרכישה' : ''}` });
             delete opened[phone];
             await load();
             renderCampaign(id);
@@ -267,7 +279,8 @@
         tabs('msgs');
         $('#crm-body').innerHTML = `
             <div class="crm-actions">
-                <a class="pill-btn" href="#crm/new/notice">📨 הודעת יידוע ללקוחות שקנו</a>
+                <a class="pill-btn" href="#crm/new/notice">📨 תודה + ביקורת ללקוחות שקנו</a>
+                <a class="pill-btn" href="#crm/new/leads">📨 יידוע למתעניינים</a>
                 <a class="pill-btn primary" href="#crm/new/promo">📣 מבצע / עדכון</a>
             </div>
             <ul class="convs">${C.campaigns.length ? C.campaigns.map(k => {
