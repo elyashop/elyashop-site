@@ -29,7 +29,7 @@ export type BotConfig = {
 
 export const DEFAULT_CONFIG: BotConfig = {
   enabled: true,
-  model: "gemini-flash-latest",
+  model: "gemini-3.6-flash",
   fallbackModel: "gemini-flash-lite-latest",
   monthlyReplyCap: 900,
   humanPauseHours: 12,
@@ -242,36 +242,66 @@ export function parseModelJson(raw: string): { reply: string; handoff: boolean; 
 
 // Google's free models are sometimes briefly overloaded (503 "high demand") or rate-limited (429).
 // Try the configured models, then backups; retry busy ones after a short wait; give up at the deadline.
-export const BACKUP_MODELS = ["gemini-3.6-flash", "gemini-3.5-flash", "gemini-3.7-flash", "gemini-3.8-flash", "gemini-3.5-flash-lite", "gemini-3.1-flash-lite"];
+// Measured 10.12.2026 on the free tier: gemini-3.6-flash with light thinking ≈1.3s; flash-lite ≈1.1s;
+// the "gemini-flash-latest" alias was overloaded (503) almost every time, which cost ~25s per message.
+export const BACKUP_MODELS = ["gemini-3.6-flash", "gemini-flash-lite-latest", "gemini-3.5-flash", "gemini-3.7-flash", "gemini-3.8-flash", "gemini-flash-latest", "gemini-3.5-flash-lite", "gemini-3.1-flash-lite"];
+// Full (non-lite) flash models think a lot by default, which is slow. Ask for light thinking.
+const withThinking = (model: string, body: any) => {
+  if (/lite/.test(model) || !/flash/.test(model) || body?.generationConfig?.thinkingConfig) return body;
+  return { ...body, generationConfig: { ...(body?.generationConfig ?? {}), thinkingConfig: { thinkingLevel: "low" } } };
+};
 export async function callGemini(
   apiKey: string, models: string[], body: unknown, opts: { deadlineMs?: number; log?: (...a: unknown[]) => void } = {},
 ): Promise<{ ok: true; json: any; model: string } | { ok: false; error: string }> {
   const deadline = Date.now() + (opts.deadlineMs ?? 50_000);
   const list = [...new Set([...models, ...BACKUP_MODELS].filter(Boolean))];
   let lastErr = "";
-  for (let round = 0; round < 3; round++) {
-    for (const model of [...list]) {
-      const left = deadline - Date.now();
-      if (left < 3000) return { ok: false, error: lastErr || "timeout" };
-      try {
-        const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`, {
-          method: "POST",
-          signal: AbortSignal.timeout(Math.min(25_000, left)),
-          headers: { "Content-Type": "application/json", "x-goog-api-key": apiKey },
-          body: JSON.stringify(body),
-        });
-        const j = await res.json().catch(() => ({}));
-        if (res.ok) return { ok: true, json: j, model };
-        lastErr = j?.error?.message ?? `HTTP ${res.status}`;
-        opts.log?.("gemini error", model, res.status, lastErr.slice(0, 200));
-        if (res.status === 404 || res.status === 400) list.splice(list.indexOf(model), 1); // unknown model / bad request: don't retry it
-      } catch (err) {
-        lastErr = String(err);
-        opts.log?.("gemini fetch failed", model, lastErr);
-      }
+  const one = async (model: string, signal: AbortSignal): Promise<{ ok: true; json: any; model: string } | { ok: false; status: number; err: string }> => {
+    const t = Date.now();
+    try {
+      const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`, {
+        method: "POST", signal,
+        headers: { "Content-Type": "application/json", "x-goog-api-key": apiKey },
+        body: JSON.stringify(withThinking(model, body)),
+      });
+      const j = await res.json().catch(() => ({}));
+      if (res.ok) { opts.log?.("gemini ok", model, Date.now() - t, "ms"); return { ok: true, json: j, model }; }
+      const err = j?.error?.message ?? `HTTP ${res.status}`;
+      opts.log?.("gemini error", model, res.status, Date.now() - t, "ms", err.slice(0, 160));
+      return { ok: false, status: res.status, err };
+    } catch (e) {
+      opts.log?.("gemini fetch failed", model, Date.now() - t, "ms", String(e).slice(0, 120));
+      return { ok: false, status: 0, err: String(e) };
     }
-    if (!list.length) break;
-    await new Promise((r) => setTimeout(r, 1500 * (round + 1)));
+  };
+  // Race the first two models: whichever answers first wins, the other is cancelled.
+  const race = async (pair: string[]) => {
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(), Math.max(1000, Math.min(25_000, deadline - Date.now())));
+    const results = pair.map((m) => one(m, ctrl.signal));
+    const won = await new Promise<any>((resolve) => {
+      let left = results.length;
+      results.forEach((p) => p.then((r) => { if (r.ok) resolve(r); else if (--left === 0) resolve(null); }));
+    });
+    clearTimeout(timer); ctrl.abort();
+    if (won) return won;
+    for (const [i, p] of results.entries()) {
+      const r: any = await p;
+      lastErr = r.err || lastErr;
+      if (r.status === 404 || r.status === 400) list.splice(list.indexOf(pair[i]), 1); // unknown model / bad request: don't retry it
+    }
+    return null;
+  };
+  for (let round = 0; round < 3 && list.length; round++) {
+    for (let i = 0; i < list.length; ) {
+      if (deadline - Date.now() < 3000) return { ok: false, error: lastErr || "timeout" };
+      const pair = list.slice(i, i + 2);
+      const before = list.length;
+      const r = await race(pair);
+      if (r) return r;
+      i += 2 - (before - list.length); // removed models shift the list
+    }
+    await new Promise((r) => setTimeout(r, 800 * (round + 1)));
   }
   return { ok: false, error: lastErr };
 }

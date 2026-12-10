@@ -59,12 +59,13 @@
 
     // ---------- נתונים ----------
     async function load() {
-        const [c, k, s, st, p] = await Promise.all([
+        const [c, k, s, st, p, o] = await Promise.all([
             db().from('contacts').select('*').order('last_contact', { ascending: false, nullsFirst: false }),
             db().from('campaigns').select('*').order('id', { ascending: false }),
             db().from('campaign_sends').select('campaign_id,phone,sent_at'),
             db().from('site_config').select('value').eq('key', 'settings').maybeSingle(),
-            db().from('products').select('id,name').eq('active', true).order('sort_order')
+            db().from('products').select('id,name').eq('active', true).order('sort_order'),
+            db().from('orders').select('order_number,created_at,phone,items,total,status').neq('status', 'cancelled').order('created_at', { ascending: false }).limit(1000)
         ]);
         if (c.error) { toast('טעינת הלקוחות נכשלה', true); $('#crm-body').innerHTML = '<p class="empty">לא הצלחתי לטעון את הרשימה.<br><button class="pill-btn" onclick="location.reload()">נסה שוב</button></p>'; return false; }
         C.contacts = c.data || [];
@@ -73,8 +74,17 @@
         for (const r of s.data || []) (C.sends[r.campaign_id] ||= {})[r.phone] = r.sent_at;
         C.settings = st.data?.value || {};
         C.products = p.data || [];
+        // הזמנות מהאתר, לפי מספר טלפון (972...)
+        C.orders = {};
+        for (const r of o.data || []) {
+            const d = String(r.phone || '').replace(/\D/g, ''); const ph = d.startsWith('0') ? '972' + d.slice(1) : d;
+            (C.orders[ph] ||= []).push({ date: r.created_at, item: (r.items || []).map(i => `${i.name}${i.option ? ' · ' + i.option : ''}${i.qty > 1 ? ' ×' + i.qty : ''}`).join(', '), price: Number(r.total) || 0, note: 'הזמנה ' + r.order_number, site: true });
+        }
         C.loaded = true;
     }
+    // כל הרכישות של איש קשר: מהאתר + שנרשמו ידנית. החדשה ראשונה.
+    const purchasesOf = c => [...(C.orders[c.phone] || []), ...(c.purchases || [])].sort((a, b) => String(b.date).localeCompare(String(a.date)));
+    const nis = n => '₪' + Number(n || 0).toLocaleString('he-IL');
     const byPhone = p => C.contacts.find(c => c.phone === p);
 
     // ---------- תצוגה ----------
@@ -103,7 +113,7 @@
             promo: ['אפשר לשלוח פרסומת', promoOk], notice: ['מחכים להודעת יידוע', noticeOk], optout: ['ביקשו לא לפנות', c => c.consent === 'optout']
         };
         const q = C.q.trim().toLowerCase();
-        const rows = all.filter(F[C.filter][1]).filter(c => !q || `${c.name || ''} ${c.phone} ${pretty(c.phone)} ${c.topics || ''} ${c.notes || ''}`.toLowerCase().includes(q));
+        const rows = all.filter(F[C.filter][1]).filter(c => !q || `${c.name || ''} ${c.phone} ${pretty(c.phone)} ${c.topics || ''} ${c.notes || ''} ${purchasesOf(c).map(x => x.item).join(' ')}`.toLowerCase().includes(q));
         $('#crm-body').innerHTML = `
             <div class="tools">
                 <input type="search" id="crm-q" placeholder="חיפוש: שם, מספר, נושא (למשל דוד)" value="${esc(C.q)}">
@@ -114,15 +124,17 @@
                 <a class="pill-btn" href="#crm/new/leads">📨 יידוע למתעניינים <small>${cnt(leadNoticeOk)}</small></a>
                 <a class="pill-btn primary" href="#crm/new/promo">📣 מבצע / עדכון <small>${cnt(promoOk)}</small></a>
                 <button class="pill-btn" id="crm-add">➕ איש קשר</button>
+                <button class="pill-btn" id="crm-csv">⬇️ ייצוא לאקסל</button>
             </div>
             <ul class="convs crm-list">${rows.length ? rows.map(c => `<li><button data-c="${esc(c.phone)}">
                 <span class="avatar">${c.status === 'buyer' ? '🛍️' : '👤'}</span>
                 <span class="mid"><span class="line1"><b>${esc(c.name || pretty(c.phone))}</b><time>${esc(fmtDate(c.last_contact))}</time></span>
-                <span class="line2"><span class="prev">${esc(c.topics || (c.name ? pretty(c.phone) : ''))}</span><span class="tag c-${CONSENT[c.consent][1]}">${CONSENT[c.consent][0]}</span></span></span>
+                <span class="line2"><span class="prev">${(() => { const l = purchasesOf(c)[0]; return l ? '🛒 ' + esc(l.item || 'רכישה') + ' · ' + esc(fmtDate(l.date)) : esc(c.topics || (c.name ? pretty(c.phone) : '')); })()}</span><span class="tag c-${CONSENT[c.consent][1]}">${CONSENT[c.consent][0]}</span></span></span>
             </button></li>`).join('') : '<li class="empty">אין אנשי קשר שמתאימים</li>'}</ul>`;
         $('#crm-q').addEventListener('input', e => { C.q = e.target.value; const pos = e.target.selectionStart; renderContacts(); const i = $('#crm-q'); i.focus(); i.setSelectionRange(pos, pos); });
         $('#crm-f').addEventListener('click', e => { const b = e.target.closest('[data-f]'); if (b) { C.filter = b.dataset.f; renderContacts(); } });
         $('#crm-add').addEventListener('click', () => openContact(null));
+        $('#crm-csv').addEventListener('click', () => exportCsv(rows));
         $('.crm-list').addEventListener('click', e => { const b = e.target.closest('[data-c]'); if (b) openContact(b.dataset.c); });
     }
 
@@ -144,6 +156,7 @@
             <label class="fld">הערות<textarea id="ct-notes" rows="2">${esc(c.notes || '')}</textarea></label>
             ${c.topics ? `<p class="small"><b>שאל על:</b> ${esc(c.topics)}</p>` : ''}
             <div class="btns"><button class="primary" id="ct-save">שמירה</button></div>
+            ${phone ? purchasesHtml(c) : ''}
             ${phone ? `<h3>הסכמה לקבל פרסומת</h3>
             <div class="consent c-${color}"><b>${label}</b><span>${expl}</span>${pf && pf > new Date() ? `<span>אפשר לשלוח לו פרסומת מ-${fmtDate(pf)}.</span>` : ''}</div>
             <div class="btns">
@@ -153,6 +166,8 @@
             ${(c.log || []).length ? `<details class="log"><summary>היסטוריה (${c.log.length})</summary>${c.log.slice().reverse().map(l => `<div><time>${esc(fmtDate(l.at))}</time> ${esc(CONSENT[l.consent]?.[0] || l.consent)} – ${esc(l.note || '')}</div>`).join('')}</details>` : ''}` : ''}`;
         $('#contact-sheet').hidden = false;
         $('#ct-save').addEventListener('click', saveContact);
+        $('#pu-add')?.addEventListener('click', addPurchase);
+        $('#pu-list')?.addEventListener('click', e => { const b = e.target.closest('[data-del]'); if (b) delPurchase(Number(b.dataset.del)); });
         $('#ct-optout')?.addEventListener('click', () => setConsent('optout', prompt('איך הלקוח ביקש? (למשל: כתב "הסר" בוואטסאפ)', 'כתב "הסר" בוואטסאפ')));
         $('#ct-grant')?.addEventListener('click', () => {
             const note = prompt(c.consent === 'optout'
@@ -161,6 +176,55 @@
             if (note && note.trim().length >= 5) setConsent('granted', note);
             else if (note !== null) toast('צריך לכתוב איך הלקוח הסכים', true);
         });
+    }
+    function purchasesHtml(c) {
+        const list = purchasesOf(c);
+        const total = list.reduce((s, x) => s + (Number(x.price) || 0), 0);
+        const manual = c.purchases || [];
+        const today = new Date().toISOString().slice(0, 10);
+        return `<h3>רכישות ${list.length ? `<small class="muted">${list.length} · סה"כ ${nis(total)}</small>` : ''}</h3>
+            <ul class="purchases" id="pu-list">${list.length ? list.map(x => `<li><span><b>${esc(x.item || 'רכישה')}</b><br><small class="muted">${esc(fmtDate(x.date))}${x.note ? ' · ' + esc(x.note) : ''}${x.site ? ' · מהאתר' : ''}</small></span><span class="pu-r">${x.price ? nis(x.price) : ''}${x.site ? '' : ` <button class="icon" data-del="${manual.indexOf(x)}" aria-label="מחיקה">🗑</button>`}</span></li>`).join('') : '<li class="muted small">עוד לא נרשמו רכישות</li>'}</ul>
+            <details class="pu-form"><summary>➕ הוסף רכישה (וואטסאפ / טלפון / פנים אל פנים)</summary>
+                <label class="fld">מה קנה<input id="pu-item" list="pu-products" placeholder="למשל: מתג לדוד לבן"></label>
+                <datalist id="pu-products">${(C.products || []).map(p => `<option value="${esc(p.name)}">`).join('')}</datalist>
+                <div class="row2"><label class="fld">מתי<input id="pu-date" type="date" value="${today}"></label><label class="fld">סכום ₪<input id="pu-price" inputmode="decimal" placeholder="120"></label></div>
+                <label class="fld">הערה<input id="pu-note" placeholder="למשל: שולם בביט, נשלח בדואר"></label>
+                <div class="btns"><button class="primary" id="pu-add">הוסף רכישה</button></div>
+            </details>`;
+    }
+    async function savePurchases(list, extra = {}) {
+        const phone = C.edit.phone;
+        const { error } = await db().from('contacts').update({ purchases: list, updated_at: new Date().toISOString(), ...extra }).eq('phone', phone);
+        if (error) { toast('השמירה נכשלה', true); return false; }
+        await load(); openContact(phone); if (location.hash === '#crm') renderContacts();
+        return true;
+    }
+    async function addPurchase() {
+        const item = $('#pu-item').value.trim();
+        if (!item) return toast('כתוב מה הלקוח קנה', true);
+        const p = { date: $('#pu-date').value || new Date().toISOString().slice(0, 10), item: item.slice(0, 200), price: Number(String($('#pu-price').value).replace(/[^\d.]/g, '')) || 0, note: $('#pu-note').value.trim().slice(0, 200) };
+        const c = C.edit;
+        // מי שקנה הופך ל"קנה"; תאריך הקשר האחרון מתעדכן
+        const extra = { status: 'buyer', ...(String(c.last_contact || '') < p.date ? { last_contact: p.date } : {}) };
+        if (await savePurchases([...(c.purchases || []), p], extra)) toast('הרכישה נשמרה');
+    }
+    async function delPurchase(i) {
+        const list = (C.edit.purchases || []).slice();
+        if (!(i >= 0 && i < list.length) || !confirm(`למחוק את הרכישה "${list[i].item}"?`)) return;
+        list.splice(i, 1);
+        if (await savePurchases(list)) toast('נמחק');
+    }
+    function exportCsv(rows) {
+        const q = v => `"${String(v ?? '').replace(/"/g, '""')}"`;
+        const lines = [['שם', 'טלפון', 'סטטוס', 'הסכמה', 'רכישה אחרונה', 'תאריך רכישה אחרונה', 'מספר רכישות', 'סה"כ ₪', 'כל הרכישות', 'שאל על', 'הערות', 'קשר אחרון'].map(q).join(',')];
+        for (const c of rows) {
+            const l = purchasesOf(c);
+            lines.push([c.name, pretty(c.phone), c.status === 'buyer' ? 'קנה' : 'מתעניין', CONSENT[c.consent][0], l[0]?.item, l[0] ? fmtDate(l[0].date) : '', l.length, l.reduce((s, x) => s + (Number(x.price) || 0), 0), l.map(x => `${fmtDate(x.date)} ${x.item}${x.price ? ' ' + nis(x.price) : ''}`).join(' | '), c.topics, c.notes, fmtDate(c.last_contact)].map(q).join(','));
+        }
+        const a = document.createElement('a');
+        a.href = URL.createObjectURL(new Blob(['\ufeff' + lines.join('\r\n')], { type: 'text/csv;charset=utf-8' }));
+        a.download = `לקוחות-Elyashop-${new Date().toISOString().slice(0, 10)}.csv`;
+        a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 1000);
     }
     function closeContact() { $('#contact-sheet').hidden = true; C.edit = null; }
     async function saveContact() {

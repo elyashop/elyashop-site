@@ -72,7 +72,7 @@
                     <div>✓ משלוח חינם בהזמנה מעל ${money(s.freeShippingFrom)} (אחרת ${money(s.shippingCost)})</div>
                     <div>✓ אחריות מלאה${s.warranty && !/^\[/.test(s.warranty) ? ' · ' + esc(s.warranty) : ''}</div>
                     <div>✓ ביטול עסקה תוך ${esc(s.returnDays || 14)} יום, לפי <a href="page?p=returns">מדיניות ההחזרות</a></div>
-                    <div>✓ שאלה לפני הקנייה? <a href="${esc(E.waLink('היי, יש לי שאלה על ' + p.name))}" target="_blank" rel="noopener">כתבו לנו בוואטסאפ</a></div>
+                    <div>✓ שאלה לפני הקנייה? <a href="${esc(E.waLink('היי, יש לי שאלה על ' + p.name))}" target="_blank" rel="noopener" data-open-chat data-chat-text="${esc('יש לי שאלה על ' + p.name + ': ')}">שאלו את הסוכן החכם</a></div>
                 </div>
             </div>
         </div>
@@ -80,7 +80,7 @@
             ${features.length ? `<section class="card"><h2 style="font-size:22px;margin-bottom:10px">למה ${esc(p.category === 'shabbat' ? 'המוצר' : 'המתג')} הזה</h2><ul class="checklist" style="font-size:17px;margin:0">${features.map(f => `<li>${esc(f)}</li>`).join('')}</ul></section>` : ''}
             <section class="card"><h2 style="font-size:22px;margin-bottom:10px">התקנה</h2>
                 <p>בכל אריזה יש הוראות התקנה בעברית. מנתקים את החשמל בלוח, מחליפים את המתג ומחברים את אותם חוטים.</p>
-                <a style="font-weight:700" href="${esc(E.waLink('היי, אני צריך עזרה בהתקנה של ' + p.name))}" target="_blank" rel="noopener">נתקעתם? כתבו לנו בוואטסאפ ←</a></section>
+                <a style="font-weight:700" href="${esc(E.waLink('היי, אני צריך עזרה בהתקנה של ' + p.name))}" target="_blank" rel="noopener" data-open-chat data-chat-text="${esc('אני צריך עזרה בהתקנה של ' + p.name + ': ')}">נתקעתם? שאלו את הסוכן החכם ←</a></section>
             <section class="card"><h2 style="font-size:22px;margin-bottom:10px">מפרט</h2>
                 <dl class="specs">${specs.map(([k, val]) => `<dt>${esc(k)}</dt><dd>${esc(val)}</dd>`).join('')}${v.sku ? `<dt>מק"ט</dt><dd>${esc(v.sku)}</dd>` : ''}</dl></section>
         </div>

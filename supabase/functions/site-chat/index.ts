@@ -126,7 +126,7 @@ ${variants.join("\n")}`;
         required: ["reply", "handoff"],
       },
     },
-  }, { deadlineMs: 45_000, log: (...a) => console.log("[site-chat]", ...a) });
+  }, { deadlineMs: 40_000, log: (...a) => console.log("[site-chat]", ...a) });
 
   let j: any = null;
   if (r.ok) {

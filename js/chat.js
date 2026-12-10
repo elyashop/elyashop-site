@@ -182,7 +182,7 @@
     });
     $('.ec-sugg').addEventListener('click', e => { const b = e.target.closest('button'); if (b) send(b.textContent); });
     ta.addEventListener('input', () => { ta.style.height = 'auto'; ta.style.height = Math.min(ta.scrollHeight, 110) + 'px'; });
-    ta.addEventListener('keydown', e => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); $('.ec-form').requestSubmit(); } });
+    // Enter = שורה חדשה. שולחים רק בכפתור השליחה.
     $('.ec-form').addEventListener('submit', e => { e.preventDefault(); send(ta.value); });
     document.addEventListener('keydown', e => { if (e.key === 'Escape' && S.open) setOpen(false); });
 
@@ -193,6 +193,8 @@
         e.preventDefault();
         S.tab = 'chat';
         setOpen(true);
+        const pre = b.dataset.chatText;
+        if (pre && ta && !ta.value.trim()) { ta.value = pre; ta.dispatchEvent(new Event('input')); }
     });
 
     function addMsgs(list) {
