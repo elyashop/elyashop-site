@@ -90,10 +90,46 @@
         if (focusKey) { const el = $(`[data-key="${focusKey}"]`); if (el) el.focus(); }
     }
 
+    // מוצרים קשורים: קודם השלמות שמתאימות למוצר הזה, אחר כך מאותה קטגוריה ובאותו צבע.
+    // המפתח הוא תחילית של מזהה המוצר (הארוכה ביותר שמתאימה קובעת).
+    const COMPLEMENTS = {
+        'switch-light': ['rf-toggle', 'shutter-light', 'switch-light', 'smart-plug-shabbat'],
+        'rf-toggle': ['switch-light', 'shutter-light'],
+        'shutter-dongle': ['shutter-white-rect', 'shutter-black-rect', 'shutter-double', 'shutter-light'],
+        'shutter-double': ['shutter-dongle', 'shutter-light', 'shutter-white-rect', 'switch-light'],
+        'shutter-2light': ['shutter-light', 'shutter-dongle', 'switch-light'],
+        'shutter-light': ['shutter-2light', 'shutter-dongle', 'switch-light', 'shutter-double'],
+        'shutter': ['shutter-light', 'shutter-dongle', 'shutter-double', 'switch-light'],
+        'boiler': ['module-16a', 'boiler', 'smart-plug-shabbat', 'sensor-temp'],
+        'module-16a': ['boiler', 'smart-plug-shabbat'],
+        'smart-plug-shabbat': ['boiler', 'ir-remote', 'switch-light', 'sensor-temp'],
+        'ir-remote': ['sensor-temp', 'smart-plug-shabbat', 'sensor-door'],
+        'sensor': ['sensor', 'ir-remote', 'smart-plug-shabbat']
+    };
     function related(p) {
-        const groups = E.groups().filter(g => g.first.group_id !== p.group_id && g.id !== p.id);
-        const other = groups.filter(g => g.category !== p.category);
-        return [...other.filter(g => g.featured), ...other.filter(g => !g.featured), ...groups.filter(g => g.category === p.category)].slice(0, 3);
+        const key = Object.keys(COMPLEMENTS).filter(k => p.id.startsWith(k)).sort((a, b) => b.length - a.length)[0];
+        const wants = COMPLEMENTS[key] || [];
+        const family = new Set(E.siblings(p).map(x => x.id).concat(p.id));
+        const scored = E.groups().filter(g => !family.has(g.id) && !(p.group_id && g.first.group_id === p.group_id)).map(g => {
+            let score = 0;
+            const i = wants.findIndex(w => g.id.startsWith(w));
+            if (i >= 0) score += 20 - i * 3;
+            if (g.category === p.category) score += 4;
+            if (p.color && g.first.color === p.color) score += 2;
+            else if (p.color && g.first.color && g.first.color !== p.color) score -= 3;
+            if (g.featured) score += 0.5;
+            return { g, score };
+        }).sort((a, b) => b.score - a.score);
+        // לא להציע את אותו דגם פעמיים בשני צבעים
+        const modelOf = id => id.replace(/-(white|black)(-|$)/, '$2');
+        const out = [], seen = new Set([modelOf(p.id)]);
+        for (const { g } of scored) {
+            const model = modelOf(g.id);
+            if (seen.has(model)) continue;
+            seen.add(model); out.push(g);
+            if (out.length === 4) break;
+        }
+        return out;
     }
 
     document.addEventListener('click', e => {
