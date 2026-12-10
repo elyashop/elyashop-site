@@ -28,8 +28,8 @@
         const count = Math.min(8, Math.max(4, Math.ceil(groups.filter(g => g.featured).length / 4) * 4));
         $('#featured').innerHTML = featured.slice(0, count).map(E.productCard).join('');
 
-        // הגיבור: המחיר האמיתי של המתג הלבן ב-3 לחצנים, אם קיים
-        const hv = E.products.flatMap(p => p.variants.map(v => ({ p, v }))).find(x => x.v.sku === 'SW-W-RECT-3');
+        // הגיבור: המחיר האמיתי של המתג הלבן בלחצן אחד, אם קיים
+        const hv = E.products.flatMap(p => p.variants.map(v => ({ p, v }))).find(x => x.v.sku === 'SW-W-RECT-1');
         if (hv) {
             $('#hero-price').textContent = money(hv.v.price);
             $('#hero-tag').href = E.productUrl(hv.p.id, hv.v.id);
