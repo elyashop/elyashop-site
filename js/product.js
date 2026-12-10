@@ -72,6 +72,7 @@
                     <div>✓ משלוח חינם בהזמנה מעל ${money(s.freeShippingFrom)} (אחרת ${money(s.shippingCost)})</div>
                     <div>✓ אחריות מלאה${s.warranty && !/^\[/.test(s.warranty) ? ' · ' + esc(s.warranty) : ''}</div>
                     <div>✓ ביטול עסקה תוך ${esc(s.returnDays || 14)} יום, לפי <a href="page?p=returns">מדיניות ההחזרות</a></div>
+                    <div>✓ לא בטוחים שזה הדגם הנכון? <a href="match">בדקו בשאלון הקצר</a></div>
                     <div>✓ שאלה לפני הקנייה? <a href="${esc(E.waLink('היי, יש לי שאלה על ' + p.name))}" target="_blank" rel="noopener" data-open-chat data-chat-text="${esc('יש לי שאלה על ' + p.name + ': ')}">שאלו את הסוכן החכם</a></div>
                 </div>
             </div>

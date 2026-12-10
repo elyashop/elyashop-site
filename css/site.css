@@ -412,3 +412,20 @@ body.ec-open .toast { bottom: auto; top: 16px; }
     .section { padding-block: 48px; }
 }
 @media (max-width: 380px) { .wrap { padding-inline: 22px; } }
+
+/* איזה מתג מתאים לי */
+.mt-progress { height: 6px; background: var(--line, #E8E2D6); border-radius: 99px; overflow: hidden; margin-bottom: 14px; }
+.mt-progress span { display: block; height: 100%; background: var(--green, #2E6B4A); transition: width .25s; }
+.mt-card { padding: 22px; }
+.mt-card h2 { font-size: 22px; margin-bottom: 6px; }
+.mt-opts { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; margin: 16px 0 10px; }
+.mt-opt { text-align: right; border: 1.5px solid var(--line, #E8E2D6); background: #fff; border-radius: 14px; padding: 14px 16px; cursor: pointer; min-height: 56px; display: flex; flex-direction: column; gap: 2px; font: inherit; color: inherit; }
+.mt-opt b { font-size: 17px; }
+.mt-opt span { font-size: 14px; color: var(--muted, #5F6B72); }
+.mt-opt:hover, .mt-opt:focus-visible { border-color: var(--green, #2E6B4A); background: #F4F9F5; }
+.mt-res { display: grid; gap: 12px; margin: 14px 0; }
+.mt-item { display: grid; grid-template-columns: 96px 1fr; gap: 14px; align-items: center; border: 1px solid var(--line, #E8E2D6); border-radius: 14px; padding: 10px; }
+.mt-item img { width: 96px; height: 96px; object-fit: contain; background: #fff; border-radius: 10px; }
+.mt-actions { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 8px; }
+.mt-note { background: #FCF1DC; border-radius: 12px; padding: 10px 14px; margin-top: 10px; }
+.mt-card .link { background: none; border: 0; padding: 8px 0; color: var(--green, #2E6B4A); font: inherit; font-weight: 700; cursor: pointer; text-decoration: underline; }

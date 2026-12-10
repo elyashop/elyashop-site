@@ -110,6 +110,7 @@ const urls = [
         lastmod: (p.updated_at || today).slice(0, 10), img: abs(p.image_url)
     })),
     ...(Array.isArray(policies) ? policies : []).map(x => ({ loc: `${SITE}/page?p=${x.slug}`, pri: '0.3', freq: 'monthly' })),
+    { loc: SITE + '/match', pri: '0.7', freq: 'monthly' },
     { loc: SITE + '/track', pri: '0.2', freq: 'yearly' }
 ];
 const xml = `<?xml version="1.0" encoding="UTF-8"?>

@@ -133,6 +133,7 @@
                         <a class="brand" href="./"><img src="images/logo.jpg" alt=""><span>${E.esc(s.storeName)}</span></a>
                         <nav class="main-nav" id="main-nav" aria-label="קטגוריות">
                             ${nav}
+                            <a href="match"${active === 'match' ? ' aria-current="page"' : ''}>איזה מתג מתאים לי?</a>
                             <a href="./#install"${active === 'install' ? ' aria-current="page"' : ''}>איך מתקינים</a>
                         </nav>
                         <div class="header-actions">
