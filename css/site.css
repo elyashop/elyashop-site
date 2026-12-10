@@ -402,10 +402,6 @@ body.ec-open .toast { bottom: auto; top: 16px; }
     .footer-grid > div:first-child { grid-column: 1 / -1; }
     .site-footer { padding-bottom: 76px; }
 }
-@media (max-width: 560px) {
-    .ec-fab { width: 56px; min-height: 56px; padding: 6px; justify-content: center; }
-    .ec-fab-label { display: none; }
-}
 @media (max-width: 600px) { .grid.grid-steps { grid-template-columns: 1fr; gap: 20px; } }
 /* נייד: יותר אוויר בצדדים */
 @media (max-width: 600px) {
