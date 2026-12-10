@@ -141,6 +141,20 @@
                 <div class="card"><h2>ביקורות מלקוחות</h2>
                     <p class="muted small">לקוחות שסורקים את הקוד בתעודת המשלוח כותבים ביקורת ומקבלים קופון אישי. ביקורת מופיעה באתר רק אחרי שאתה מאשר אותה.</p>
                 </div>
+                <div class="card">
+                    <h2>➕ הוספת ביקורת ידנית</h2>
+                    <p class="muted small">לביקורת אמיתית שלקוח שלח לך, למשל בוואטסאפ. כדאי לבקש ממנו אישור לפרסם אותה עם השם.</p>
+                    <form id="manual-review" class="grid-form">
+                        <label>שם (כפי שיופיע באתר)<input id="mr-name" maxlength="60" required></label>
+                        <label>עיר (לא חובה)<input id="mr-city" maxlength="40"></label>
+                        <label>דירוג
+                            <select id="mr-rating"><option value="5">★★★★★ 5</option><option value="4">★★★★ 4</option><option value="3">★★★ 3</option><option value="2">★★ 2</option><option value="1">★ 1</option></select>
+                        </label>
+                        <label style="grid-column:1/-1">הביקורת<textarea id="mr-text" rows="3" maxlength="1500" required></textarea></label>
+                        <label style="grid-column:1/-1;flex-direction:row;align-items:center;gap:8px"><input type="checkbox" id="mr-approved" checked> להציג באתר מיד</label>
+                        <div style="grid-column:1/-1"><button class="btn primary" type="submit">שמירת הביקורת</button></div>
+                    </form>
+                </div>
                 <div id="reviews-list"></div>
             </section>
 
@@ -268,7 +282,7 @@
                     <div id="faq-editor"></div>
                     <button class="btn small" id="add-faq">+ שאלה</button>
                 </div>
-                <div class="card">
+                <div class="card" hidden>
                     <h2>המלצות לקוחות</h2>
                     <div id="testimonials-editor"></div>
                     <button class="btn small" id="add-testimonial">+ המלצה</button>
@@ -349,7 +363,7 @@
     <script src="js/config.js?v=202612071500"></script>
     <script src="js/mfa.js?v=202612082330"></script>
     <script src="js/wa-biz.js?v=202612101500"></script>
-    <script src="js/admin.js?v=202612082330"></script>
+    <script src="js/admin.js?v=202612101800"></script>
     <script src="js/admin-wa.js?v=202612072030"></script>
     <script src="js/admin-push.js?v=202612071930"></script>
 </body>

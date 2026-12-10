@@ -1127,6 +1127,22 @@
         state.reviews = data;
         updateBadges();
     }
+    $('#manual-review').addEventListener('submit', e => {
+        e.preventDefault();
+        busy(e.submitter, async () => {
+            const row = {
+                display_name: $('#mr-name').value.trim(), city: $('#mr-city').value.trim() || null,
+                rating: Number($('#mr-rating').value), text: $('#mr-text').value.trim(), approved: $('#mr-approved').checked
+            };
+            if (!row.display_name || row.text.length < 2) return toast('צריך שם וטקסט', true);
+            const { error } = await db.from('reviews').insert(row);
+            if (error) return fail(error, 'שמירת הביקורת');
+            e.target.reset(); $('#mr-approved').checked = true;
+            toast(row.approved ? 'הביקורת נשמרה ומוצגת באתר' : 'הביקורת נשמרה, עדיין מוסתרת');
+            loadReviews();
+        });
+    });
+
     $('#reviews-list').addEventListener('click', async e => {
         const card = e.target.closest('[data-review]'); if (!card) return;
         const id = Number(card.dataset.review);

@@ -42,14 +42,14 @@
             if (plug.image_url) $('#shabbat-img').src = plug.image_url;
         }
 
-        // ביקורות אמיתיות שאישרת בפאנל, ואחריהן ההמלצות מעמוד התוכן
+        // רק ביקורות אמיתיות שאישרת בפאנל
         let real = [];
         const showReviews = !!(E.settings && E.settings.showReviews);
         if (showReviews) try {
-            const { data } = await E.db.from('reviews').select('display_name,rating,text,city').order('created_at', { ascending: false }).limit(6);
+            const { data } = await E.db.from('reviews').select('display_name,rating,text,city').eq('approved', true).order('created_at', { ascending: false }).limit(6);
             real = (data || []).map(r => ({ text: r.text, author: r.display_name, location: r.city || '', rating: r.rating }));
         } catch (e) { /* בלי ביקורות */ }
-        const t = showReviews ? [...real, ...(Array.isArray(E.testimonials) ? E.testimonials : [])].slice(0, 6) : [];
+        const t = showReviews ? real.slice(0, 6) : [];
         $('#reviews').innerHTML = t.map(r => {
             const n = r.rating || 5;
             return `

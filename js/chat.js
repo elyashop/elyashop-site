@@ -186,6 +186,16 @@
     $('.ec-form').addEventListener('submit', e => { e.preventDefault(); send(ta.value); });
     document.addEventListener('keydown', e => { if (e.key === 'Escape' && S.open) setOpen(false); });
 
+    // קישור ישיר לסוכן (למשל מה-QR בכרטיס שבחבילה): ?chat=1 או #chat
+    try {
+        const u = new URL(location.href);
+        if (u.searchParams.has('chat') || u.hash === '#chat') {
+            S.tab = 'chat';
+            setTimeout(() => setOpen(true), 400);
+            E.track && E.track('chat_deeplink', { src: u.searchParams.get('src') || '' });
+        }
+    } catch (e) { /* בלי פתיחה אוטומטית */ }
+
     // כל כפתור באתר עם data-open-chat פותח את הסוכן (למשל הכפתור בכותרת)
     document.addEventListener('click', e => {
         const b = e.target.closest('[data-open-chat]');
