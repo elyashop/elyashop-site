@@ -379,3 +379,31 @@ body.ec-open .toast { bottom: auto; top: 16px; }
 @media print { .ec { display: none; } }
 .ec-teaser-cta { display: inline-block; margin-top: 4px; background: var(--green); color: #fff !important; border-radius: 9px; padding: 6px 12px; font-weight: 700; text-decoration: none; }
 .ec-teaser-q { font-size: 12.5px; color: #6B7A73; text-decoration: underline; }
+
+/* ---------- נייד: כרטיסים בשתי עמודות, כפתור סוכן קומפקטי ---------- */
+@media (max-width: 600px) {
+    .grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+    .product-card .body { padding: 10px 12px 12px; gap: 2px; }
+    .product-card .name { font-size: 15px; line-height: 1.3; }
+    .product-card .note { font-size: 13px; }
+    .product-card .foot { flex-direction: column; align-items: stretch; gap: 8px; padding-top: 8px; }
+    .product-card .price { font-size: 18px; }
+    .product-card .price small { font-size: 12px; }
+    .product-card .btn { width: 100%; min-height: 42px; padding: 6px 10px; font-size: 14px; justify-content: center; }
+    .product-card .badge { top: 8px; right: 8px; font-size: 12px; }
+    .cat-card img { aspect-ratio: 1; }
+    .cat-card div { padding: 10px 12px 12px; }
+    .cat-card b { font-size: 16px; }
+    .cat-card span { font-size: 13px; display: block; line-height: 1.35; }
+    .thumbs { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; padding-bottom: 4px; }
+    .thumbs::-webkit-scrollbar { display: none; }
+    .thumbs button { flex: none; width: 68px; height: 68px; }
+    .footer-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 24px 16px; padding: 36px 20px 20px; }
+    .footer-grid > div:first-child { grid-column: 1 / -1; }
+    .site-footer { padding-bottom: 76px; }
+}
+@media (max-width: 560px) {
+    .ec-fab { width: 56px; min-height: 56px; padding: 6px; justify-content: center; }
+    .ec-fab-label { display: none; }
+}
+@media (max-width: 600px) { .grid.grid-steps { grid-template-columns: 1fr; gap: 20px; } }
