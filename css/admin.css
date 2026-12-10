@@ -246,3 +246,43 @@ td input, td select { padding: .35rem .5rem; }
 .push-prefs input { width: auto; }
 .push-actions { display: flex; gap: .5rem; flex-wrap: wrap; }
 .push-steps { margin: 0; padding-inline-start: 1.3rem; display: grid; gap: .3rem; }
+
+/* ---------- טלפון: תיקונים לפאנל ---------- */
+/* רשימות שמוצגות כטבלה (קופונים, לקוחות וכו') נגללות בתוך עצמן ולא מרחיבות את הדף */
+[id$="-list"]:has(> table), .card > div:has(> table) { overflow-x: auto; -webkit-overflow-scrolling: touch; }
+@media (max-width: 900px) {
+    html, body { overflow-x: clip; }
+    /* התפריט הסגור מוסתר לגמרי, כך שאף פעם לא נשאר ממנו פס על המסך */
+    .sidebar { width: min(84vw, 300px); visibility: hidden; transition: transform .2s, visibility 0s .2s; box-shadow: -8px 0 24px rgba(0,0,0,.25); }
+    .sidebar.open { visibility: visible; transition: transform .2s; }
+    .page-head { gap: .6rem; }
+    .page-head h1 { font-size: 1.15rem; }
+    .head-actions .btn { padding: .45rem .7rem; }
+    .main { padding: .9rem .8rem 4rem; }
+    .card { padding: 1rem .9rem; border-radius: 12px; }
+    .grid-form { grid-template-columns: 1fr; gap: .75rem; }
+    .toolbar input, .toolbar select { min-width: 0; flex-basis: 100%; }
+    input, select, textarea { font-size: 16px; min-height: 44px; }
+    textarea { min-height: 88px; }
+    .btn { min-height: 42px; }
+    .btn.small { min-height: 36px; }
+    .chips { flex-wrap: nowrap; overflow-x: auto; padding-bottom: 4px; scrollbar-width: none; }
+    .chips::-webkit-scrollbar { display: none; }
+    .chips button { flex: none; min-height: 36px; }
+    .seg { max-width: 100%; overflow-x: auto; }
+    table th, table td { padding: .5rem .45rem; font-size: .88rem; }
+    .kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .6rem; }
+    .kpi { padding: .8rem .85rem; }
+    .kpi .val { font-size: 1.35rem; }
+}
+/* טבלה שהופכת לכרטיסים בטלפון */
+@media (max-width: 640px) {
+    .stack-table thead { display: none; }
+    .stack-table, .stack-table tbody { display: block; }
+    .stack-table tr { display: grid; grid-template-columns: 1fr 1fr; gap: .25rem .8rem; padding: .8rem 0; border-bottom: 1px solid var(--line); }
+    .stack-table td { border: 0; padding: .15rem 0; display: flex; justify-content: space-between; gap: .5rem; align-items: center; }
+    .stack-table td[data-label]::before { content: attr(data-label); color: var(--muted); font-size: .8rem; font-weight: 600; }
+    .stack-table td:first-child { grid-column: 1 / -1; font-size: 1rem; }
+    .stack-table td:first-child::before { display: none; }
+    .stack-table td:last-child { grid-column: 1 / -1; justify-content: flex-end; }
+}

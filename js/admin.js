@@ -994,16 +994,16 @@
         const { data, error } = await db.from('coupons').select('*').order('created_at', { ascending: false });
         if (error) return fail(error, 'טעינת קופונים');
         $('#coupons-list').innerHTML = data.length ? `
-            <table>
+            <table class="stack-table">
                 <thead><tr><th>קוד</th><th>הנחה</th><th>מינימום</th><th>שימושים</th><th>תוקף</th><th>פעיל</th><th></th></tr></thead>
                 <tbody>${data.map(c => `
                     <tr data-code="${esc(c.code)}">
-                        <td><strong>${esc(c.code)}</strong></td>
-                        <td>${c.kind === 'percent' ? esc(Number(c.amount)) + '%' : esc(money(c.amount))}</td>
-                        <td>${Number(c.min_order) ? esc(money(c.min_order)) : '—'}</td>
-                        <td>${c.used_count}${c.max_uses ? ' / ' + c.max_uses : ''}</td>
-                        <td>${c.expires_at ? esc(new Date(c.expires_at).toLocaleDateString('he-IL')) : '—'}</td>
-                        <td><input type="checkbox" data-c-active ${c.active ? 'checked' : ''} style="width:auto"></td>
+                        <td data-label="קוד"><strong>${esc(c.code)}</strong></td>
+                        <td data-label="הנחה">${c.kind === 'percent' ? esc(Number(c.amount)) + '%' : esc(money(c.amount))}</td>
+                        <td data-label="מינימום">${Number(c.min_order) ? esc(money(c.min_order)) : '—'}</td>
+                        <td data-label="שימושים">${c.used_count}${c.max_uses ? ' / ' + c.max_uses : ''}</td>
+                        <td data-label="תוקף">${c.expires_at ? esc(new Date(c.expires_at).toLocaleDateString('he-IL')) : '—'}</td>
+                        <td data-label="פעיל"><input type="checkbox" data-c-active ${c.active ? 'checked' : ''} style="width:auto" aria-label="קופון פעיל"></td>
                         <td><button class="btn small danger" data-c-del>מחק</button></td>
                     </tr>`).join('')}</tbody>
             </table>` : '<p class="muted">אין קופונים</p>';
