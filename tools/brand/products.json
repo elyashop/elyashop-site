@@ -1230,11 +1230,11 @@
   ]
  },
  "ir-remote": {
-  "code": "IR-STD",
-  "main": "IR-STD.png",
+  "code": "IR-USB",
+  "main": "IR-USB.png",
   "variants": {
-   "IR-STD": [
-    "IR-STD.png",
+   "IR-USB": [
+    "IR-USB.png",
     ""
    ]
   },
