@@ -38,6 +38,10 @@
             body { background: #fff; }
             .bar { display: none; }
             .slip { margin: 0; width: auto; min-height: 0; height: auto; padding: 0; gap: 6mm; break-inside: avoid; page-break-inside: avoid; }
+            /* QR and thanks go right under the header, so folding the A4 in half never cuts them */
+            .slip { grid-template-rows: none; }
+            .head { order: -2; }
+            .foot { order: -1; border-top: none; border-bottom: 1px dashed #999; padding: 0 0 5mm; }
             .slip:last-child { break-after: auto; page-break-after: auto; }
             @page { size: A4 portrait; margin: 12mm; }
         }
