@@ -202,6 +202,12 @@ s.was { font-size: .6em; font-weight: 400; color: var(--muted); margin-inline-st
 .checkout-form section { padding: 24px; }
 .checkout-form h2 { font-size: 21px; margin-bottom: 16px; }
 .summary { flex: 1 1 340px; min-width: 0; padding: 24px; position: sticky; top: 90px; }
+/* בטלפון ובטאבלט: קודם הפרטים, ואז הסיכום עם כפתור השליחה, כדי שלא צריך לגלול למעלה */
+@media (max-width: 900px) {
+    .checkout { flex-direction: column; flex-wrap: nowrap; align-items: stretch; gap: 20px; }
+    .checkout-form, .summary { flex: none; width: 100%; }
+    .summary { position: static; }
+}
 .fields { display: grid; gap: 14px; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); }
 .field { display: grid; gap: 4px; font-weight: 600; }
 .field.full { grid-column: 1 / -1; }
