@@ -207,6 +207,7 @@
                 <a class="btn small" target="_blank" rel="noopener" href="${esc(waLink(o.phone, `היי ${o.customer_name}, לגבי הזמנה ${o.order_number} מ-Elyashop`))}">💬 וואטסאפ ללקוח</a>
                 <button type="button" class="btn small primary" data-compose>✉️ הודעה ללקוח</button>
                 <a class="btn small" href="slip?ids=${o.id}" target="_blank">🖨️ תעודת משלוח</a>
+                <button type="button" class="btn small" data-edit-order>✏️ עריכת הזמנה</button>
                 <input data-notes placeholder="הערה פנימית" value="${esc(o.admin_notes || '')}" style="flex:1;min-width:160px">
             </div>
             <div class="order-actions">
@@ -217,6 +218,7 @@
             ${Array.isArray(o.stock_alert) && o.stock_alert.some(a => a.kind === 'short') ? `<div class="small" style="color:#c53030;font-weight:700">⚠️ חסר במלאי: ${o.stock_alert.filter(a => a.kind === 'short').map(a => esc(a.name + ' · ' + a.option)).join(', ')}</div>` : ''}
             ${statusLogHtml(o)}
             ${messagesHtml(o)}
+            <div class="order-editor" hidden></div>
             <div class="composer" hidden></div>`}
         </div>`;
     }
@@ -234,12 +236,16 @@
     function payRow(o) {
         if (o.payment_status === 'paid') {
             const i = o.payment_info || {};
-            return `<div class="small">שולם ${esc(fmtDate(o.paid_at))}${o.payment_id ? ` · מזהה תשלום ב-SUMIT: ${esc(o.payment_id)}` : ''}${i.last4 ? ` · כרטיס ${esc(i.last4)}` : ''}${o.payment_method === 'card' ? ' · הקבלה הופקה אוטומטית ב-SUMIT' : ''}${i.document_number ? ` · קבלה ${esc(i.document_number)}` : ''}${i.receipt_url ? ` · <a href="${esc(i.receipt_url)}" target="_blank" rel="noopener">צפייה בקבלה</a>` : ''}${i.no_receipt ? ' · <b style="color:#c53030">בלי קבלה – להפיק ב-SUMIT</b>' : ''}</div>`;
+            return `<div class="small">שולם ${esc(fmtDate(o.paid_at))}${o.payment_id ? ` · מזהה תשלום ב-SUMIT: ${esc(o.payment_id)}` : ''}${i.last4 ? ` · כרטיס ${esc(i.last4)}` : ''}${o.payment_method === 'card' ? ' · הקבלה הופקה אוטומטית ב-SUMIT' : ''}${i.document_number ? ` · קבלה ${esc(i.document_number)}` : ''}${i.receipt_url ? ` · <a href="${esc(i.receipt_url)}" target="_blank" rel="noopener">צפייה בקבלה</a>` : ''}${i.silent ? ' · סומן ידנית, בלי SUMIT' : i.no_receipt ? ' · <b style="color:#c53030">בלי קבלה – להפיק ב-SUMIT</b>' : ''}</div>`;
         }
         if (o.status === 'cancelled') return '';
         return `<div class="order-actions">
                 <select data-pay-via aria-label="סימון תשלום שהתקבל">
                     <option value="">🧾 התקבל תשלום? בחרו איך — תופק קבלה</option>
+                    ${Object.entries(PAY_VIA).map(([k, v]) => `<option value="${k}">${v}</option>`).join('')}
+                </select>
+                <select data-pay-silent aria-label="סימון כשולם בלי SUMIT">
+                    <option value="">✓ סימון כשולם בלי SUMIT</option>
                     ${Object.entries(PAY_VIA).map(([k, v]) => `<option value="${k}">${v}</option>`).join('')}
                 </select>
                 <button type="button" class="btn small" data-pay-link>💳 קישור לתשלום באשראי</button>
@@ -284,6 +290,159 @@
             toast(`שולם ב${PAY_VIA[via]} · קבלה ${data.document_number || ''} הופקה${o.email ? ' ונשלחה ללקוח במייל' : ''}`);
             if (data.url) window.open(data.url, '_blank', 'noopener');
         }
+    });
+
+    // ---------- סימון כשולם בלי SUMIT ----------
+    $('#orders-list').addEventListener('change', async e => {
+        const el = e.target.closest('[data-pay-silent]');
+        if (!el || !el.value) return;
+        const via = el.value;
+        const id = Number(el.closest('.order').dataset.id);
+        const o = state.orders.find(x => x.id === id);
+        el.disabled = true;
+        const patch = { payment_status: 'paid', paid_at: new Date().toISOString(), payment_info: { via, by: 'admin', silent: true },
+            ...(['new', 'confirmed'].includes(o.status) ? { status: 'paid' } : {}) };
+        const { error } = await db.from('orders').update(patch).eq('id', id);
+        el.disabled = false;
+        if (error) { el.value = ''; return fail(error, 'סימון תשלום'); }
+        const { data: fresh } = await db.from('orders').select('*').eq('id', id);
+        Object.assign(o, (fresh && fresh[0]) || patch);
+        renderOrders();
+        toast(`סומן כשולם ב${PAY_VIA[via]}`);
+    });
+
+    // ---------- עריכת הזמנה ----------
+    function editLineHtml(l) {
+        return `<div class="order-actions" data-eline data-variant="${esc(l.variant_id || '')}" data-name="${esc(l.name)}" data-option="${esc(l.option || '')}" data-sku="${esc(l.sku || '')}">
+            <span style="flex:2;min-width:200px">${esc(l.name)}${l.option ? ' (' + esc(l.option) + ')' : ''}</span>
+            <label class="small">מחיר <input data-eprice type="number" min="0" step="0.01" value="${esc(l.price)}" style="width:90px"></label>
+            <label class="small">כמות <input data-eqty type="number" min="1" max="99" value="${esc(l.qty)}" style="width:70px"></label>
+            <button type="button" class="btn small" data-edel aria-label="הסרת פריט">✕</button></div>`;
+    }
+    function editorLines(box) {
+        return $$('[data-eline]', box).map(r => ({
+            variant_id: r.dataset.variant || null, name: r.dataset.name, option: r.dataset.option, sku: r.dataset.sku || null,
+            price: Math.round((Number($('[data-eprice]', r).value) || 0) * 100) / 100,
+            qty: Math.max(1, Math.min(99, parseInt($('[data-eqty]', r).value, 10) || 1))
+        }));
+    }
+    function editorCalc(box, o) {
+        const lines = editorLines(box);
+        const itemsTotal = lines.reduce((a, l) => a + l.price * l.qty, 0);
+        const discount = Number($('[data-ediscount]', box).value) || 0;
+        const shipping = Number($('[data-eship]', box).value) || 0;
+        const total = Math.round((itemsTotal - discount + shipping) * 100) / 100;
+        const diff = Math.round((total - Number(o.total)) * 100) / 100;
+        $('[data-etotal]', box).innerHTML = `פריטים ${esc(money(itemsTotal))} · סה"כ <strong>${esc(money(total))}</strong>` +
+            (diff ? ` <span style="color:#c53030">(${diff > 0 ? '+' : '-'}${esc(money(Math.abs(diff)))} מהסכום הקודם)</span>` : '') +
+            (diff && o.payment_status === 'paid' ? ' <b style="color:#c53030">· ההזמנה כבר שולמה</b>' : '');
+        return { lines, itemsTotal: Math.round(itemsTotal * 100) / 100, discount, shipping, total, diff };
+    }
+    function openEditor(orderEl) {
+        const o = state.orders.find(x => x.id === Number(orderEl.dataset.id));
+        const box = $('.order-editor', orderEl);
+        if (!box.hidden) { box.hidden = true; return; }
+        const pickup = o.delivery === 'pickup';
+        const street = o.street || (!o.city && !pickup ? o.address : '') || '';
+        box.hidden = false;
+        box.innerHTML = `
+            <h3 style="margin:.8rem 0 .4rem">עריכת הזמנה ${esc(o.order_number)}</h3>
+            <div class="grid-form">
+                <label>שם<input data-ename maxlength="100" value="${esc(o.customer_name)}"></label>
+                <label>טלפון<input data-ephone dir="ltr" maxlength="20" value="${esc(o.phone)}"></label>
+                <label>אימייל<input data-eemail type="email" dir="ltr" maxlength="200" value="${esc(o.email || '')}"></label>
+                <label>משלוח<select data-edelivery><option value="delivery" ${pickup ? '' : 'selected'}>משלוח</option><option value="pickup" ${pickup ? 'selected' : ''}>איסוף עצמי</option></select></label>
+                <label>עיר<input data-ecity maxlength="80" value="${esc(o.city || '')}"></label>
+                <label>רחוב ומספר<input data-estreet maxlength="200" value="${esc(street)}"></label>
+                <label class="wide">הערות הלקוח<input data-enotes maxlength="1000" value="${esc(o.notes || '')}"></label>
+            </div>
+            <div data-elines style="margin-top:.6rem">${o.items.map(editLineHtml).join('')}</div>
+            <div class="order-actions">
+                <select data-eadd style="flex:2;min-width:220px"><option value="">➕ הוספת מוצר מהחנות</option>${manualVariants().map(v => `<option value="${esc(v.id)}">${esc(v.label)}</option>`).join('')}</select>
+                <input data-ecname placeholder="או פריט חופשי – שם" maxlength="200" style="flex:1;min-width:140px">
+                <input data-ecprice type="number" min="0" step="0.01" placeholder="מחיר" style="width:90px">
+                <button type="button" class="btn small" data-ecadd>הוספה</button>
+            </div>
+            <div class="order-actions">
+                <label class="small">הנחה ₪ <input data-ediscount type="number" min="0" step="0.01" value="${esc(o.discount)}" style="width:90px"></label>
+                <label class="small">דמי משלוח ₪ <input data-eship type="number" min="0" step="0.01" value="${esc(o.shipping)}" style="width:90px"></label>
+                <span class="small" data-etotal style="flex:1"></span>
+            </div>
+            <div class="order-actions">
+                <button type="button" class="btn small primary" data-esave>💾 שמירת השינויים</button>
+                <button type="button" class="btn small" data-eclose>ביטול</button>
+            </div>`;
+        editorCalc(box, o);
+    }
+    function findVariant(id) {
+        for (const p of state.products || []) for (const v of p.product_variants) if (v.id === id) return { p, v };
+        return null;
+    }
+    $('#orders-list').addEventListener('input', e => {
+        const box = e.target.closest('.order-editor'); if (!box) return;
+        editorCalc(box, state.orders.find(x => x.id === Number(box.closest('.order').dataset.id)));
+    });
+    $('#orders-list').addEventListener('change', e => {
+        const sel = e.target.closest('[data-eadd]'); if (!sel || !sel.value) return;
+        const box = sel.closest('.order-editor');
+        const f = findVariant(sel.value); sel.value = '';
+        if (!f) return;
+        const same = $$('[data-eline]', box).find(r => r.dataset.variant === f.v.id);
+        if (same) { const q = $('[data-eqty]', same); q.value = (parseInt(q.value, 10) || 0) + 1; }
+        else $('[data-elines]', box).insertAdjacentHTML('beforeend', editLineHtml({ variant_id: f.v.id, name: f.p.name, option: f.v.option, sku: f.v.sku, price: Number(f.v.price), qty: 1 }));
+        editorCalc(box, state.orders.find(x => x.id === Number(box.closest('.order').dataset.id)));
+    });
+    $('#orders-list').addEventListener('click', async e => {
+        const orderEl = e.target.closest('.order'); if (!orderEl) return;
+        if (e.target.closest('[data-edit-order]')) { openEditor(orderEl); return; }
+        const box = e.target.closest('.order-editor'); if (!box) return;
+        const o = state.orders.find(x => x.id === Number(orderEl.dataset.id));
+        if (e.target.closest('[data-eclose]')) { box.hidden = true; return; }
+        if (e.target.closest('[data-edel]')) { e.target.closest('[data-eline]').remove(); editorCalc(box, o); return; }
+        if (e.target.closest('[data-ecadd]')) {
+            const name = $('[data-ecname]', box).value.trim(), price = Number($('[data-ecprice]', box).value);
+            if (!name || !(price >= 0) || $('[data-ecprice]', box).value === '') { toast('צריך שם ומחיר לפריט', true); return; }
+            $('[data-elines]', box).insertAdjacentHTML('beforeend', editLineHtml({ variant_id: null, name, option: '', price, qty: 1 }));
+            $('[data-ecname]', box).value = ''; $('[data-ecprice]', box).value = '';
+            editorCalc(box, o); return;
+        }
+        if (!e.target.closest('[data-esave]')) return;
+        const c = editorCalc(box, o);
+        if (!c.lines.length) { toast('בהזמנה צריך להיות לפחות פריט אחד', true); return; }
+        const name = $('[data-ename]', box).value.trim(), phone = $('[data-ephone]', box).value.trim();
+        if (name.length < 2) { toast('נא למלא שם', true); return; }
+        if (!phone) { toast('נא למלא טלפון', true); return; }
+        if (c.total < 0) { toast('הסכום יוצא שלילי, בדוק את ההנחה', true); return; }
+        if (c.diff && o.payment_status === 'paid' &&
+            !confirm(`ההזמנה כבר שולמה (${money(o.total)}). הסכום החדש ${money(c.total)}, ${c.diff > 0 ? 'הלקוח צריך להשלים' : 'צריך להחזיר ללקוח'} ${money(Math.abs(c.diff))}.\nלשמור?`)) return;
+        const delivery = $('[data-edelivery]', box).value;
+        const city = $('[data-ecity]', box).value.trim(), street = $('[data-estreet]', box).value.trim();
+        const stamp = `✏️ נערכה ${fmtDate(new Date())}${c.diff ? `: ${money(o.total)} → ${money(c.total)}` : ''}`;
+        const patch = {
+            customer_name: name, phone, email: $('[data-eemail]', box).value.trim().toLowerCase() || null,
+            delivery, city: city || null, street: street || null,
+            address: delivery === 'pickup' ? 'איסוף עצמי' : ([street, city].filter(Boolean).join(', ') || o.address),
+            notes: $('[data-enotes]', box).value.trim() || null,
+            items: c.lines, items_total: c.itemsTotal, discount: c.discount, shipping: c.shipping, total: c.total,
+            admin_notes: [o.admin_notes, stamp].filter(Boolean).join('\n')
+        };
+        const btn = e.target.closest('[data-esave]'); btn.disabled = true;
+        const { error } = await db.from('orders').update(patch).eq('id', o.id);
+        btn.disabled = false;
+        if (error) return fail(error, 'שמירת ההזמנה');
+        // עדכון המלאי לפי ההפרש בכמויות
+        const qtyMap = items => items.reduce((m, l) => (l.variant_id ? m.set(l.variant_id, (m.get(l.variant_id) || 0) + Number(l.qty)) : m), new Map());
+        const before = qtyMap(o.items), after = qtyMap(c.lines);
+        for (const vid of new Set([...before.keys(), ...after.keys()])) {
+            const d = (after.get(vid) || 0) - (before.get(vid) || 0);
+            const f = findVariant(vid);
+            if (!d || !f || f.v.stock === null || f.v.stock === undefined) continue;
+            const r = await db.from('product_variants').update({ stock: f.v.stock - d }).eq('id', vid);
+            if (!r.error) f.v.stock -= d;
+        }
+        Object.assign(o, patch);
+        renderOrders();
+        toast('ההזמנה עודכנה');
     });
 
     // ---------- תשלום או קבלה ידנית (בלי הזמנה מהאתר) ----------
