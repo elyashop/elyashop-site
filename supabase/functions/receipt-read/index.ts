@@ -1,6 +1,6 @@
 // Elyashop: reads a receipt (image or PDF) the owner uploaded to the private "receipts" bucket,
 // and returns the date, vendor, total and items so the expenses form can fill itself.
-// Store admins only. POST { path } -> { date, vendor, currency, total, total_ils, items: [{name, qty, price}] }
+// Store admins only. POST { path } -> { date, vendor, currency, total, total_ils, items: [{name, qty, price, list_price}] }
 import { createClient } from "npm:@supabase/supabase-js@2";
 
 const env = (k: string) => Deno.env.get(k) ?? "";
@@ -21,7 +21,7 @@ const PROMPT = `זו קבלה או אישור הזמנה (לרוב מעלי אק
 - currency: קוד המטבע של הסכום הסופי ששולם (ILS, USD, EUR...)
 - total: הסכום הסופי ששולם בפועל, כולל משלוח ומיסים, אחרי הנחות (מספר)
 - total_ils: אם מופיע גם סכום בשקלים — הסכום בשקלים; אחרת null
-- items: רשימת הפריטים: name (שם קצר בעברית אם אפשר, למשל "מתג חכם לדוד"), qty (כמות), price (מחיר ליחידה, אחרי הנחה, במטבע הקבלה)
+- items: רשימת הפריטים: name (שם קצר בעברית אם אפשר, למשל "מתג חכם לדוד"), qty (כמות), price (מחיר ליחידה ששולם בפועל, אחרי הנחות, במטבע הקבלה), list_price (מחיר ליחידה לפני הנחה/קופון, כפי שמופיע מחוק או כמחיר המקורי; אם אין הנחה — כמו price)
 אל תמציא נתונים. אם משהו לא מופיע — השאר ריק או null.`;
 
 function b64(bytes: Uint8Array) {
@@ -63,7 +63,7 @@ Deno.serve(async (req) => {
         properties: {
           date: { type: "STRING" }, vendor: { type: "STRING" }, category: { type: "STRING" }, currency: { type: "STRING" },
           total: { type: "NUMBER" }, total_ils: { type: "NUMBER", nullable: true },
-          items: { type: "ARRAY", items: { type: "OBJECT", properties: { name: { type: "STRING" }, qty: { type: "NUMBER" }, price: { type: "NUMBER" } } } },
+          items: { type: "ARRAY", items: { type: "OBJECT", properties: { name: { type: "STRING" }, qty: { type: "NUMBER" }, price: { type: "NUMBER" }, list_price: { type: "NUMBER", nullable: true } } } },
         },
         required: ["total"],
       },

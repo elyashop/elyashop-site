@@ -836,10 +836,14 @@
             <td><input data-f="sku" value="${esc(v.sku || '')}" style="width:130px"></td>
             <td><input data-f="stock" type="number" step="1" value="${v.stock ?? ''}" placeholder="—" style="width:80px${v.stock !== null && v.stock !== undefined && v.stock <= 0 ? ';border-color:#e53e3e;color:#c53030;font-weight:700' : ''}" title="מוסתר מהלקוחות"></td>
             <td><div class="img-cell">
+                <input data-f="incoming" type="number" min="0" step="1" value="${(v._priv || {}).incoming || ''}" placeholder="0" style="width:64px" title="הוזמן מהספק ועוד לא הגיע">
+                ${v.id && (v._priv || {}).incoming > 0 ? `<button type="button" class="btn small" data-receive="${esc(v.id)}" title="הסחורה הגיעה: מעביר את הכמות שבדרך למלאי">✓ הגיע</button>` : ''}
+            </div></td>
+            <td><div class="img-cell">
                 <input data-f="supplier_url" value="${esc((v._priv || {}).supplier_url || '')}" placeholder="קישור לאליאקספרס" dir="ltr" style="width:170px">
                 ${(v._priv || {}).supplier_url ? `<a class="btn small" href="${esc(v._priv.supplier_url)}" target="_blank" rel="noopener noreferrer" title="פתיחת המוצר אצל הספק">🔗</a>` : ''}
             </div></td>
-            <td><input data-f="cost" type="number" min="0" step="0.01" value="${(v._priv || {}).cost ?? ''}" placeholder="—" style="width:80px" title="עלות אצל הספק (רק אתה רואה)"></td>
+            <td><input data-f="cost" type="number" min="0" step="0.01" value="${(v._priv || {}).cost ?? ''}" placeholder="—" style="width:80px" title="עלות אצל הספק, לפני הנחה (רק אתה רואה)">${(v._priv || {}).cost != null ? `<div class="muted small" style="white-space:nowrap">טווח <span dir="ltr">₪${Math.max(0, Math.round(v._priv.cost - 5))}–${Math.round(Number(v._priv.cost) + 5)}</span></div>` : ''}</td>
             <td><div class="img-cell">
                 <img class="thumb" src="${esc(v.image_url || '')}" alt="" onerror="this.style.visibility='hidden'" onload="this.style.visibility=''">
                 <input data-f="image_url" type="hidden" value="${esc(v.image_url || '')}">
@@ -903,7 +907,7 @@
             </div>
             <div class="variants">
                 <table>
-                    <thead><tr><th>אפשרות</th><th>מחיר ₪</th><th title="ממלאים רק כשיש מבצע. יוצג מחוק ליד המחיר">לפני מבצע ₪</th><th>מק"ט</th><th title="רק אתה רואה. הלקוחות לא יודעים על המלאי">מלאי 🔒</th><th>ספק 🔒</th><th>עלות ₪ 🔒</th><th>תמונה</th><th>פעיל</th><th></th></tr></thead>
+                    <thead><tr><th>אפשרות</th><th>מחיר ₪</th><th title="ממלאים רק כשיש מבצע. יוצג מחוק ליד המחיר">לפני מבצע ₪</th><th>מק"ט</th><th title="רק אתה רואה. הלקוחות לא יודעים על המלאי">מלאי 🔒</th><th title="הוזמן מהספק ועוד לא הגיע. כשמגיע לוחצים ✓ הגיע">בדרך 🔒</th><th>ספק 🔒</th><th>עלות ₪ 🔒</th><th>תמונה</th><th>פעיל</th><th></th></tr></thead>
                     <tbody>${p.product_variants.map(variantRow).join('')}</tbody>
                 </table>
             </div>
@@ -971,6 +975,15 @@
             inp.value = JSON.stringify(list);
             $('[data-gallery]', card).innerHTML = galleryThumbs(list);
             await busy(null, () => saveProduct(card));
+        } else if (e.target.closest('[data-receive]')) {
+            const vid = e.target.closest('[data-receive]').dataset.receive;
+            const inc = Number($('[data-f="incoming"]', e.target.closest('tr')).value) || 0;
+            await busy(e.target, async () => {
+                const { data, error } = await db.rpc('receive_incoming', { p_variant: vid, p_qty: inc || null });
+                if (error) return fail(error, 'עדכון המלאי');
+                toast(data === null ? 'אין כמות בדרך (אם שינית את המספר, שמור קודם)' : `הסחורה נקלטה. במלאי עכשיו: ${data}`);
+                await loadProducts();
+            });
         } else if (e.target.closest('[data-del-variant]')) {
             e.target.closest('tr').remove();
         } else if (e.target.closest('[data-save-product]')) {
@@ -1118,7 +1131,8 @@
             if (tr.dataset.vid) v.id = tr.dataset.vid;
             Object.defineProperty(v, '_priv', { enumerable: false, value: {
                 supplier_url: g('supplier_url').value.trim() || null,
-                cost: g('cost').value.trim() === '' ? null : Number(g('cost').value) } });
+                cost: g('cost').value.trim() === '' ? null : Number(g('cost').value),
+                incoming: Math.max(0, parseInt(g('incoming').value, 10) || 0) } });
             return v;
         });
         if (!rows.length) { toast('מוצר צריך לפחות אפשרות אחת', true); return; }
@@ -1137,11 +1151,11 @@
         if (existing.length) { ({ error } = await db.from('product_variants').upsert(existing)); if (error) return fail(error, 'שמירת אפשרויות'); }
         if (fresh.length) { ({ error } = await db.from('product_variants').insert(fresh)); if (error) return fail(error, 'הוספת אפשרויות'); }
         // מידע פרטי (ספק ועלות): לפי מיקום השורה, אחרי שלכל דגם יש מזהה
-        if (rows.some(v => v._priv.supplier_url || v._priv.cost !== null || v.id)) {
+        if (rows.some(v => v._priv.supplier_url || v._priv.cost !== null || v._priv.incoming || v.id)) {
             const { data: ids } = await db.from('product_variants').select('id,sort_order').eq('product_id', pid);
             const byOrder = new Map((ids || []).map(x => [x.sort_order, x.id]));
             const privRows = rows.map(v => ({ variant_id: v.id || byOrder.get(v.sort_order), ...v._priv, updated_at: new Date().toISOString() }))
-                .filter(x => x.variant_id && (x.supplier_url || x.cost !== null || existing.some(e => e.id === x.variant_id)));
+                .filter(x => x.variant_id && (x.supplier_url || x.cost !== null || x.incoming || existing.some(e => e.id === x.variant_id)));
             if (privRows.length) { ({ error } = await db.from('variant_private').upsert(privRows)); if (error) return fail(error, 'שמירת פרטי ספק'); }
         }
         toast('המוצר נשמר ומופיע באתר');
