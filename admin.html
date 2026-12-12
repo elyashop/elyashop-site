@@ -7,7 +7,7 @@
     <link rel="icon" href="favicon.ico" sizes="any">
     <title>ניהול — Elyashop</title>
     <link href="https://fonts.googleapis.com/css2?family=Rubik:wght@500;600;700&family=Assistant:wght@400;600;700&display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="css/admin.css?v=202612110130">
+    <link rel="stylesheet" href="css/admin.css?v=202612122330">
 </head>
 <body>
     <!-- התחברות -->
@@ -30,6 +30,7 @@
             <nav class="side-nav" id="tabs" aria-label="ניהול">
                 <button data-tab="dashboard" class="active"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="7" height="9" rx="1"/><rect x="14" y="3" width="7" height="5" rx="1"/><rect x="14" y="12" width="7" height="9" rx="1"/><rect x="3" y="16" width="7" height="5" rx="1"/></svg><span>דשבורד</span><b class="nav-badge" data-badge="dashboard" hidden></b></button>
                 <button data-tab="orders"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 2h12l2 4v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6z"/><path d="M4 6h16"/><path d="M16 10a4 4 0 0 1-8 0"/></svg><span>הזמנות</span><b class="nav-badge" data-badge="orders" hidden></b></button>
+                <button data-tab="expenses"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 2h12v20l-3-2-3 2-3-2-3 2z"/><path d="M9 7h6M9 11h6M9 15h4"/></svg><span>הוצאות ורווח</span></button>
                 <button data-tab="customers"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="9" cy="8" r="4"/><path d="M2 21a7 7 0 0 1 14 0"/><path d="M16 4a4 4 0 0 1 0 8"/><path d="M22 21a7 7 0 0 0-5-6.7"/></svg><span>לקוחות</span><b class="nav-badge" data-badge="customers" hidden></b></button>
                 <button data-tab="products"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 8l-9-5-9 5 9 5 9-5z"/><path d="M3 8v8l9 5 9-5V8"/><path d="M12 13v8"/></svg><span>מוצרים</span><b class="nav-badge" data-badge="products" hidden></b></button>
                 <button data-tab="coupons"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 9a3 3 0 0 0 0 6v3a1 1 0 0 0 1 1h16a1 1 0 0 0 1-1v-3a3 3 0 0 1 0-6V6a1 1 0 0 0-1-1H4a1 1 0 0 0-1 1z"/><path d="M9 9h.01M15 15h.01M15 9l-6 6"/></svg><span>קופונים</span><b class="nav-badge" data-badge="coupons" hidden></b></button>
@@ -73,6 +74,43 @@
                     <div class="card span-2"><div class="card-head"><h2>הזמנות אחרונות</h2><button class="link" data-goto="orders">לכל ההזמנות ←</button></div><div id="recent-orders"></div></div>
                     <div class="card"><div class="card-head"><h2>ביקורות אחרונות</h2><button class="link" data-goto="reviews">לכל הביקורות ←</button></div><div id="recent-reviews"></div></div>
                 </div>
+            </section>
+
+            <!-- הוצאות ורווח -->
+            <section data-panel="expenses" hidden>
+                <div class="dash-head">
+                    <div class="seg" id="ex-period" role="group" aria-label="תקופה">
+                        <button data-m="month" class="on">החודש</button><button data-m="prev">חודש שעבר</button><button data-m="year">השנה</button><button data-m="all">הכל</button>
+                    </div>
+                </div>
+                <div class="kpis" id="ex-kpis"></div>
+                <div class="card">
+                    <h2>הוצאה חדשה</h2>
+                    <p class="muted small">מעלים צילום מסך או PDF של הקבלה (עלי אקספרס, פרסום, דואר), והפרטים ימולאו לבד. בודקים, מתקנים אם צריך, ושומרים.</p>
+                    <label class="ex-drop" id="ex-drop">
+                        <input type="file" id="ex-file" accept="image/*,application/pdf" hidden>
+                        <span id="ex-drop-text">📎 בחירת קבלה</span>
+                    </label>
+                    <form id="ex-form" class="grid-form">
+                        <label>סוג
+                            <select id="ex-cat">
+                                <option value="supplier">קניית סחורה</option>
+                                <option value="ads">פרסום</option>
+                                <option value="shipping">משלוחים ודואר</option>
+                                <option value="tools">תוכנה ושירותים</option>
+                                <option value="other">אחר</option>
+                            </select>
+                        </label>
+                        <label>תאריך<input id="ex-date" type="date" required></label>
+                        <label>סכום בשקלים<input id="ex-amount" type="number" min="0" step="0.01" required inputmode="decimal"></label>
+                        <label>ספק<input id="ex-vendor" placeholder="AliExpress / Meta / דואר ישראל"></label>
+                        <label class="wide">תיאור<input id="ex-desc" placeholder="למשל: 4 מתגים לדוד + 4 דונגלים"></label>
+                        <div class="wide muted small" id="ex-note"></div>
+                        <div id="ex-items" class="wide"></div>
+                        <button class="btn primary" type="submit" id="ex-save">שמירת ההוצאה</button>
+                    </form>
+                </div>
+                <div class="card"><div class="card-head"><h2>הוצאות</h2><span class="muted small" id="ex-count"></span></div><div id="ex-list"></div></div>
             </section>
 
             <!-- לקוחות -->
@@ -366,6 +404,7 @@
     <script src="js/wa-biz.js?v=202612111400"></script>
     <script src="js/admin.js?v=202612121900"></script>
     <script src="js/admin-wa.js?v=202612072030"></script>
+    <script src="js/expenses.js?v=202612122330"></script>
     <script src="js/admin-push.js?v=202612071930"></script>
 </body>
 </html>
