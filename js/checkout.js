@@ -146,7 +146,7 @@
         const s = E.settings;
         document.title = `סל וקופה | ${s.storeName}`;
         if (!items().length) { renderEmpty(); return; }
-        $('#delivery-note').textContent = s.deliveryTime && !/^\[/.test(s.deliveryTime) ? `${s.deliveryTime} ימי עסקים, בכפוף למלאי${s.shippingCarrier ? ` · ${s.shippingCarrier}` : ''}` : `חינם בהזמנה מעל ${money(s.freeShippingFrom)}`;
+        $('#delivery-note').textContent = s.deliveryTime && !/^\[/.test(s.deliveryTime) ? `${s.deliveryTime} ימי עסקים, בכפוף למלאי` : `חינם בהזמנה מעל ${money(s.freeShippingFrom)}`;
         if (s.cardPayments) { $('#pay-card-choice').hidden = false; $('input[name="pay"][value="card"]').checked = true; }
         else {
             // מנהל מחובר רואה את האשראי גם כשהוא כבוי ללקוחות, כדי לבדוק את התהליך
