@@ -207,6 +207,7 @@
                 <a class="btn small" target="_blank" rel="noopener" href="${esc(waLink(o.phone, `היי ${o.customer_name}, לגבי הזמנה ${o.order_number} מ-Elyashop`))}">💬 וואטסאפ ללקוח</a>
                 <button type="button" class="btn small primary" data-compose>✉️ הודעה ללקוח</button>
                 <a class="btn small" href="slip?ids=${o.id}" target="_blank">🖨️ תעודת משלוח</a>
+                ${o.delivery === 'pickup' ? '' : `<a class="btn small" href="https://shipper-global.com/" target="_blank" rel="noopener">📦 משלוח ב-Shipper</a>`}
                 <button type="button" class="btn small" data-edit-order>✏️ עריכת הזמנה</button>
                 <input data-notes placeholder="הערה פנימית" value="${esc(o.admin_notes || '')}" style="flex:1;min-width:160px">
             </div>
