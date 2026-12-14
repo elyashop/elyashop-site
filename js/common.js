@@ -8,7 +8,7 @@
         { id: 'lighting', name: 'מתגי תאורה', img: 'images/categories/lighting.jpg' },
         { id: 'shutters', name: 'תריסים', img: 'images/categories/shutters.jpg' },
         { id: 'boiler', name: 'דוד ושקעים', img: 'images/categories/boiler.jpg' },
-        { id: 'shabbat', name: 'שבת וחיישנים', img: 'images/categories/shabbat.jpg' }
+        { id: 'shabbat', name: 'חיישנים ואביזרים', img: 'images/categories/shabbat.jpg' }
     ];
     const COLOR_HEX = { 'לבן': '#FFFFFF', 'שחור': '#1E1E1E' };
     const NO_IMG = 'images/placeholder.svg';
