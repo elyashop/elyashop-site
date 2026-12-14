@@ -1368,7 +1368,7 @@
     }));
 
     const SETTING_KEYS = ['storeName', 'siteUrl', 'whatsapp', 'whatsappDisplay', 'email', 'notifyEmail', 'mailFrom', 'hours', 'shippingCost', 'freeShippingFrom',
-        'deliveryTime', 'pickupAddress', 'pickupAddressPrivate', 'warranty', 'returnDays', 'lowStockThreshold', 'reviewCouponPercent', 'reviewCouponDays', 'businessName', 'businessId', 'businessAddress', 'businessType', 'accessibilityCoordinator', 'policiesUpdated'];
+        'deliveryTime', 'shippingCarrier', 'pickupAddress', 'pickupAddressPrivate', 'warranty', 'returnDays', 'lowStockThreshold', 'reviewCouponPercent', 'reviewCouponDays', 'businessName', 'businessId', 'businessAddress', 'businessType', 'accessibilityCoordinator', 'policiesUpdated'];
     function renderSettings() {
         SETTING_KEYS.forEach(k => { $('#s-' + k).value = state.settings[k] ?? ''; });
         $('#s-pickupEnabled').checked = !!state.settings.pickupEnabled;
