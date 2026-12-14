@@ -19,7 +19,7 @@
         ['installTitle', 'כותרת אזור ההתקנה'], ['installText', 'טקסט אזור ההתקנה', 'wide', 'textarea'],
         ['footerAbout', 'משפט על החנות בתחתית', 'wide']
     ];
-    const CATS = { lighting: 'מתגי תאורה', shutters: 'תריסים', boiler: 'דוד ושקעים', shabbat: 'שבת וחיישנים', other: 'אחר' };
+    const CATS = { lighting: 'מתגי תאורה', shutters: 'תריסים', boiler: 'דוד ושקעים', shabbat: 'חיישנים ואביזרים', other: 'אחר' };
 
     let state = { orders: [], products: [], content: {}, faq: [], testimonials: [], settings: {}, policies: [] };
     // לשימוש עמוד הוואטסאפ והשיווק (js/admin-wa.js)
