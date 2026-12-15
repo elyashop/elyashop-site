@@ -256,6 +256,10 @@
             $('#chat-mode').classList.add('has-web');
         }
 
+        if (window.ElyaWaRich && !window.ElyaWaRich.ready() && !renderChat._rich) {
+            renderChat._rich = true;
+            window.ElyaWaRich.load(db).then(ok => { if (ok) renderChat(); });
+        }
         const box = $('#msgs');
         const atBottom = box.scrollHeight - box.scrollTop - box.clientHeight < 80;
         let prevDay = null, html = '';
@@ -266,7 +270,7 @@
             const out = m.direction !== 'in';
             html += `<div class="msg ${out ? 'out' : 'in'} ${m.direction}">
                 ${m.direction === 'out_bot' ? '<span class="by">🤖 הבוט</span>' : ''}
-                <div class="text">${linkify(esc(m.body))}</div>
+                <div class="text">${(window.ElyaWaRich && window.ElyaWaRich.body(m, linkify)) || linkify(esc(m.body))}</div>
                 <span class="meta">${failed ? '<b class="fail">⚠️ לא נשלח</b> ' : ''}${esc(hhmm(d))}${out && !failed ? ' ✓' : ''}</span>
             </div>`;
         }

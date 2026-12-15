@@ -116,7 +116,10 @@
         if (!c) return;
         const box = $('#wa-thread');
         const draft = $('#wa-reply', box)?.value || '';
-        const { data: msgs, error } = await db.from('wa_messages').select('*').eq('phone', phone).order('id', { ascending: true }).limit(300);
+        const [{ data: msgs, error }] = await Promise.all([
+            db.from('wa_messages').select('*').eq('phone', phone).order('id', { ascending: true }).limit(300),
+            window.ElyaWaRich ? window.ElyaWaRich.load(db) : null,
+        ]);
         if (error) { if (!quiet) fail(error, 'טעינת השיחה'); return; }
         const paused = isPaused(c);
         const web = c.phone.startsWith('web:');
@@ -131,7 +134,7 @@
             <div class="wa-msgs" id="wa-msgs">${(msgs || []).map(m => `
                 <div class="wa-msg ${m.direction}">
                     ${m.direction === 'out_bot' ? '<small>🤖 הבוט</small>' : m.direction === 'out_owner' ? '<small>אתה</small>' : ''}
-                    <div class="wa-body">${esc(m.body)}</div>
+                    <div class="wa-body">${(window.ElyaWaRich && window.ElyaWaRich.body(m)) || esc(m.body)}</div>
                     <small class="muted">${esc(fmtDate(m.created_at))}${m.meta && m.meta.send_error ? ' · ⚠️ לא נשלח' : ''}</small>
                 </div>`).join('')}</div>
             <form id="wa-reply-form" class="wa-reply">

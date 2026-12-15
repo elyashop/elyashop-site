@@ -438,7 +438,8 @@ async function sendInteractive(waId: string, interactive: any, cart?: CartItem[]
   });
   const wamid = j?.messages?.[0]?.id ?? null;
   log("sent interactive", interactive?.type, waId, wamid ? "ok" : "failed");
-  const meta: Record<string, unknown> = { ...extraMeta, ...(wamid ? {} : { send_error: j?.error ?? true }) };
+  // `wa` keeps the whole message so the admin can show the picture, buttons and list as the customer sees them.
+  const meta: Record<string, unknown> = { ...extraMeta, wa: interactive, ...(wamid ? {} : { send_error: j?.error ?? true }) };
   if (cart) meta.wa_cart = cart;
   await db.from("wa_messages").insert({ phone: waId, direction: "out_bot", body: logLine(interactive), wa_message_id: wamid, meta });
 }
