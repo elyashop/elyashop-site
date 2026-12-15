@@ -45,16 +45,16 @@ export function shipFrom(settings: any): Ship {
 //   prod:<productId>  show this product's card
 //   cat:<categoryId>  list the products in a category
 //   q, q:...          the "which switch fits me" quiz (answers so far are in the id)
-//   menu | cart | checkout | clear | track | human
+//   menu | cart | checkout | clear | track | human | site
 export type Tap =
   | { action: "add" | "var" | "prod" | "cat" | "q"; arg: string }
-  | { action: "menu" | "cart" | "checkout" | "clear" | "track" | "human"; arg: "" };
+  | { action: "menu" | "cart" | "checkout" | "clear" | "track" | "human" | "site"; arg: "" };
 export function parseTap(id: string | undefined): Tap | null {
   if (!id) return null;
   if (id === "q") return { action: "q", arg: "" };
   const m = /^(add|var|prod|cat|q):(.{1,200})$/.exec(id);
   if (m) return { action: m[1] as "add", arg: m[2] };
-  if (["menu", "cart", "checkout", "clear", "track", "human"].includes(id)) return { action: id as "menu", arg: "" };
+  if (["menu", "cart", "checkout", "clear", "track", "human", "site"].includes(id)) return { action: id as "menu", arg: "" };
   return null;
 }
 
@@ -159,6 +159,15 @@ export function checkoutMessage(cart: CartItem[], known: Map<string, Found>, sit
   };
 }
 
+// A button that opens the site.
+export function siteMessage(site: string) {
+  return {
+    type: "cta_url",
+    body: { text: "כל המוצרים של Elyashop באתר, וגם שם יש סוכן חכם שעונה על שאלות 🙂" },
+    action: { name: "cta_url", parameters: { display_text: "מעבר לאתר", url: siteLink(site) } },
+  };
+}
+
 // The next-morning reminder for a cart that wasn't ordered.
 export function reminderMessage(cart: CartItem[], known: Map<string, Found>, site: string, ship: Ship, name: string) {
   const first = String(name ?? "").trim().split(/\s+/)[0] ?? "";
@@ -172,18 +181,21 @@ export function withHumanButton(text: string) {
 
 // ---------- opening menu, categories, order tracking ----------
 
+export const siteLink = (site: string) => `${site.replace(/\/$/, "")}/?utm_source=whatsapp`;
+
 export function menuMessage(site: string, hasOrders: boolean, intro: boolean) {
   const head = intro
-    ? `אפשר לקנות אצלנו בשתי דרכים:\n• כאן בווטסאפ: שואלים אותי, אני ממליץ ומכין לך סל מוכן.\n• באתר, שגם בו יש סוכן חכם: ${site.replace(/\/$/, "")}\n\n`
+    ? `אפשר לקנות אצלנו בשתי דרכים:\n• כאן בווטסאפ: שואלים אותי, אני ממליץ ומכין לך סל מוכן.\n• באתר, שגם בו יש סוכן חכם.\n\n`
     : "";
   const rows = [
     { id: "q", title: "🤔 איזה מתג מתאים לי?", description: "3 שאלות קצרות ואני ממליץ" },
     ...CATEGORIES.map((c) => ({ id: `cat:${c.id}`, title: c.name, description: "" })),
     ...(hasOrders ? [{ id: "track", title: "📦 מעקב הזמנה", description: "מה מצב ההזמנה שלי" }] : []),
+    { id: "site", title: "🌐 מעבר לאתר", description: "כל המוצרים, עם סוכן חכם באתר" },
   ].map((r) => (r.description ? r : { id: r.id, title: r.title }));
   return {
     type: "list",
-    body: { text: cut(`${head}במה אפשר לעזור? אפשר לבחור מהתפריט או פשוט לכתוב לי.`, 1024) },
+    body: { text: cut(`${head}🌐 האתר: ${siteLink(site)}\n\nבמה אפשר לעזור? אפשר לבחור מהתפריט או פשוט לכתוב לי.`, 1024) },
     action: { button: "תפריט", sections: [{ title: "Elyashop", rows }] },
   };
 }

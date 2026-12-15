@@ -8,7 +8,7 @@ import {
 } from "./logic.ts";
 import {
   addToCart, activeVariants, cartMessage, categoryList, checkoutMessage, indexVariants, logLine, menuMessage, optionList, parseTap,
-  pickOption, productCard, quizStep, reminderDue, reminderMessage, shipFrom, trackText, withHumanButton,
+  pickOption, productCard, quizStep, reminderDue, reminderMessage, shipFrom, siteMessage, trackText, withHumanButton,
   type CartItem, type Found, type Product, type Ship, type Tap,
 } from "./cart.ts";
 
@@ -318,6 +318,9 @@ async function handleTap(m: Incoming, tap: Tap, cfg: BotConfig) {
     }
     case "menu": {
       return sendInteractive(waId, menuMessage(site, (await orders()).length > 0, false));
+    }
+    case "site": {
+      return sendInteractive(waId, siteMessage(site));
     }
     case "track": {
       return reply(waId, trackText(await orders(), site));
