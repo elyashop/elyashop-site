@@ -3,7 +3,7 @@
 // Optional: WA_GRAPH_VERSION (default v23.0). The webhook verify token lives in vault as "wa_verify_token".
 import { createClient } from "npm:@supabase/supabase-js@2";
 import {
-  buildSystemPrompt, callGemini, DEFAULT_CONFIG, hmacHex, isPhoneId, isShabbat, parseModelJson, parseWebhook, safeEqual,
+  buildSystemPrompt, callGemini, DEFAULT_CONFIG, digits, hmacHex, isPhoneId, isShabbat, parseModelJson, parseWebhook, safeEqual,
   toGeminiContents, verifySignatureInput, type BotConfig, type Echo, type Event, type HistoryRow, type Incoming,
 } from "./logic.ts";
 
@@ -88,9 +88,13 @@ async function handleEcho(e: Echo) {
 
 async function handleMessage(m: Incoming) {
   if (!m.waId || !m.messageId) return;
+  const t0 = Date.now();
   const now = new Date().toISOString();
 
-  const { data: conv } = await db.from("wa_conversations").select("*").eq("phone", m.waId).maybeSingle();
+  const [{ data: conv }, cfg] = await Promise.all([
+    db.from("wa_conversations").select("*").eq("phone", m.waId).maybeSingle(),
+    loadConfig(),
+  ]);
   await db.from("wa_conversations").upsert({ phone: m.waId, name: m.name || conv?.name || null, last_customer_at: now, updated_at: now }, { onConflict: "phone" });
 
   if (m.type === "reaction") return; // a 👍 on a message needs no answer
@@ -101,8 +105,10 @@ async function handleMessage(m: Incoming) {
     .select("id").single();
   if (error || !inserted) { if (error?.code !== "23505") log("insert failed", JSON.stringify(error)); return; } // 23505 = Meta retried a message we already have
 
-  const cfg = await loadConfig();
   if (!cfg.enabled) return;
+  // מצב בדיקה: כשיש רשימת מספרי בדיקה, הבוט עונה רק להם. כל השאר נשמרים במערכת ובעל החנות עונה בעצמו.
+  const testPhones = (cfg.testPhones ?? []).map((x) => digits(String(x)));
+  if (testPhones.length && !testPhones.includes(m.waId)) { log("test mode: not answering", m.waId); return; }
 
   if (conv?.mode === "human") {
     if (conv.human_until && new Date(conv.human_until) > new Date()) return; // owner is handling this chat
@@ -110,32 +116,32 @@ async function handleMessage(m: Incoming) {
   }
   if (cfg.pauseOnShabbat && isShabbat(new Date())) return;
 
-  // People often send several short messages in a row: wait, and answer only the last one.
-  await sleep(4000);
+  // People often send several short messages in a row: wait a moment, and answer only the last one.
+  // Meanwhile show "read" + "typing…" right away (not awaited here, so it doesn't delay the answer).
+  const typing = markReadAndType(m.messageId).catch(() => {});
+  await sleep(1500);
   const { data: latest } = await db.from("wa_messages").select("id").eq("phone", m.waId).eq("direction", "in")
     .order("id", { ascending: false }).limit(1).single();
-  if (latest && latest.id !== inserted.id) return;
+  if (latest && latest.id !== inserted.id) { await typing; return; }
 
-  await markReadAndType(m.messageId);
-
-  // Stay inside Meta's free monthly allowance.
+  // Load everything the answer needs in one go (this used to run one after the other).
   const monthStart = new Date(); monthStart.setUTCDate(1); monthStart.setUTCHours(0, 0, 0, 0);
-  const { count } = await db.from("wa_messages").select("id", { count: "exact", head: true })
-    .eq("direction", "out_bot").gte("created_at", monthStart.toISOString());
-  if ((count ?? 0) >= cfg.monthlyReplyCap) {
-    log("monthly cap reached", count);
-    await reply(m.waId, cfg.capReachedMessage);
-    await handoff(m, cfg, "הבוט הגיע למכסת ההודעות החודשית שהוגדרה, צריך לענות ידנית", bodyForLog);
-    return;
-  }
-
-  const [settingsRes, productsRes, ordersRes, historyRes] = await Promise.all([
+  const [capRes, settingsRes, productsRes, ordersRes, historyRes] = await Promise.all([
+    db.from("wa_messages").select("id", { count: "exact", head: true }).eq("direction", "out_bot").gte("created_at", monthStart.toISOString()),
     db.from("site_config").select("key,value").in("key", ["settings", "faq", "policies"]),
     db.from("products").select("id,name,description,features,specs,sort_order,product_variants(option,price,compare_at_price,active,sort_order)").eq("active", true).order("sort_order"),
     isPhoneId(m.waId) ? db.rpc("_wa_customer_orders", { p_wa_id: m.waId }) : Promise.resolve({ data: [] }),
     db.from("wa_messages").select("direction,body,created_at").eq("phone", m.waId)
       .gte("created_at", new Date(Date.now() - 7 * 86400_000).toISOString()).order("id", { ascending: false }).limit(20),
   ]);
+  // Stay inside Meta's free monthly allowance.
+  if ((capRes.count ?? 0) >= cfg.monthlyReplyCap) {
+    log("monthly cap reached", capRes.count);
+    await reply(m.waId, cfg.capReachedMessage);
+    await handoff(m, cfg, "הבוט הגיע למכסת ההודעות החודשית שהוגדרה, צריך לענות ידנית", bodyForLog);
+    await typing;
+    return;
+  }
   const cfgMap = Object.fromEntries((settingsRes.data ?? []).map((r: any) => [r.key, r.value]));
   const nowText = new Intl.DateTimeFormat("he-IL", { timeZone: "Asia/Jerusalem", weekday: "long", day: "numeric", month: "numeric", year: "numeric", hour: "2-digit", minute: "2-digit" }).format(new Date());
 
@@ -158,19 +164,22 @@ async function handleMessage(m: Incoming) {
     if (media) contents[contents.length - 1].parts.push({ inlineData: { mimeType: (m.mimeType || media.mime).split(";")[0], data: media.b64 } });
   }
 
-  log("asking AI", m.messageId, "history", contents.length);
+  log("asking AI", m.messageId, "history", contents.length, "after", Date.now() - t0, "ms");
   const ai = await askGemini(cfg, system, contents);
   log("AI answered", !!ai, ai?.handoff ?? "");
   if (!ai || !ai.reply) {
     await reply(m.waId, cfg.handoffMessage);
     await handoff(m, cfg, "הבוט לא הצליח לענות (תקלה בחיבור ל-AI)", bodyForLog);
+    await typing;
     return;
   }
   if (ai.transcript && !m.text) {
     await db.from("wa_messages").update({ body: `${bodyForLog} ${ai.transcript}` }).eq("id", inserted.id);
   }
   await reply(m.waId, ai.reply);
+  log("answered in", Date.now() - t0, "ms");
   if (ai.handoff) await handoff(m, cfg, ai.reason || "הבוט ביקש עזרה", ai.transcript || bodyForLog);
+  await typing; // let the "typing…" call finish before the function ends (it is never waited on before answering)
 }
 
 async function handoff(m: Incoming, cfg: BotConfig, reason: string, lastText: string) {

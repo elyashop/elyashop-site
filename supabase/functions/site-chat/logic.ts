@@ -25,6 +25,7 @@ export type BotConfig = {
   handoffMessage: string;
   capReachedMessage: string;
   productUrl?: string;     // e.g. "https://www.elyashop.net/product/{id}"
+  testPhones?: string[];   // test mode: when set, the bot answers only these numbers
 };
 
 export const DEFAULT_CONFIG: BotConfig = {
@@ -196,7 +197,7 @@ ${cfg.productUrl ? "- כשאתה ממליץ על מוצר מסוים או כשה
 - ביטול עסקה: עד ${known("returnDays")} יום מקבלת המוצר לפי חוק הגנת הצרכן. אחריות: ${known("warranty")}.
 - אימייל: ${known("email")}
 
-מוצרים (המחירים בשקלים, והם המחיר הסופי לתשלום — אין שום תוספת):
+מוצרים (המחירים בשקלים וכוללים מע"מ):
 ${productLines}
 
 שאלות נפוצות:
