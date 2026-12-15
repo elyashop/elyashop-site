@@ -32,7 +32,23 @@
         waLink(text) {
             return 'https://wa.me/' + String(E.settings.whatsapp).replace(/\D/g, '') + (text ? '?text=' + encodeURIComponent(text) : '');
         },
-        track(ev, p) { try { if (window.gtag) window.gtag('event', ev, p); } catch (e) { /* ignore */ } },
+        track(ev, p) {
+            try { if (window.gtag) window.gtag('event', ev, p); } catch (e) { /* ignore */ }
+            // Meta Pixel: אותם אירועים בשמות של Meta
+            try {
+                const fb = { view_item: 'ViewContent', add_to_cart: 'AddToCart', begin_checkout: 'InitiateCheckout', purchase: 'Purchase' }[ev];
+                if (!fb || !window.fbq || !p) return;
+                const items = p.items || [];
+                const d = { currency: p.currency || 'ILS', value: Number(p.value) || 0, content_type: 'product' };
+                if (items.length) {
+                    d.content_ids = items.map(i => String(i.item_id));
+                    d.contents = items.map(i => ({ id: String(i.item_id), quantity: i.quantity || 1, item_price: i.price }));
+                    d.num_items = items.reduce((n, i) => n + (i.quantity || 1), 0);
+                }
+                if (ev === 'purchase' && p.transaction_id) window.fbq('track', fb, d, { eventID: String(p.transaction_id) });
+                else window.fbq('track', fb, d);
+            } catch (e) { /* ignore */ }
+        },
         toast(html, ms = 2600) {
             let t = E.$('#toast');
             if (!t) { t = document.createElement('div'); t.id = 'toast'; t.className = 'toast'; t.setAttribute('role', 'status'); document.body.appendChild(t); }
