@@ -1294,11 +1294,12 @@
             <div class="card" data-review="${r.id}" style="${r.approved ? '' : 'border-right:5px solid #ed8936'}">
                 <div class="order-head">
                     <div><strong>${'★'.repeat(r.rating)}${'☆'.repeat(5 - r.rating)}</strong> · ${esc(r.display_name)}${r.city ? ' · ' + esc(r.city) : ''} <span class="muted small">${esc(fmtDate(r.created_at))}${num.get(r.order_id) ? ' · ' + esc(num.get(r.order_id)) : ''}${r.coupon_code ? ' · קופון ' + esc(r.coupon_code) : ''}</span></div>
-                    <span class="badge">${r.approved ? 'מוצגת באתר' : 'ממתינה לאישור'}</span>
+                    <span class="badge">${r.edit_open ? 'ממתינה לעדכון מהלקוח' : r.approved ? 'מוצגת באתר' : 'ממתינה לאישור'}</span>
                 </div>
                 <p style="margin:.6rem 0">${esc(r.text)}</p>
                 <div class="order-actions">
                     <button type="button" class="btn small ${r.approved ? '' : 'primary'}" data-approve="${r.approved ? 0 : 1}">${r.approved ? 'הסתרה מהאתר' : '✓ אישור והצגה באתר'}</button>
+                    ${(r.order_id || r.contact_phone) && r.coupon_code ? `<button type="button" class="btn small" data-reopen-review>${r.edit_open ? 'העתקת ההודעה שוב' : 'בקשת עדכון מהלקוח'}</button>` : ''}
                     <button type="button" class="btn small danger" data-del-review>מחיקה</button>
                 </div>
             </div>`).join('') : '<p class="muted">עדיין אין ביקורות. הן יגיעו מהקוד שבתעודת המשלוח.</p>';
@@ -1330,6 +1331,30 @@
             const { error } = await db.from('reviews').update({ approved: e.target.closest('[data-approve]').dataset.approve === '1' }).eq('id', id);
             if (error) return fail(error, 'עדכון ביקורת');
             await loadReviews(); toast('נשמר');
+        } else if (e.target.closest('[data-reopen-review]')) {
+            // פותח מחדש את קישור הביקורת: הלקוח מעדכן את אותה ביקורת, בלי קופון חדש
+            const r = (state.reviews || []).find(x => x.id === id);
+            let num = '', token = '', fullName = '';
+            const o = r && r.order_id && state.orders.find(x => x.id === r.order_id);
+            if (o) { num = o.order_number; token = o.review_token; fullName = o.customer_name; }
+            else if (r && r.contact_phone) {
+                const { data: c } = await db.from('contacts').select('name,review_token').eq('phone', r.contact_phone).maybeSingle();
+                if (c) { num = 'C'; token = c.review_token; fullName = c.name; }
+            }
+            if (!token) return toast('לא מצאתי את הלקוח של הביקורת', true);
+            if (!r.edit_open) {
+                const { error } = await db.from('reviews').update({ edit_open: true, approved: false }).eq('id', id);
+                if (error) return fail(error, 'פתיחת הביקורת לעדכון');
+            }
+            const site = String((state.settings || {}).siteUrl || 'https://www.elyashop.net').replace(/\/$/, '');
+            const link = `${site}/review?o=${encodeURIComponent(num)}&k=${encodeURIComponent(token)}`;
+            const name = String(fullName || r.display_name || '').split(' ')[0];
+            const msg = `היי${name ? ' ' + name : ''}, תודה רבה על הביקורת 🙏\n` +
+                `נשמח מאוד אם תוסיף משפט או שניים על המוצר ועל החוויה שלך, זה ממש עוזר ללקוחות אחרים להחליט.\n` +
+                `אפשר לעדכן כאן (הקופון שקיבלת נשאר בתוקף):\n${link}\n\nתודה, ${(state.settings || {}).storeName || 'Elyashop'}`;
+            try { await navigator.clipboard.writeText(msg); toast('הביקורת נפתחה לעדכון, וההודעה הועתקה'); }
+            catch (_) { prompt('העתיקו את ההודעה:', msg); }
+            await loadReviews();
         } else if (e.target.closest('[data-del-review]') && confirm('למחוק את הביקורת? הקופון של הלקוח יישאר בתוקף.')) {
             const { error } = await db.from('reviews').delete().eq('id', id);
             if (error) return fail(error, 'מחיקת ביקורת');
