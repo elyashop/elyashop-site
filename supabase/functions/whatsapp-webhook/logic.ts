@@ -25,6 +25,7 @@ export type BotConfig = {
   handoffMessage: string;
   capReachedMessage: string;
   productUrl?: string;     // e.g. "https://www.elyashop.net/product/{id}"
+  testPhones?: string[];   // test mode: when set, the bot answers only these numbers
 };
 
 export const DEFAULT_CONFIG: BotConfig = {

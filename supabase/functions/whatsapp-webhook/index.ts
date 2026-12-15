@@ -3,7 +3,7 @@
 // Optional: WA_GRAPH_VERSION (default v23.0). The webhook verify token lives in vault as "wa_verify_token".
 import { createClient } from "npm:@supabase/supabase-js@2";
 import {
-  buildSystemPrompt, callGemini, DEFAULT_CONFIG, hmacHex, isPhoneId, isShabbat, parseModelJson, parseWebhook, safeEqual,
+  buildSystemPrompt, callGemini, DEFAULT_CONFIG, digits, hmacHex, isPhoneId, isShabbat, parseModelJson, parseWebhook, safeEqual,
   toGeminiContents, verifySignatureInput, type BotConfig, type Echo, type Event, type HistoryRow, type Incoming,
 } from "./logic.ts";
 
@@ -103,6 +103,9 @@ async function handleMessage(m: Incoming) {
 
   const cfg = await loadConfig();
   if (!cfg.enabled) return;
+  // מצב בדיקה: כשיש רשימת מספרי בדיקה, הבוט עונה רק להם. כל השאר נשמרים במערכת ובעל החנות עונה בעצמו.
+  const testPhones = (cfg.testPhones ?? []).map((x) => digits(String(x)));
+  if (testPhones.length && !testPhones.includes(m.waId)) { log("test mode: not answering", m.waId); return; }
 
   if (conv?.mode === "human") {
     if (conv.human_until && new Date(conv.human_until) > new Date()) return; // owner is handling this chat
