@@ -73,7 +73,9 @@ async function recordStatuses(raw: string) {
       for (const s of c?.value?.statuses ?? []) {
         log("status", s.status, s.id, s.errors ? JSON.stringify(s.errors).slice(0, 500) : "");
         if (s.status === "failed") {
-          await db.from("wa_messages").update({ meta: { status: "failed", send_error: s.errors?.[0] ?? true } }).eq("wa_message_id", s.id);
+          // Keep what the message already carries (its cart, buttons) and add the failure to it.
+          const { data: row } = await db.from("wa_messages").select("meta").eq("wa_message_id", s.id).maybeSingle();
+          await db.from("wa_messages").update({ meta: { ...(row?.meta ?? {}), status: "failed", send_error: s.errors?.[0] ?? true } }).eq("wa_message_id", s.id);
         }
       }
     }
