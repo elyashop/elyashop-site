@@ -185,12 +185,18 @@
         if (d.startsWith('0')) d = '972' + d.slice(1);
         return 'https://wa.me/' + d + (text ? '?text=' + encodeURIComponent(text) : '');
     }
+    // מאיפה הגיע הלקוח (נשמר באתר כשמגיעים ממודעת Meta)
+    function srcPill(o) {
+        if (!o.source) return '';
+        if (o.source === 'meta') return '<span class="pill src-meta" title="הלקוח הגיע מלחיצה על מודעה בפייסבוק או באינסטגרם">📣 מטא</span>';
+        return `<span class="badge" title="מקור הגעה">${esc(o.source)}</span>`;
+    }
     function orderHtml(o, compact) {
         return `
         <div class="order s-${esc(o.status)}" data-id="${o.id}">
             <div class="order-head">
                 <div><strong>${esc(o.order_number)}</strong> · ${esc(o.customer_name)} · <span class="muted">${esc(fmtDate(o.created_at))}</span></div>
-                <div><strong>${esc(money(o.total))}</strong> <span class="pill ${esc(o.status)}">${esc(STATUS[o.status])}</span> ${payPill(o)}</div>
+                <div><strong>${esc(money(o.total))}</strong> <span class="pill ${esc(o.status)}">${esc(STATUS[o.status])}</span> ${payPill(o)} ${srcPill(o)}</div>
             </div>
             ${compact ? '' : `
             <ul class="order-items">
@@ -649,7 +655,7 @@
             ['שם', o => o.customer_name], ['טלפון', o => o.phone], ['אימייל', o => o.email || ''],
             ['משלוח', o => o.delivery === 'pickup' ? 'איסוף עצמי' : o.address],
             ['פריטים', o => o.items.map(i => `${i.name} (${i.option}) x${i.qty}`).join(' | ')],
-            ['סכום פריטים', o => o.items_total], ['הנחה', o => o.discount], ['קופון', o => o.coupon_code || ''],
+            ['סכום פריטים', o => o.items_total], ['הנחה', o => o.discount], ['קופון', o => o.coupon_code || ''], ['מקור', o => o.source === 'meta' ? 'מטא' : (o.source || '')],
             ['דמי משלוח', o => o.shipping], ['סה"כ', o => o.total], ['מספר מעקב', o => o.tracking_number || ''], ['הערות', o => o.notes || '']];
         const cell = v => { const t = String(v ?? ''); return /[",\n]/.test(t) ? '"' + t.replace(/"/g, '""') + '"' : t; };
         const csv = '\ufeff' + [cols.map(c => c[0]).join(','), ...list.map(o => cols.map(c => cell(c[1](o))).join(','))].join('\r\n');

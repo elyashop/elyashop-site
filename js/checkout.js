@@ -79,7 +79,8 @@
         const d = delivery();
         const c = {
             name: $('#f-name').value.trim(), phone: $('#f-phone').value.trim(), email: $('#f-email').value.trim(),
-            delivery: d, city: $('#f-city').value.trim(), street: $('#f-street').value.trim(), notes: $('#f-notes').value.trim()
+            delivery: d, city: $('#f-city').value.trim(), street: $('#f-street').value.trim(), notes: $('#f-notes').value.trim(),
+            source: E.source()
         };
         const fail = (m, el) => { err.textContent = m; if (el) { el.focus(); el.setAttribute('aria-invalid', 'true'); } };
         $$('[aria-invalid]').forEach(x => x.removeAttribute('aria-invalid'));

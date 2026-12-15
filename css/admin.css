@@ -124,6 +124,7 @@ a { color: var(--green); }
 .pill { display: inline-block; padding: .12rem .65rem; border-radius: 20px; font-size: .78rem; font-weight: 700; white-space: nowrap; }
 .pill.new { background: var(--honey-s); color: #8A5A0B; } .pill.confirmed { background: var(--blue-s); color: var(--blue); }
 .pill.paid { background: var(--green-s); color: var(--green-d); } .pill.shipped { background: var(--purple-s); color: var(--purple); }
+.pill.src-meta { background: #E7EEFC; color: #1D4FB8; }
 .pill.delivered { background: #E3F2EA; color: #1E5B3B; } .pill.cancelled { background: #EEE; color: #666; }
 .badge { display: inline-block; padding: .12rem .65rem; border-radius: 20px; font-size: .78rem; font-weight: 700; background: #F1EEE7; }
 

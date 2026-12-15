@@ -14,6 +14,17 @@
     const NO_IMG = 'images/placeholder.svg';
     const IMG_ERR = `onerror="this.onerror=null;this.src='${NO_IMG}'"`;
 
+    // מקור הגעה: לחיצה על מודעת Meta מוסיפה fbclid לקישור. נשמר 30 יום ומצורף להזמנה (לא מוצג ללקוח)
+    const SRC_KEY = 'elyashop_src_v1', SRC_DAYS = 30;
+    try {
+        const q = new URLSearchParams(location.search);
+        const u = (q.get('utm_source') || '').toLowerCase();
+        let src = null;
+        if (q.get('fbclid') || /^(meta|facebook|fb|instagram|ig)$/.test(u)) src = 'meta';
+        else if (u) src = u.replace(/[^a-z0-9_.-]/g, '').slice(0, 40) || null;
+        if (src) localStorage.setItem(SRC_KEY, JSON.stringify({ src, at: Date.now() }));
+    } catch (e) { /* ignore */ }
+
     const E = {
         db, CATEGORIES, COLOR_HEX, NO_IMG, IMG_ERR,
         settings: { storeName: 'Elyashop', whatsapp: '972796948073', whatsappDisplay: '079-694-8073',
@@ -26,6 +37,13 @@
         esc: s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])),
         money(n) { return '₪' + (Math.round(Number(n) * 100) / 100).toLocaleString('he-IL'); },
         param: k => new URLSearchParams(location.search).get(k),
+        source() {
+            try {
+                const o = JSON.parse(localStorage.getItem(SRC_KEY) || 'null');
+                if (o && o.src && Date.now() - o.at < SRC_DAYS * 864e5) return o.src;
+            } catch (e) { /* ignore */ }
+            return null;
+        },
         // כתובת יפה לכל מוצר: /products/<id>/
         productUrl: (id, v) => 'products/' + encodeURIComponent(id) + '/' + (v ? '?v=' + encodeURIComponent(v) : ''),
         fill(tpl) { return String(tpl || '').replace(/\{(\w+)\}/g, (m, k) => E.settings[k] ?? m); },
