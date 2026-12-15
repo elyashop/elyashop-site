@@ -7,6 +7,7 @@ export type Incoming = {
   messageId: string;
   type: string;            // text | audio | image | interactive | button | ...
   text: string;            // text, caption, or button title ("" if none)
+  replyId?: string;        // id of the button or list row the customer tapped
   mediaId?: string;
   mimeType?: string;
 };
@@ -25,6 +26,7 @@ export type BotConfig = {
   handoffMessage: string;
   capReachedMessage: string;
   productUrl?: string;     // e.g. "https://www.elyashop.net/product/{id}"
+  testPhones?: string[];   // test mode: when set, the bot answers only these numbers
 };
 
 export const DEFAULT_CONFIG: BotConfig = {
@@ -66,17 +68,20 @@ export function parseWebhook(body: any): Event[] {
           let text = "";
           let mediaId: string | undefined;
           let mimeType: string | undefined;
+          let replyId: string | undefined;
           switch (m.type) {
             case "text": text = m.text?.body ?? ""; break;
             case "button": text = m.button?.text ?? ""; break;
             case "interactive":
-              text = m.interactive?.button_reply?.title ?? m.interactive?.list_reply?.title ?? ""; break;
+              text = m.interactive?.button_reply?.title ?? m.interactive?.list_reply?.title ?? "";
+              replyId = m.interactive?.button_reply?.id ?? m.interactive?.list_reply?.id;
+              break;
             case "audio": mediaId = m.audio?.id; mimeType = m.audio?.mime_type; break;
             case "image": mediaId = m.image?.id; mimeType = m.image?.mime_type; text = m.image?.caption ?? ""; break;
             case "video": text = m.video?.caption ?? ""; break;
             case "document": text = m.document?.caption ?? ""; break;
           }
-          out.push({ kind: "message", waId, name: names.get(waId) ?? "", messageId: m.id, type: m.type, text, mediaId, mimeType });
+          out.push({ kind: "message", waId, name: names.get(waId) ?? "", messageId: m.id, type: m.type, text, replyId, mediaId, mimeType });
         }
       } else if (change?.field === "smb_message_echoes") {
         // Coexistence: a message the owner sent from the WhatsApp Business app.
