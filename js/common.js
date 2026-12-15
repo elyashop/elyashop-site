@@ -135,8 +135,6 @@
                             ${nav}
                             <a href="match"${active === 'match' ? ' aria-current="page"' : ''}>איזה מתג מתאים לי?</a>
                             <a href="./#install"${active === 'install' ? ' aria-current="page"' : ''}>איך מתקינים</a>
-                            <a href="page?p=about"${active === 'about' ? ' aria-current="page"' : ''}>אודות</a>
-                            <a href="page?p=contact"${active === 'contact' ? ' aria-current="page"' : ''}>צור קשר</a>
                         </nav>
                         <div class="header-actions">
                             <a class="icon-btn bot-btn" href="${E.esc(E.waLink('היי, יש לי שאלה'))}" target="_blank" rel="noopener" data-open-chat aria-label="הסוכן החכם" title="הסוכן החכם">
