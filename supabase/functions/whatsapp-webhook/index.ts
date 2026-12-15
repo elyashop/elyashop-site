@@ -7,8 +7,9 @@ import {
   toGeminiContents, verifySignatureInput, type BotConfig, type Echo, type Event, type HistoryRow, type Incoming,
 } from "./logic.ts";
 import {
-  addToCart, activeVariants, cartMessage, checkoutMessage, indexVariants, logLine, optionList, parseTap, productCard,
-  type CartItem, type Found, type Product, type Tap,
+  addToCart, activeVariants, cartMessage, categoryList, checkoutMessage, indexVariants, logLine, menuMessage, optionList, parseTap,
+  pickOption, productCard, quizStep, reminderDue, reminderMessage, shipFrom, trackText, withHumanButton,
+  type CartItem, type Found, type Product, type Ship, type Tap,
 } from "./cart.ts";
 
 const env = (k: string) => Deno.env.get(k) ?? "";
@@ -34,6 +35,15 @@ Deno.serve(async (req) => {
     return new Response("ok", { status: 200 });
   }
   if (req.method !== "POST") return new Response("method not allowed", { status: 405 });
+
+  // The morning cart reminder: called by the database's scheduler with the shared push key, not by Meta.
+  const pushKey = req.headers.get("x-push-key");
+  if (pushKey) {
+    const { data: key } = await db.rpc("_push_secret", { p_name: "push_key" });
+    if (!key || !safeEqual(String(key), pushKey)) return new Response("forbidden", { status: 403 });
+    const sent = await sendCartReminders().catch((err) => { log("reminders failed", String(err?.stack ?? err)); return -1; });
+    return new Response(JSON.stringify({ sent }), { status: 200, headers: { "Content-Type": "application/json" } });
+  }
 
   const raw = await req.text();
   const secret = env("WA_APP_SECRET");
@@ -141,7 +151,7 @@ async function handleMessage(m: Incoming) {
     return;
   }
 
-  if (tap) return handleTap(m.waId, tap, cfg);
+  if (tap) return handleTap(m, tap, cfg);
 
   const [settingsRes, productsRes, ordersRes, historyRes] = await Promise.all([
     db.from("site_config").select("key,value").in("key", ["settings", "faq", "policies"]),
@@ -165,13 +175,19 @@ async function handleMessage(m: Incoming) {
   });
   const products = (productsRes.data ?? []) as Product[];
   const site = siteOf(cfgMap.settings);
+  const ship = shipFrom(cfgMap.settings);
+  const history = ((historyRes.data ?? []) as HistoryRow[]).reverse();
+  const firstContact = history.filter((h) => h.direction === "in").length <= 1;
   const shopping = `
 
 כפתורים, כרטיסי מוצר וסל קניות בוואטסאפ:
 - כרטיסי מוצר: כשאתה ממליץ על מוצר אחד או כמה (או כשהלקוח מבקש לראות מוצרים), החזר בשדה show את מזהי המוצרים (product_id) מהרשימה למטה, עד 3, לפי סדר ההתאמה. הלקוח יקבל אחרי התשובה שלך כרטיס לכל מוצר, עם תמונה, מחיר, קישור וכפתור "הוספה לסל" — לכן כשיש show אל תכתוב בטקסט את קישורי המוצרים.
 - סל קניות: אתה יכול להוסיף מוצרים לסל של הלקוח. עשה זאת רק כשהלקוח ביקש או אישר מפורשות ("תוסיף לי", "אני רוצה לקנות", "כן"), וכשברור איזו אפשרות וכמה. אם חסר משהו (למשל צבע או מספר מתגים) — שאל קודם. החזר בשדה cart את המזהים מהרשימה למטה בלבד. אחרי התשובה שלך הלקוח יקבל את סיכום הסל עם כפתור לסיום ההזמנה, לכן אל תכתוב קישור לעמוד התשלום ואל תחשב סכומים בעצמך.
 - הלקוח משלים את ההזמנה ואת הפרטים בעצמו באתר. אל תבקש כתובת או פרטי תשלום.
-- השדות show ו-cart הם נוספים ל-JSON; אם אין צורך, החזר אותם ריקים.
+- menu: החזר true כשהלקוח מבקש תפריט, אפשרויות, או לא יודע ממה להתחיל. הוא יקבל אחרי התשובה שלך תפריט עם כפתורים.
+- quiz: החזר true כשהלקוח רוצה עזרה לבחור מתג או מוצר ולא ברור מה מתאים לו. הוא יקבל שאלון קצר עם כפתורים (מה רוצים לשלוט, כמה לחצנים, צבע).
+- offer_human: החזר true רק כשאתה לא בטוח שעזרת: שאלה שאין לך עליה מידע, תלונה, בעיה בהתקנה או במוצר שכבר נקנה, או כשהלקוח נשמע מתוסכל. אז תופיע מתחת לתשובה שלך כפתור "לדבר עם נציג". בכל מקרה אחר החזר false. אם ברור שצריך נציג עכשיו, השתמש ב-handoff כרגיל.
+- השדות show, cart, menu, quiz ו-offer_human הם נוספים ל-JSON; אם אין צורך, החזר אותם ריקים או false.
 
 מזהי מוצרים לכרטיסים (product_id = שם):
 ${products.map((p) => `${p.id} = ${p.name}`).join("\n")}
@@ -179,7 +195,6 @@ ${products.map((p) => `${p.id} = ${p.name}`).join("\n")}
 מזהים לסל (variant_id = מוצר · אפשרות · מחיר):
 ${products.flatMap((p) => activeVariants(p).map((v) => `${v.id} = ${p.name} · ${v.option} · ₪${v.price}`)).join("\n")}`;
 
-  const history = ((historyRes.data ?? []) as HistoryRow[]).reverse();
   const contents: any[] = toGeminiContents(history);
 
   // Voice notes and photos: hand the media itself to the model.
@@ -199,8 +214,14 @@ ${products.flatMap((p) => activeVariants(p).map((v) => `${v.id} = ${p.name} · $
   if (ai.transcript && !m.text) {
     await db.from("wa_messages").update({ body: `${bodyForLog} ${ai.transcript}` }).eq("id", inserted.id);
   }
-  await reply(m.waId, ai.reply);
-  if (ai.handoff) { await handoff(m, cfg, ai.reason || "הבוט ביקש עזרה", ai.transcript || bodyForLog); return; }
+  if (ai.handoff) {
+    await reply(m.waId, ai.reply);
+    await handoff(m, cfg, ai.reason || "הבוט ביקש עזרה", ai.transcript || bodyForLog);
+    return;
+  }
+  // "Talk to a person" only when the bot isn't sure it helped, never on every message.
+  if (ai.offer_human) await sendInteractive(m.waId, withHumanButton(ai.reply));
+  else await reply(m.waId, ai.reply);
 
   // The AI may add to the cart (when the customer asked) or show product cards.
   const known = indexVariants(products);
@@ -208,20 +229,27 @@ ${products.flatMap((p) => activeVariants(p).map((v) => `${v.id} = ${p.name} · $
   if (adds.length) {
     const before = await loadCart(m.waId);
     const cart = addToCart(before, adds, known);
-    await sendInteractive(m.waId, cartMessage(cart, known, adds.length === 1 ? known.get(String(adds[0].variant_id)) : undefined), cart);
+    await sendInteractive(m.waId, cartMessage(cart, known, ship, adds.length === 1 ? known.get(String(adds[0].variant_id)) : undefined), cart);
     return;
   }
+  if (ai.quiz) { await sendInteractive(m.waId, (quizStep("") as any).interactive); return; }
   const ids = new Set(products.map((p) => String(p.id)));
   const show = [...new Set((ai.show ?? []).map(String))].filter((id) => ids.has(id)).slice(0, 3);
   if (show.length) {
     const hasCart = (await loadCart(m.waId)).length > 0;
     for (const id of show) await sendInteractive(m.waId, productCard(products.find((p) => String(p.id) === id)!, site, productUrlOf(cfg, site), hasCart));
+    return;
+  }
+  // First message in a week, or the customer asked for options: the menu (tracking only for existing customers).
+  if (firstContact || ai.menu) {
+    const hasOrders = Array.isArray(ordersRes.data) && ordersRes.data.length > 0;
+    await sendInteractive(m.waId, menuMessage(site, hasOrders, firstContact));
   }
 }
 
 // ---------- shopping by buttons ----------
 
-const PRODUCT_COLS = "id,name,description,features,specs,sort_order,image_url,images,product_variants(id,option,price,compare_at_price,active,sort_order,image_url)";
+const PRODUCT_COLS = "id,name,description,category,features,specs,sort_order,image_url,images,product_variants(id,option,price,compare_at_price,active,sort_order,image_url)";
 const siteOf = (settings: any) => String(settings?.siteUrl || "https://www.elyashop.net").replace(/\/$/, "");
 const productUrlOf = (cfg: BotConfig, site: string) => cfg.productUrl || `${site}/products/{id}/`;
 
@@ -233,21 +261,26 @@ async function loadCart(waId: string): Promise<CartItem[]> {
   return Array.isArray(data?.meta?.wa_cart) ? data.meta.wa_cart : [];
 }
 
-async function handleTap(waId: string, tap: Tap, cfg: BotConfig) {
+async function handleTap(m: Incoming, tap: Tap, cfg: BotConfig) {
+  const waId = m.waId;
   const [{ data: s }, { data: rows }] = await Promise.all([
     db.from("site_config").select("value").eq("key", "settings").maybeSingle(),
     db.from("products").select(PRODUCT_COLS).eq("active", true).order("sort_order"),
   ]);
   const site = siteOf(s?.value);
+  const ship = shipFrom(s?.value);
   const products = (rows ?? []) as Product[];
   const known = indexVariants(products);
   const cart = await loadCart(waId);
+  const hasCart = cart.some((c) => known.has(c.variant_id));
+  const card = (p: Product, v?: Found["v"]) => sendInteractive(waId, productCard(p, site, productUrlOf(cfg, site), hasCart, v));
   const add = async (f: Found) => {
     const next = addToCart(cart, [{ variant_id: String(f.v.id), qty: 1 }], known);
-    await sendInteractive(waId, cartMessage(next, known, f), next);
+    await sendInteractive(waId, cartMessage(next, known, ship, f), next);
   };
   const gone = () => reply(waId, "המוצר הזה כבר לא זמין באתר. אפשר לשאול אותי על מוצר אחר 🙂");
   const empty = () => reply(waId, "הסל שלך ריק כרגע. אפשר לשאול אותי על כל מוצר, ואשלח לך כרטיס עם כפתור הוספה לסל 🙂");
+  const orders = async () => isPhoneId(waId) ? ((await db.rpc("_wa_customer_orders", { p_wa_id: waId })).data ?? []) as any[] : [];
 
   switch (tap.action) {
     case "add": {
@@ -261,13 +294,45 @@ async function handleTap(waId: string, tap: Tap, cfg: BotConfig) {
       const f = known.get(tap.arg);
       return f ? add(f) : gone();
     }
+    case "prod": {
+      const p = products.find((x) => String(x.id) === tap.arg);
+      return p && activeVariants(p).length ? card(p) : gone();
+    }
+    case "cat": {
+      const list = categoryList(products, tap.arg);
+      return list ? sendInteractive(waId, list) : gone();
+    }
+    case "q": {
+      const step = quizStep(tap.arg);
+      if (step.kind === "ask") return sendInteractive(waId, step.interactive);
+      const found = step.items
+        .map((it) => ({ p: products.find((x) => String(x.id) === it.productId), option: it.option }))
+        .filter((x) => x.p && activeVariants(x.p).length) as { p: Product; option?: string }[];
+      if (!found.length) {
+        const list = categoryList(products, step.fallbackCategory);
+        return list ? sendInteractive(waId, list) : gone();
+      }
+      if (step.note) await reply(waId, step.note);
+      for (const f of found) await card(f.p, pickOption(f.p, f.option));
+      return;
+    }
+    case "menu": {
+      return sendInteractive(waId, menuMessage(site, (await orders()).length > 0, false));
+    }
+    case "track": {
+      return reply(waId, trackText(await orders(), site));
+    }
+    case "human": {
+      await reply(waId, cfg.handoffMessage);
+      return handoff(m, cfg, "הלקוח לחץ על הכפתור לדבר עם נציג", "[לחץ: לדבר עם נציג]");
+    }
     case "cart": {
       const c = cart.filter((x) => known.has(x.variant_id));
-      return c.length ? sendInteractive(waId, cartMessage(c, known), c) : empty();
+      return c.length ? sendInteractive(waId, cartMessage(c, known, ship), c) : empty();
     }
     case "checkout": {
       const c = cart.filter((x) => known.has(x.variant_id));
-      return c.length ? sendInteractive(waId, checkoutMessage(c, known, site)) : empty();
+      return c.length ? sendInteractive(waId, checkoutMessage(c, known, site, ship)) : empty();
     }
     case "clear":
       await db.from("wa_messages").insert({ phone: waId, direction: "out_bot", body: "[הסל רוקן]", meta: { wa_cart: [] } });
@@ -275,8 +340,73 @@ async function handleTap(waId: string, tap: Tap, cfg: BotConfig) {
   }
 }
 
+// ---------- the next-morning cart reminder ----------
+// Called once or twice each morning by the database scheduler. It sends only at 10:00 Israel time, never on Shabbat,
+// only inside WhatsApp's free 24-hour window, once per cart, and only if no order came in since the cart was made.
+function israelClock(now: Date) {
+  const parts = Object.fromEntries(new Intl.DateTimeFormat("en-CA", {
+    timeZone: "Asia/Jerusalem", year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hourCycle: "h23",
+  }).formatToParts(now).map((x) => [x.type, x.value]));
+  const asUtc = Date.UTC(+parts.year, +parts.month - 1, +parts.day, +parts.hour, +parts.minute);
+  const offset = asUtc - Math.floor(now.getTime() / 60_000) * 60_000;
+  return { hour: +parts.hour, dayStart: new Date(Date.UTC(+parts.year, +parts.month - 1, +parts.day) - offset) };
+}
+
+const normPhone = (p: string) => digits(String(p ?? "")).replace(/^0/, "972");
+
+async function sendCartReminders(): Promise<number> {
+  const now = new Date();
+  const cfg = await loadConfig();
+  if (!cfg.enabled || isShabbat(now)) return 0;
+  const { hour, dayStart } = israelClock(now);
+  if (hour !== 10) return 0;
+
+  const { data: convs } = await db.from("wa_conversations").select("phone,name,mode,human_until,last_customer_at")
+    .gte("last_customer_at", new Date(now.getTime() - 24 * 3600_000).toISOString());
+  if (!convs?.length) return 0;
+
+  const testPhones = (cfg.testPhones ?? []).map((x) => digits(String(x)));
+  const [{ data: s }, { data: rows }] = await Promise.all([
+    db.from("site_config").select("value").eq("key", "settings").maybeSingle(),
+    db.from("products").select(PRODUCT_COLS).eq("active", true).order("sort_order"),
+  ]);
+  const site = siteOf(s?.value);
+  const ship: Ship = shipFrom(s?.value);
+  const known = indexVariants((rows ?? []) as Product[]);
+  const monthStart = new Date(); monthStart.setUTCDate(1); monthStart.setUTCHours(0, 0, 0, 0);
+  let sent = 0;
+
+  for (const c of convs) {
+    if (testPhones.length && !testPhones.includes(c.phone)) continue;
+    if (c.mode === "human" && c.human_until && new Date(c.human_until) > now) continue;
+
+    const { data: last } = await db.from("wa_messages").select("meta,created_at").eq("phone", c.phone).eq("direction", "out_bot")
+      .not("meta->wa_cart", "is", null).order("id", { ascending: false }).limit(1).maybeSingle();
+    const cart = (Array.isArray(last?.meta?.wa_cart) ? last.meta.wa_cart : []).filter((x: CartItem) => known.has(x.variant_id));
+    if (!cart.length) continue;
+    const cartAt = new Date(last!.created_at);
+    if (!reminderDue({ now, cartAt, lastCustomerAt: c.last_customer_at ? new Date(c.last_customer_at) : null, localHour: hour, localDayStart: dayStart })) continue;
+
+    const { count: reminded } = await db.from("wa_messages").select("id", { count: "exact", head: true })
+      .eq("phone", c.phone).eq("direction", "out_bot").eq("meta->>reminder", "true").gte("created_at", cartAt.toISOString());
+    if ((reminded ?? 0) > 0) continue;
+
+    const { data: ordersSince } = await db.from("orders").select("phone").gte("created_at", cartAt.toISOString());
+    if ((ordersSince ?? []).some((o: any) => normPhone(o.phone) === c.phone)) continue;
+
+    const { count } = await db.from("wa_messages").select("id", { count: "exact", head: true })
+      .eq("direction", "out_bot").gte("created_at", monthStart.toISOString());
+    if ((count ?? 0) >= cfg.monthlyReplyCap) { log("monthly cap reached, reminders stopped", count); break; }
+
+    await sendInteractive(c.phone, reminderMessage(cart, known, site, ship, c.name ?? ""), undefined, { reminder: true });
+    sent++;
+  }
+  log("cart reminders sent", sent);
+  return sent;
+}
+
 // Send an interactive message (buttons, list or link button). When `cart` is given, it becomes the chat's cart.
-async function sendInteractive(waId: string, interactive: any, cart?: CartItem[]) {
+async function sendInteractive(waId: string, interactive: any, cart?: CartItem[], extraMeta: Record<string, unknown> = {}) {
   const j = await graph(`${env("WA_PHONE_NUMBER_ID")}/messages`, {
     messaging_product: "whatsapp",
     ...(isPhoneId(waId) ? { to: waId } : { recipient: waId }),
@@ -284,7 +414,7 @@ async function sendInteractive(waId: string, interactive: any, cart?: CartItem[]
   });
   const wamid = j?.messages?.[0]?.id ?? null;
   log("sent interactive", interactive?.type, waId, wamid ? "ok" : "failed");
-  const meta: Record<string, unknown> = wamid ? {} : { send_error: j?.error ?? true };
+  const meta: Record<string, unknown> = { ...extraMeta, ...(wamid ? {} : { send_error: j?.error ?? true }) };
   if (cart) meta.wa_cart = cart;
   await db.from("wa_messages").insert({ phone: waId, direction: "out_bot", body: logLine(interactive), wa_message_id: wamid, meta });
 }
@@ -311,6 +441,7 @@ async function askGemini(cfg: BotConfig, system: string, contents: any[]) {
         properties: {
           reply: { type: "STRING" }, handoff: { type: "BOOLEAN" }, reason: { type: "STRING" }, transcript: { type: "STRING" },
           show: { type: "ARRAY", items: { type: "STRING" } },
+          menu: { type: "BOOLEAN" }, quiz: { type: "BOOLEAN" }, offer_human: { type: "BOOLEAN" },
           cart: { type: "ARRAY", items: { type: "OBJECT", properties: { variant_id: { type: "STRING" }, qty: { type: "INTEGER" } }, required: ["variant_id", "qty"] } },
         },
         required: ["reply", "handoff"],
@@ -328,6 +459,9 @@ async function askGemini(cfg: BotConfig, system: string, contents: any[]) {
     ...parsed,
     show: Array.isArray(extra.show) ? extra.show.map(String) as string[] : [],
     cart: Array.isArray(extra.cart) ? extra.cart as CartItem[] : [],
+    menu: extra.menu === true,
+    quiz: extra.quiz === true,
+    offer_human: extra.offer_human === true,
   };
 }
 
