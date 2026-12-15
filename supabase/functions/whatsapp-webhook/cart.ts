@@ -195,7 +195,7 @@ export function menuMessage(site: string, hasOrders: boolean, intro: boolean) {
   ].map((r) => (r.description ? r : { id: r.id, title: r.title }));
   return {
     type: "list",
-    body: { text: cut(`${head}🌐 האתר: ${siteLink(site)}\n\nבמה אפשר לעזור? אפשר לבחור מהתפריט או פשוט לכתוב לי.`, 1024) },
+    body: { text: cut(`${head}במה אפשר לעזור? אפשר לבחור מהתפריט או פשוט לכתוב לי.`, 1024) },
     action: { button: "תפריט", sections: [{ title: "Elyashop", rows }] },
   };
 }
