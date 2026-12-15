@@ -135,6 +135,8 @@
                             ${nav}
                             <a href="match"${active === 'match' ? ' aria-current="page"' : ''}>איזה מתג מתאים לי?</a>
                             <a href="./#install"${active === 'install' ? ' aria-current="page"' : ''}>איך מתקינים</a>
+                            <a href="page?p=about"${active === 'about' ? ' aria-current="page"' : ''}>אודות</a>
+                            <a href="page?p=contact"${active === 'contact' ? ' aria-current="page"' : ''}>צור קשר</a>
                         </nav>
                         <div class="header-actions">
                             <a class="icon-btn bot-btn" href="${E.esc(E.waLink('היי, יש לי שאלה'))}" target="_blank" rel="noopener" data-open-chat aria-label="הסוכן החכם" title="הסוכן החכם">
@@ -153,9 +155,9 @@
                     <div class="footer-grid">
                         <div><b class="display" style="font-size:22px">${E.esc(s.storeName)}</b><p>${E.esc(c.footerAbout || '')}</p></div>
                         <div><b>קטגוריות</b><ul>${E.CATEGORIES.map(cat => `<li><a href="shop?cat=${cat.id}">${cat.name}</a></li>`).join('')}</ul></div>
-                        <div><b>מידע</b><ul>${pol}</ul></div>
+                        <div><b>מידע</b><ul><li><a href="page?p=about">אודות</a></li><li><a href="page?p=contact">צור קשר</a></li>${pol}</ul></div>
                         <div><b>צרו קשר</b><ul>
-                            <li><a href="${E.esc(E.waLink('היי, יש לי שאלה'))}" target="_blank" rel="noopener">וואטסאפ: ${E.esc(s.whatsappDisplay)}</a></li>
+                            <li><a class="foot-wa" href="${E.esc(E.waLink('היי, יש לי שאלה'))}" target="_blank" rel="noopener"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 2a10 10 0 0 0-8.6 15.1L2 22l5-1.3A10 10 0 1 0 12 2zm5.3 14.1c-.2.6-1.3 1.2-1.8 1.2-.5.1-1 .1-3.3-.8-2.8-1.1-4.5-3.9-4.7-4.1-.1-.2-1.1-1.5-1.1-2.9s.7-2 1-2.3c.2-.3.5-.3.7-.3h.5c.2 0 .4 0 .6.5l.8 2c.1.2.1.4 0 .5l-.3.5-.4.4c-.1.1-.3.3-.1.6.2.3.8 1.3 1.7 2.1 1.2 1 2.1 1.3 2.4 1.5.3.1.5.1.6-.1l.9-1c.2-.3.4-.2.6-.1l1.9.9c.3.1.5.2.5.3.1.2.1.7-.1 1.2z"/></svg>וואטסאפ</a></li>
                             ${s.email ? `<li><a href="mailto:${E.esc(s.email)}">${E.esc(s.email)}</a></li>` : ''}
                             ${s.hours ? `<li>${E.esc(s.hours)}</li>` : ''}
                             <li><a href="track">מעקב הזמנה</a></li>

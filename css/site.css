@@ -435,3 +435,9 @@ body.ec-open .toast { bottom: auto; top: 16px; }
 .mt-actions { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 8px; }
 .mt-note { background: #FCF1DC; border-radius: 12px; padding: 10px 14px; margin-top: 10px; }
 .mt-card .link { background: none; border: 0; padding: 8px 0; color: var(--green, #2E6B4A); font: inherit; font-weight: 700; cursor: pointer; text-decoration: underline; }
+
+/* אודות / צור קשר */
+.doc-list { margin: .6em 0 1em; padding-inline-start: 1.2em; line-height: 1.9; }
+.doc-list li { margin: .15em 0; }
+.foot-wa { display: inline-flex; align-items: center; gap: .4rem; padding: .45rem .9rem; border-radius: 999px; background: #25D366; color: #fff !important; font-weight: 700; text-decoration: none; }
+.foot-wa:hover { background: #1ebe5b; }
