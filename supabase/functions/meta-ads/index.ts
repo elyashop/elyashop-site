@@ -6,6 +6,10 @@
 // POST { action: "set", kind: "campaign"|"adset"|"ad", id, status?: "ACTIVE"|"PAUSED", dailyBudget?: number }
 //   -> turns a campaign, ad set or ad on or off, or changes a daily budget (in the account's currency, 5 to 5,000).
 //      Only objects in the store's own ad account. Needs ads_management on the token. The admin asks before each change.
+// POST { action: "targets" } -> { ok, adsets: [...] } : ad sets an ad made in the admin can go into
+// POST { action: "create", adsetId, name, media: "image"|"video", url, thumb?, message, headline, description, link }
+//   -> makes an ad from a flyer or video made in the admin: uploads it, builds the creative with the link marked
+//      (utm_content={{ad.id}}, so orders show which ad brought them) and adds it to the ad set PAUSED. It never turns it on.
 // Secrets (Supabase > Edge Functions > Secrets), added by the owner:
 //   META_ADS_TOKEN   a token with ads_read (and ads_management to change ads) for the ad account (a System User token is best)
 //   META_AD_ACCOUNT  optional: act_1234567890. Without it the first ad account the token sees is used.
@@ -38,6 +42,8 @@ Deno.serve(async (req) => {
   try {
     if (body.action === "ads") return json(await ads(body));
     if (body.action === "set") return json(await setObj(body));
+    if (body.action === "targets") return json(await targets());
+    if (body.action === "create") return json(await createAd(body));
     return json({ error: "unknown action" }, 400);
   } catch (err) {
     console.log("[meta-ads] error", String(err));
@@ -261,4 +267,108 @@ async function setObj(b: any) {
   }
   console.log("[meta-ads] set", kind, id, JSON.stringify(params), "was", obj.status, obj.daily_budget ?? "");
   return { ok: true, kind, id, ...params };
+}
+
+// ---------- ads made in the admin ----------
+const SITE_LINK = /^https:\/\/www\.elyashop\.net\/[^\s<>"]*$/;
+const mediaOk = (u: string) => u.startsWith(`${env("SUPABASE_URL")}/storage/v1/object/public/product-images/ads/`) && !u.includes("..");
+const permissionError = (e: unknown) => [10, 200, 294].includes(Number((e as any)?.code)) || /permission/i.test(String((e as Error)?.message));
+
+async function targets() {
+  const c = await connect();
+  if (!c.account) return { ok: false, error: "אין חיבור לחשבון המודעות" };
+  const act = c.account.id as string;
+  const sets = await all(`${act}/adsets`, c.token, {
+    fields: "id,name,status,effective_status,campaign{id,name,objective,status}",
+    filtering: JSON.stringify([{ field: "effective_status", operator: "IN", value: ["ACTIVE", "PAUSED", "CAMPAIGN_PAUSED", "ADSET_PAUSED", "IN_PROCESS", "WITH_ISSUES"] }]),
+    limit: "100",
+  }, 300);
+  return {
+    ok: true,
+    adsets: sets.map((x: any) => ({
+      id: String(x.id), name: String(x.name || ""), on: x.status === "ACTIVE" && x.campaign?.status === "ACTIVE",
+      campaign: String(x.campaign?.name || ""), campaignId: String(x.campaign?.id || ""), objective: String(x.campaign?.objective || ""),
+    })).sort((a: any, b: any) => Number(b.on) - Number(a.on)),
+  };
+}
+
+// The Facebook page (and Instagram account) the ads run as: from the settings, or from an ad that already runs
+async function identity(act: string, token: string) {
+  let page = env("META_PAGE_ID").trim(), ig = env("META_IG_ID").trim();
+  if (!page) {
+    const cr = await all(`${act}/adcreatives`, token, { fields: "object_story_spec,effective_object_story_id,instagram_user_id,effective_instagram_media_id", limit: "50" }, 100);
+    for (const x of cr) {
+      const p = x.object_story_spec?.page_id || String(x.effective_object_story_id || "").split("_")[0];
+      if (p && /^\d+$/.test(String(p))) {
+        page = String(p);
+        ig = ig || String(x.object_story_spec?.instagram_user_id || x.instagram_user_id || "");
+        break;
+      }
+    }
+  }
+  if (!page) throw new Error("לא מצאתי את עמוד הפייסבוק של החנות. צריך מודעה אחת קיימת בחשבון, או להוסיף את מספר העמוד בהגדרות (META_PAGE_ID).");
+  return { page, ig: /^\d+$/.test(ig) ? ig : "" };
+}
+
+async function createAd(b: any) {
+  const adsetId = String(b.adsetId || "");
+  if (!/^\d{6,25}$/.test(adsetId)) throw new Error("לא נבחרה קבוצת מודעות");
+  const media = b.media === "video" ? "video" : "image";
+  const url = String(b.url || ""), thumb = String(b.thumb || "");
+  if (!mediaOk(url) || (media === "video" && !mediaOk(thumb))) throw new Error("הקובץ של המודעה לא נמצא");
+  const link = String(b.link || "");
+  if (!SITE_LINK.test(link)) throw new Error("הקישור חייב להוביל לאתר");
+  const message = String(b.message || "").trim().slice(0, 2000), headline = String(b.headline || "").trim().slice(0, 120);
+  const description = String(b.description || "").trim().slice(0, 120), name = String(b.name || headline || "מודעה מהניהול").trim().slice(0, 100);
+  if (!message || !headline) throw new Error("חסרים טקסט או כותרת");
+
+  const c = await connect();
+  if (!c.account) throw new Error("אין חיבור לחשבון המודעות");
+  const act = c.account.id as string;
+  const set = await graph(adsetId, c.token, { fields: "account_id,name" });
+  if (`act_${set.account_id}` !== act) throw new Error("קבוצת המודעות לא בחשבון של החנות");
+  const who = await identity(act, c.token);
+  const cta = { type: "SHOP_NOW", value: { link } };
+
+  try {
+    let spec: any;
+    if (media === "image") {
+      const res = await fetch(url, { signal: AbortSignal.timeout(20_000) });
+      if (!res.ok) throw new Error("לא הצלחתי לקרוא את התמונה של המודעה");
+      const bytes = new Uint8Array(await res.arrayBuffer());
+      if (bytes.length > 8_000_000) throw new Error("התמונה גדולה מדי");
+      let bin = ""; for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+      const up = await post(`${act}/adimages`, c.token, { bytes: btoa(bin) });
+      const hash = (Object.values(up.images ?? {})[0] as any)?.hash;
+      if (!hash) throw new Error("מטא לא קיבלה את התמונה");
+      spec = { page_id: who.page, link_data: { link, message, name: headline, description, image_hash: hash, call_to_action: cta } };
+    } else {
+      const up = await post(`${act}/advideos`, c.token, { file_url: url, name });
+      const vid = String(up.id || "");
+      if (!vid) throw new Error("מטא לא קיבלה את הסרטון");
+      // מטא מעבדת את הסרטון לפני שאפשר להשתמש בו
+      let ready = false;
+      for (let i = 0; i < 30 && !ready; i++) {
+        await new Promise(r => setTimeout(r, 3000));
+        const st = await graph(vid, c.token, { fields: "status" }).catch(() => null);
+        const vs = st?.status?.video_status;
+        if (vs === "ready") ready = true;
+        if (vs === "error") throw new Error("מטא לא הצליחה לעבד את הסרטון");
+      }
+      if (!ready) throw new Error("מטא עוד מעבדת את הסרטון. נסה שוב בעוד דקה, הוא כבר אצלה.");
+      spec = { page_id: who.page, video_data: { video_id: vid, image_url: thumb, message, title: headline, link_description: description, call_to_action: cta } };
+    }
+    if (who.ig) spec.instagram_user_id = who.ig;
+    const cr = await post(`${act}/adcreatives`, c.token, {
+      name: `${name} · ${new Date().toISOString().slice(0, 10)}`,
+      object_story_spec: JSON.stringify(spec),
+      url_tags: "utm_source=meta&utm_medium=paid&utm_content={{ad.id}}",
+    });
+    const ad = await post(`${act}/ads`, c.token, { name, adset_id: adsetId, creative: JSON.stringify({ creative_id: cr.id }), status: "PAUSED" });
+    console.log("[meta-ads] created", media, ad.id, "in", adsetId);
+    return { ok: true, adId: String(ad.id), creativeId: String(cr.id) };
+  } catch (e) {
+    if (permissionError(e)) return { ok: false, permission: true, error: "למטא אין הרשאה ליצור מודעות בשם עמוד החנות. צריך לתת למשתמש המערכת גישה לעמוד בהגדרות העסק." };
+    throw e;
+  }
 }
