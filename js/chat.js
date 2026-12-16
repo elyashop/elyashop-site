@@ -119,6 +119,53 @@
             + `<p class="ec-shop-help">לא בטוחים מה מתאים? <button type="button" class="ec-linkbtn" data-tab="chat">שאלו את הסוכן</button></p>`;
     }
 
+    // ---------- השארת מספר: שמירת הסל, בדיקת התאמה ----------
+    const OFFERS = {
+        save: { t: '📱 לשמור לך את הסל?', s: 'השאירו מספר, ואם משהו ייתקע בהזמנה נחזור אליכם.', b: 'שמור לי את הסל' },
+        fit: { t: '🔎 בדיקת התאמה חינם', s: 'השאירו מספר, ונציג יבדוק שהמוצר מתאים לבית שלכם לפני שמזמינים.', b: 'בדקו לי התאמה', note: 'מה יש לכם היום בקיר? (לא חובה)' },
+    };
+    const CONSENT = 'נשתמש במספר רק כדי לחזור אליכם בנושא הזה. בלי פרסומות.';
+    const offerForm = (kind, where) => {
+        const o = OFFERS[kind];
+        return `<form class="ec-offer" data-offer="${kind}" data-where="${where}">
+            <b>${o.t}</b><span>${o.s}</span>
+            ${o.note ? `<input type="text" name="note" maxlength="200" placeholder="${esc(o.note)}">` : ''}
+            <div class="ec-offer-row"><input type="tel" name="phone" inputmode="tel" autocomplete="tel" placeholder="מספר טלפון" aria-label="מספר טלפון" required><button class="ec-btn sm">${o.b}</button></div>
+            <small>${CONSENT}</small><em class="ec-offer-err" hidden>המספר לא נראה תקין. נסו שוב.</em>
+        </form>`;
+    };
+    async function submitOffer(form) {
+        const raw = form.phone.value.replace(/\D/g, '');
+        const ph = raw.startsWith('972') ? '0' + raw.slice(3) : raw;
+        const err = form.querySelector('.ec-offer-err');
+        if (!/^0\d{8,9}$/.test(ph)) { err.hidden = false; form.phone.focus(); return; }
+        err.hidden = true;
+        const btn = form.querySelector('button');
+        btn.disabled = true; btn.textContent = 'שולח…';
+        try {
+            if (E.loadCart) E.loadCart();
+            const cart = (E.cart || []).slice(0, 30).map(i => ({ variant_id: i.variant_id, qty: i.qty }));
+            const j = await api({ action: 'contact', kind: form.dataset.offer, phone: ph, note: form.note ? form.note.value : '', name: S.name, page: location.pathname, cart });
+            if (!j.messages) throw new Error();
+            S.contact = form.dataset.offer;
+            addMsgs(j.messages);
+            save();
+            E.track && E.track('chat_phone_left', { kind: form.dataset.offer, where: form.dataset.where });
+            if (form.dataset.where === 'exit') {
+                $('.ec-teaser-body').innerHTML = '<b>✓ תודה! הסל שמור</b><span>אם משהו ייתקע בהזמנה נחזור אליכם.</span>';
+                clearTimeout(teaserTimer); teaserTimer = setTimeout(hideTeaser, 5000);
+            }
+            render(false);
+        } catch {
+            btn.disabled = false; btn.textContent = OFFERS[form.dataset.offer].b;
+            err.textContent = 'משהו השתבש. נסו שוב בעוד רגע.'; err.hidden = false;
+        }
+    }
+    root.addEventListener('submit', e => {
+        const f = e.target.closest('.ec-offer');
+        if (f) { e.preventDefault(); submitOffer(f); }
+    });
+
     // ---------- צ'אט ----------
     function linkify(t) {
         return esc(t).replace(/https?:\/\/[^\s<]+[^\s<.,!?)]/g, u => {
@@ -132,7 +179,7 @@
     function render(typing) {
         const hello = `היי ${S.name}! 👋 אני הסוכן החכם של Elyashop. אפשר לשאול אותי על מוצרים, התאמה לבית, מחירים ומשלוחים — ואני גם יכול להוסיף לסל בשבילך.`;
         box.innerHTML = `<div class="ec-m bot"><div>${esc(hello)}</div></div>`
-            + S.msgs.map(m => `<div class="ec-m ${m.from}">${m.from === 'owner' ? '<span class="ec-by">נציג Elyashop</span>' : ''}<div>${m.from === 'me' ? esc(m.text) : linkify(m.text)}</div>${cards(m.show)}${m.note ? `<small class="ec-note">${esc(m.note)}</small>` : ''}</div>`).join('')
+            + S.msgs.map(m => `<div class="ec-m ${m.from}">${m.from === 'owner' ? '<span class="ec-by">נציג Elyashop</span>' : ''}<div>${m.from === 'me' ? esc(m.text) : linkify(m.text)}</div>${cards(m.show)}${m.note ? `<small class="ec-note">${esc(m.note)}</small>` : ''}${m.offer && OFFERS[m.offer] && !S.contact ? offerForm(m.offer, 'chat') : ''}</div>`).join('')
             + (typing ? '<div class="ec-m bot"><div class="ec-dots"><i></i><i></i><i></i></div></div>' : '');
         box.scrollTop = box.scrollHeight;
         $('.ec-sugg').innerHTML = S.msgs.length ? '' : SUGGEST.map(s => `<button type="button">${esc(s)}</button>`).join('');
@@ -212,7 +259,7 @@
         for (const m of list || []) {
             if (m.id && S.msgs.some(x => x.id === m.id)) continue;
             if (m.from === 'owner') { S.owner = true; ownerText = m.text; }
-            S.msgs.push({ id: m.id || 0, from: m.from, text: m.text, show: m.show && m.show.length ? m.show : undefined });
+            S.msgs.push({ id: m.id || 0, from: m.from, text: m.text, show: m.show && m.show.length ? m.show : undefined, offer: m.offer || undefined });
             if (m.id) S.lastId = Math.max(S.lastId, m.id);
             if (m.from !== 'me') fresh++;
         }
@@ -286,7 +333,7 @@
         if (!sticky) teaserTimer = setTimeout(hideTeaser, 9000);
     }
     function hideTeaser() { const t = $('.ec-teaser'); t.classList.remove('show'); t.hidden = true; }
-    $('.ec-teaser-body').addEventListener('click', e => { if (!e.target.closest('a')) setOpen(true); });
+    $('.ec-teaser-body').addEventListener('click', e => { if (!e.target.closest('a, form')) setOpen(true); });
     $('.ec-teaser-x').addEventListener('click', () => { hideTeaser(); try { sessionStorage.setItem('ec-teased', '1'); } catch { /* ignore */ } });
 
     async function poll() {
@@ -331,6 +378,35 @@
             }, 2500);
         }
     } catch { /* ignore */ }
+
+    // רגע לפני שיוצאים: מבקר עם מוצרים בסל שעוד לא השאיר מספר (פעם אחת בשלושה ימים, לא בעמוד התשלום)
+    (function exitIntent() {
+        const EXIT_KEY = 'ec-exit-at';
+        const allowed = () => {
+            if (S.contact || S.open || /checkout|thank/.test(location.pathname)) return false;
+            if (!(E.cartCount && E.cartCount() > 0)) return false;
+            try { return Date.now() - (Number(localStorage.getItem(EXIT_KEY)) || 0) > 3 * 864e5; } catch { return false; }
+        };
+        const since = Date.now();
+        let done = false;
+        const fire = () => {
+            if (done || Date.now() - since < 12000 || !allowed()) return;
+            done = true;
+            try { localStorage.setItem(EXIT_KEY, String(Date.now())); } catch { /* ignore */ }
+            showTeaser(`<b>🛒 רגע לפני שהולכים</b><span>${S.name ? esc(S.name) + ', ' : ''}לשמור לך את הסל? אם משהו ייתקע בהזמנה נחזור אליכם.</span>${offerForm('save', 'exit').replace(/<b>.*?<\/b><span>.*?<\/span>/s, '')}`, true);
+            E.track && E.track('exit_offer_shown', { items: E.cartCount() });
+        };
+        // מחשב: העכבר יוצא מלמעלה (לכיוון הטאבים או הכתובת)
+        document.addEventListener('mouseout', e => { if (!e.relatedTarget && e.clientY <= 0) fire(); });
+        // טלפון: גלילה מהירה חזרה למעלה אחרי שגללו למטה
+        let lastY = window.scrollY, lastT = Date.now(), maxY = 0;
+        window.addEventListener('scroll', () => {
+            const y = window.scrollY, t = Date.now();
+            maxY = Math.max(maxY, y);
+            if (matchMedia('(pointer: coarse)').matches && maxY > 600 && y < 200 && (lastY - y) / Math.max(1, t - lastT) > 2.5) fire();
+            lastY = y; lastT = t;
+        }, { passive: true });
+    })();
 
     // הצעה עדינה לנסות את הסוכן (פעם אחת בביקור)
     let teased = cartTeased;
