@@ -87,6 +87,16 @@ Deno.serve(async (req) => {
   const variants = (products ?? []).flatMap((p: any) => (p.product_variants ?? []).filter((v: any) => v.active)
     .map((v: any) => `${v.id} = ${p.name} · ${v.option} · ₪${v.price}`));
   const validIds = new Set((products ?? []).flatMap((p: any) => (p.product_variants ?? []).filter((v: any) => v.active).map((v: any) => String(v.id))));
+  // The visitor's current cart, sent by the site (localStorage). Only known, active variants count.
+  const varInfo = new Map<string, { name: string; option: string; price: number }>();
+  for (const p of products ?? []) for (const v of (p.product_variants ?? [])) if (v.active) varInfo.set(String(v.id), { name: p.name, option: v.option, price: Number(v.price) || 0 });
+  const inCart = (Array.isArray(b.cart) ? b.cart : []).slice(0, 30)
+    .map((c: any) => ({ id: String(c?.variant_id ?? ""), qty: Math.max(1, Math.min(99, Math.floor(Number(c?.qty) || 1))) }))
+    .filter((c: any) => varInfo.has(c.id));
+  const cartTotal = inCart.reduce((t: number, c: any) => t + varInfo.get(c.id)!.price * c.qty, 0);
+  const cartText = inCart.length
+    ? inCart.map((c: any) => { const v = varInfo.get(c.id)!; return `- ${v.name} · ${v.option} × ${c.qty} = ₪${v.price * c.qty} (variant_id ${c.id})`; }).join("\n") + `\nסה"כ: ₪${cartTotal}`
+    : "הסל ריק כרגע.";
   const nowText = new Intl.DateTimeFormat("he-IL", { timeZone: "Asia/Jerusalem", weekday: "long", day: "numeric", month: "numeric", year: "numeric", hour: "2-digit", minute: "2-digit" }).format(new Date());
   const system = buildSystemPrompt({
     cfg, settings, products: products ?? [], faq: m.faq ?? [], policies: m.policies ?? [], orders: [], customerName: known, nowText,
@@ -100,6 +110,9 @@ Deno.serve(async (req) => {
 - נציג מהצוות יכול גם לענות כאן בצ'אט. הודעות שמתחילות ב-[נכתב על ידי בעל החנות] נכתבו על ידיו.
 - אין לך גישה להזמנות. לשאלה על הזמנה קיימת: הפנה לעמוד המעקב ${site}/track.
 - סל קניות: אתה יכול להוסיף מוצרים לסל של הלקוח באתר. עשה זאת רק כשהלקוח ביקש או אישר מפורשות ("תוסיף לי", "אני רוצה לקנות", "כן"), וכשברור איזה דגם, צבע וכמות. אם חסר משהו (למשל צבע או מספר לחצנים) — שאל קודם. החזר בשדה cart את המזהים מהרשימה למטה בלבד, ובתשובה אמור מה הוספת והוסף בשורה נפרדת ${site}/checkout כדי להשלים את ההזמנה. הלקוח משלים את ההזמנה ואת הפרטים בעצמו בעמוד התשלום; אל תבקש כתובת או פרטי תשלום.
+- הסל הנוכחי של הלקוח באתר (נכון לרגע זה, מתעדכן בכל הודעה):
+${cartText}
+  כשהלקוח שואל מה יש לו בסל, כמה זה עולה או אם משהו חסר — ענה לפי הרשימה הזו. השדה cart מוסיף פריטים לסל הקיים, לכן אל תחזיר בו מוצר שכבר נמצא בסל אלא אם הלקוח ביקש עוד ממנו (ואז רק את הכמות הנוספת). אינך יכול להסיר פריטים — אם הלקוח רוצה להסיר או לשנות כמות, הפנה אותו לעמוד הסל ${site}/checkout.
 - כרטיסי מוצר: כשאתה ממליץ על מוצר אחד או כמה (או כשהלקוח מבקש לראות מוצרים), החזר בשדה show את מזהי המוצרים (product_id) מהרשימה למטה, עד 4, לפי סדר ההתאמה. הלקוח יראה כרטיס עם תמונה, מחיר, כפתור לדף המוצר וכפתור הוספה לסל — לכן כשיש show אל תכתוב בטקסט את קישורי המוצרים.
 - אל תבקש ואל תקבל פרטי אשראי או תעודת זהות.
 

@@ -242,7 +242,9 @@
         ta.value = ''; ta.style.height = 'auto';
         render(!S.owner);
         try {
-            const j = await api({ action: 'send', text, name: S.name, page: location.pathname });
+            if (E.loadCart) E.loadCart();
+            const cart = (E.cart || []).slice(0, 30).map(i => ({ variant_id: i.variant_id, qty: i.qty }));
+            const j = await api({ action: 'send', text, name: S.name, page: location.pathname, cart });
             S.msgs.splice(S.msgs.indexOf(temp), 1);
             addMsgs(j.messages);
             if (!j.messages?.length) S.msgs.push(temp);
