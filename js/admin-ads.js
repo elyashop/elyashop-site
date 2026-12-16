@@ -151,7 +151,7 @@
             <div class="chips">${FORMATS.map(([k, l]) => `<button type="button" data-sa-fmt="${k}" class="${d.format === k ? 'on' : ''}">${l}</button>`).join('')}</div>
             <h3 class="sa-h">מבצע? <small>קוד ההנחה נוצר לבד בקופונים, ומופיע על המודעה ובטקסט</small></h3>
             <div class="chips">${DISCOUNTS.map(v => `<button type="button" data-sa-disc="${v}" class="${Number(d.discount || 0) === v ? 'on' : ''}">${v ? v + '% הנחה' : 'בלי הנחה'}</button>`).join('')}</div>
-            ${d.discount ? `<p class="muted small">הקוד: <b>${esc(d.code)}</b>, בתוקף 30 יום מיצירת המודעה במטא.</p>` : ''}
+            ${d.discount ? `<label class="sa-lab">קוד ההנחה <small>אותיות באנגלית ומספרים, בתוקף 30 יום מיצירת המודעה במטא</small><input data-sa-code maxlength="20" value="${esc(d.code)}" ${d.couponMade ? 'disabled' : ''} style="text-transform:uppercase;direction:ltr"></label>` : ''}
             <textarea id="sa-notes" rows="2" maxlength="400" placeholder="משהו שחשוב לך שיופיע? (לא חובה) למשל: מבצע 10% עם הקוד WINTER10">${esc(d.notes)}</textarea>
             <button type="button" class="btn primary" data-sa-write ${picked.length ? '' : 'disabled'}>${S.busy ? 'כותב…' : hasCopy(d) ? '✨ כתוב לי גרסאות חדשות' : '✨ כתוב לי 3 גרסאות'}</button>
             ${S.versions.length ? `<div class="chips sa-vers">${S.versions.map((v, i) => `<button type="button" data-sa-ver="${i}" class="${v.headline === d.headline && v.text === d.text ? 'on' : ''}">גרסה ${i + 1}</button>`).join('')}</div>` : ''}
@@ -272,6 +272,7 @@
         const T = Array.isArray(S.targets) ? S.targets : [];
         const set = T.find(x => x.id === d.adsetId);
         if (!set) { toast('בוחרים קמפיין', true); return; }
+        if (d.discount && !/^[A-Z0-9]{4,20}$/.test(d.code || '')) { toast('קוד ההנחה צריך 4 עד 20 אותיות באנגלית או מספרים', true); return; }
         if (!confirm(`ליצור את המודעה במטא, בקמפיין "${set.campaign}"?\n\nהיא תיווצר מושהית ולא תעלה כסף עד שתפעיל אותה.${d.discount ? `\nקוד ההנחה ${d.code} (${d.discount}%) ייווצר בקופונים.` : ''}`)) return;
         const step = t => { S.publishing = t; renderEdit(); };
         try {
@@ -414,8 +415,14 @@
             else if (ds.saCp) copy(ds.saCp);
             else if (ds.saDel !== undefined) del();
         });
-        root.addEventListener('change', e => { if (e.target.matches('[data-sa-adset]') && S.draft) S.draft.adsetId = e.target.value; });
+        root.addEventListener('change', e => { if (e.target.matches('[data-sa-adset]') && S.draft) S.draft.adsetId = e.target.value; if (e.target.matches('[data-sa-code]') && S.draft) { keepNotes(); renderEdit(); } });
         root.addEventListener('input', e => {
+            if (e.target.matches('[data-sa-code]') && S.draft && !S.draft.couponMade) {
+                const v = e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, '');
+                if (v !== e.target.value) e.target.value = v;
+                S.draft.code = v; S.media = null;
+                return;
+            }
             const f = e.target.dataset && e.target.dataset.saF;
             if (!f || !S.draft) return;
             S.draft[f] = e.target.value;
