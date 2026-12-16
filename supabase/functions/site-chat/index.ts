@@ -2,6 +2,8 @@
 // Public endpoint.
 //   POST { action: "send", session, text, page? } -> { messages: [...new], cart?: [{variant_id, qty}], waiting? }
 //   POST { action: "poll", session, after }       -> { messages: [...replies with id > after] }
+//   POST { action: "contact", session, kind: "save"|"fit", phone, note?, name?, page?, cart? } -> { messages }
+//        The visitor left a number from a button in the chat (save my cart / free compatibility check).
 // Conversations are stored like WhatsApp chats, with phone = "web:<session>", so they show up in the chats app,
 // and the owner can answer from there (the reply appears in the site chat).
 import { createClient } from "npm:@supabase/supabase-js@2";
@@ -35,6 +37,37 @@ Deno.serve(async (req) => {
     return json({ messages: (data ?? []).map((r: any) => ({ ...out(r), show: r.meta?.show ?? [] })) });
   }
 
+  // A copy of the visitor's cart as it was when they wrote, so the owner sees it in the chats app.
+  const sentCart = Array.isArray(b.cart)
+    ? b.cart.slice(0, 30).map((c: any) => ({ variant_id: String(c?.variant_id ?? "").slice(0, 64), qty: Math.max(1, Math.min(99, Math.floor(Number(c?.qty) || 1))) })).filter((c: any) => c.variant_id)
+    : undefined;
+  const page = String(b.page ?? "").slice(0, 200);
+  const given = String(b.name ?? "").replace(/[<>]/g, "").trim().slice(0, 40);
+
+  if (b.action === "contact") {
+    const kind = b.kind === "fit" ? "fit" : "save";
+    let ph = String(b.phone ?? "").replace(/\D/g, "");
+    if (ph.startsWith("972")) ph = "0" + ph.slice(3);
+    if (!/^0\d{8,9}$/.test(ph)) return json({ error: "bad phone" }, 400);
+    const note = String(b.note ?? "").replace(/[<>]/g, "").trim().slice(0, 300);
+    const hourAgo = new Date(Date.now() - 3600_000).toISOString();
+    const [{ count: mine }, { data: conv }] = await Promise.all([
+      db.from("wa_messages").select("id", { count: "exact", head: true }).eq("phone", phone).eq("direction", "in").gte("created_at", hourAgo),
+      db.from("wa_conversations").select("name").eq("phone", phone).maybeSingle(),
+    ]);
+    if ((mine ?? 0) >= PER_SESSION_HOUR) return json({ error: "too many" }, 429);
+    const now = new Date().toISOString();
+    const patch: Record<string, unknown> = { contact_phone: ph, last_customer_at: now, updated_at: now };
+    if (kind === "fit") patch.handoff_reason = ("בקשה לבדיקת התאמה" + (note ? `: ${note}` : "")).slice(0, 300);
+    if (conv) await db.from("wa_conversations").update({ ...patch, ...(given && (!conv.name || conv.name === DEFAULT_NAME) ? { name: given } : {}) }).eq("phone", phone);
+    else await db.from("wa_conversations").insert({ phone, name: given || DEFAULT_NAME, ...patch });
+    const body = kind === "fit" ? `🔎 ביקשתי בדיקת התאמה חינם${note ? `: ${note}` : ""}\n📱 ${ph}` : `📱 השארתי מספר לשמירת הסל: ${ph}`;
+    const thanks = kind === "fit" ? "תודה! נציג שלנו יבדוק את ההתאמה ויחזור אליך בהקדם 🙏" : "תודה! הסל שמור אצלנו, ואם משהו ייתקע בהזמנה נחזור אליך 🙏";
+    const { data: inMsg } = await db.from("wa_messages").insert({ phone, direction: "in", body, meta: { via: "site", page, contact: kind, ...(sentCart ? { site_cart: sentCart } : {}) } }).select("id,direction,body").single();
+    const { data: outMsg } = await db.from("wa_messages").insert({ phone, direction: "out_bot", body: thanks, meta: { via: "site", contact: kind } }).select("id,direction,body").single();
+    return json({ messages: [inMsg, outMsg].filter(Boolean).map(out) });
+  }
+
   const text = String(b.text ?? "").trim().slice(0, 800);
   if (!text) return json({ error: "bad request" }, 400);
 
@@ -62,16 +95,10 @@ Deno.serve(async (req) => {
   if ((all ?? 0) >= SITE_DAY) return tmp(fallback);
 
   const now = new Date().toISOString();
-  const page = String(b.page ?? "").slice(0, 200);
-  const given = String(b.name ?? "").replace(/[<>]/g, "").trim().slice(0, 40);
   const curName = conv?.name && conv.name !== DEFAULT_NAME ? conv.name : "";
   const useName = curName || given;
   if (conv) await db.from("wa_conversations").update({ last_customer_at: now, updated_at: now, ...(!curName && given ? { name: given } : {}) }).eq("phone", phone);
   else await db.from("wa_conversations").insert({ phone, name: given || DEFAULT_NAME, last_customer_at: now, updated_at: now });
-  // A copy of the visitor's cart as it was when they wrote, so the owner sees it in the chats app.
-  const sentCart = Array.isArray(b.cart)
-    ? b.cart.slice(0, 30).map((c: any) => ({ variant_id: String(c?.variant_id ?? "").slice(0, 64), qty: Math.max(1, Math.min(99, Math.floor(Number(c?.qty) || 1))) })).filter((c: any) => c.variant_id)
-    : undefined;
   const { data: inMsg } = await db.from("wa_messages").insert({ phone, direction: "in", body: text, meta: { via: "site", page, ...(sentCart ? { site_cart: sentCart } : {}) } }).select("id,direction,body").single();
   const msgs: any[] = inMsg ? [out(inMsg)] : [];
 
@@ -83,7 +110,7 @@ Deno.serve(async (req) => {
   const [{ data: cfgRows }, { data: products }, { data: hist }] = await Promise.all([
     db.from("site_config").select("key,value").in("key", ["faq", "policies"]),
     db.from("products").select("id,name,description,features,specs,sort_order,product_variants(id,option,price,compare_at_price,active,sort_order)").eq("active", true).order("sort_order"),
-    db.from("wa_messages").select("direction,body").eq("phone", phone).gte("created_at", dayAgo).order("id", { ascending: false }).limit(24),
+    db.from("wa_messages").select("direction,body,meta").eq("phone", phone).gte("created_at", dayAgo).order("id", { ascending: false }).limit(24),
   ]);
   const m = Object.fromEntries((cfgRows ?? []).map((r: any) => [r.key, r.value]));
   const site = String(settings.siteUrl || "https://www.elyashop.net").replace(/\/$/, "");
@@ -108,7 +135,8 @@ Deno.serve(async (req) => {
 
 חשוב — הערוץ הנוכחי: אתה עונה בחלונית הצ'אט שבאתר ${site}, לא בוואטסאפ. התעלם מכל מה שנאמר למעלה על הזמנות לפי מספר טלפון.
 - שם הלקוח: ${known || "לא ידוע"}. פנה אליו בשמו מדי פעם, בטבעיות (לא בכל הודעה). אם השם לא ידוע ואמר אותו — החזר אותו בשדה name.
-- טלפון של הלקוח: ${conv?.contact_phone ? "כבר ידוע" : "עוד לא ידוע"}. ${conv?.contact_phone ? "אל תבקש שוב." : "יש שני רגעים נכונים לבקש אותו: (1) מיד אחרי שהוספת מוצר לסל — הוסף שורה קצרה ולא לוחצת, למשל: \"אם תרצה, השאר כאן מספר ואשמור לך את הסל — אם משהו ייתקע בהזמנה נחזור אליך\" (פעם אחת בלבד בשיחה, ורק אם הלקוח לא סירב); (2) כשצריך להעביר לנציג. מחוץ לשני הרגעים האלה אל תבקש."}
+- טלפון של הלקוח: ${conv?.contact_phone ? "כבר ידוע. אל תבקש שוב." : "עוד לא ידוע. אל תבקש אותו בעצמך בטקסט: אחרי שהוספת מוצר לסל, ובבדיקת התאמה, האתר מציג ללקוח כפתור להשארת מספר. בקש מספר בטקסט רק כשצריך להעביר לנציג."}
+- בדיקת התאמה: אם הלקוח מתלבט אם מוצר מתאים לבית שלו (קו אפס, גודל או עומק הקופסה, המתג או התריס או הדוד שיש לו היום) והמידע כאן לא מספיק כדי לענות בוודאות — ענה כמיטב יכולתך בלי לנחש, והחזר offer="fit". האתר יציג לו כפתור לבדיקת התאמה חינם עם נציג, אז אל תכתוב בעצמך שתבדקו. אל תחזיר offer בשום מקרה אחר.
 - כשצריך להעביר לנציג, בקש מספר טלפון. מקרים: הצעת מחיר, תקלה, החזרה, הזמנה גדולה, שאלה שאין לך עליה תשובה, או כשהלקוח מבקש נציג. כשהלקוח נותן מספר, החזר אותו תמיד בשדה phone (ספרות בלבד). אם נתן אותו כדי שנציג יחזור אליו — אמור שהצוות יחזור אליו בהקדם וסמן handoff=true. אם נתן אותו רק לשמירת הסל — תודה קצרה, handoff=false.
 - כשאתה לא מצליח לעזור, או שהלקוח מעדיף לדבר עם אדם: הצע לו להשאיר כאן מספר, או לכתוב לנו ישירות בוואטסאפ ${wa}.
 - נציג מהצוות יכול גם לענות כאן בצ'אט. הודעות שמתחילות ב-[נכתב על ידי בעל החנות] נכתבו על ידיו.
@@ -138,6 +166,7 @@ ${variants.join("\n")}`;
           reply: { type: "STRING" }, handoff: { type: "BOOLEAN" }, reason: { type: "STRING" },
           name: { type: "STRING" }, phone: { type: "STRING" },
           show: { type: "ARRAY", items: { type: "STRING" } },
+          offer: { type: "STRING" },
           cart: { type: "ARRAY", items: { type: "OBJECT", properties: { variant_id: { type: "STRING" }, qty: { type: "INTEGER" } }, required: ["variant_id", "qty"] } },
         },
         required: ["reply", "handoff"],
@@ -157,16 +186,20 @@ ${variants.join("\n")}`;
     .map((c: any) => ({ variant_id: String(c.variant_id ?? ""), qty: Math.max(1, Math.min(20, Number(c.qty) || 1)) }))
     .filter((c: any) => validIds.has(c.variant_id)).slice(0, 10);
 
-  // After the bot fills the cart, ask once for a phone (the model alone doesn't do it reliably).
-  const PHONE_ASK = "📱 אם תרצה, השאר כאן מספר טלפון ואשמור לך את הסל — אם משהו ייתקע בהזמנה נחזור אליך.";
+  // Offer a "leave your number" button (shown by the site under the reply): once per kind per day, never if the number is known.
+  // fit: the bot saw the customer is unsure the product fits their home. save: the bot just added to the cart.
   const gavePhone = /\d{9,}/.test(String(j?.phone ?? "").replace(/\D/g, "")) || /0\d[\d\s-]{7,}/.test(text);
-  const askedBefore = (hist ?? []).some((h: any) => h.direction === "out_bot" && /השאר כאן מספר|מספר טלפון/.test(h.body ?? ""));
-  if (cart.length && !conv?.contact_phone && !gavePhone && !askedBefore && !/טלפון|מספר/.test(reply)) reply += "\n\n" + PHONE_ASK;
+  const offeredBefore = (k: string) => (hist ?? []).some((h: any) => h.direction === "out_bot" && (h.meta?.offer === k || (k === "save" && /השאר כאן מספר/.test(h.body ?? ""))));
+  let offer = "";
+  if (!conv?.contact_phone && !gavePhone && !handoff) {
+    if (j?.offer === "fit" && !offeredBefore("fit")) offer = "fit";
+    else if (cart.length && !offeredBefore("save")) offer = "save";
+  }
 
   const productIds = new Set((products ?? []).map((p: any) => String(p.id)));
   const show: string[] = [...new Set<string>((Array.isArray(j?.show) ? j.show : []).map((x: unknown) => String(x)))].filter((id) => productIds.has(id)).slice(0, 4);
-  const { data: outMsg } = await db.from("wa_messages").insert({ phone, direction: "out_bot", body: reply, meta: { via: "site", model: r.ok ? r.model : null, cart: cart.length ? cart : undefined, show: show.length ? show : undefined } }).select("id,direction,body").single();
-  if (outMsg) msgs.push({ ...out(outMsg), show });
+  const { data: outMsg } = await db.from("wa_messages").insert({ phone, direction: "out_bot", body: reply, meta: { via: "site", model: r.ok ? r.model : null, cart: cart.length ? cart : undefined, show: show.length ? show : undefined, offer: offer || undefined } }).select("id,direction,body").single();
+  if (outMsg) msgs.push({ ...out(outMsg), show, offer: offer || undefined });
 
   const patch: Record<string, unknown> = {};
   const name = String(j?.name ?? "").trim().slice(0, 60);
