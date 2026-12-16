@@ -285,6 +285,7 @@
                 if (error && error.code === '23505') { d.code = newCode(d.discount); throw new Error('הקוד כבר קיים. הכנתי קוד חדש, צריך להכין את המודעה מחדש.'); }
                 if (error) throw new Error('יצירת קוד ההנחה נכשלה');
                 d.couponMade = true;
+                await save(null, true);
             }
             step('מעלה את המודעה…');
             let media = 'image', url, thumb = '';
@@ -300,7 +301,7 @@
             const link = new URL(linkOf(d)); ['utm_source', 'utm_medium'].forEach(k => link.searchParams.delete(k));
             const { data, error } = await A().db.functions.invoke('meta-ads', { body: { action: 'create', adsetId: d.adsetId, name: d.name || d.headline, media, url, thumb,
                 message: d.text, headline: d.headline, description: d.description || '', link: link.toString().replace(/%3A/g, ':').replace(/%2C/g, ',') } });
-            const msg = error ? (await error.context?.json?.().catch(() => null))?.error || error.message : data?.error;
+            const msg = error ? (await error.context?.json?.().catch(() => null))?.error || error.message : (data?.error ? data.error + (data.detail ? ` (מטא: ${data.detail})` : '') : '');
             if (msg) throw new Error(msg);
             d.metaAdId = data.adId; d.mediaUrl = url; d.thumbUrl = thumb; d.mediaType = media === 'video' ? 'video/mp4' : 'image/jpeg';
             await save(null, true);

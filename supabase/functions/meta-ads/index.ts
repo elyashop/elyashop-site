@@ -67,7 +67,7 @@ async function post(path: string, token: string, params: Record<string, string>)
     body: new URLSearchParams(params), signal: AbortSignal.timeout(20_000),
   });
   const j = await res.json().catch(() => ({}));
-  if (!res.ok || j?.error) throw Object.assign(new Error(j?.error?.error_user_msg || j?.error?.message || `Meta ${res.status}`), { code: j?.error?.code });
+  if (!res.ok || j?.error) throw Object.assign(new Error(j?.error?.error_user_msg || j?.error?.message || `Meta ${res.status}`), { code: j?.error?.code, subcode: j?.error?.error_subcode });
   return j;
 }
 async function all(path: string, token: string, params: Record<string, string>, max = 500) {
@@ -368,7 +368,8 @@ async function createAd(b: any) {
     console.log("[meta-ads] created", media, ad.id, "in", adsetId);
     return { ok: true, adId: String(ad.id), creativeId: String(cr.id) };
   } catch (e) {
-    if (permissionError(e)) return { ok: false, permission: true, error: "למטא אין הרשאה ליצור מודעות בשם עמוד החנות. צריך לתת למשתמש המערכת גישה לעמוד בהגדרות העסק." };
+    console.log("[meta-ads] create failed", (e as any)?.code, (e as any)?.subcode ?? "", String((e as Error)?.message || e), "page", who.page, "ig", who.ig || "-");
+    if (permissionError(e)) return { ok: false, permission: true, error: "למטא אין הרשאה ליצור את המודעה.", detail: `${(e as any)?.code ?? ""}${(e as any)?.subcode ? "/" + (e as any).subcode : ""} ${String((e as Error)?.message || e)}`.trim() };
     throw e;
   }
 }
