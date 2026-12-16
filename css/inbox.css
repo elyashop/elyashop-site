@@ -186,6 +186,11 @@ body.tabs .tabbed .convs { padding-bottom: .5rem; }
 .stat { background: var(--soft); border-radius: 14px; padding: .75rem .85rem; display: grid; gap: .1rem; }
 .stat b { font-size: 1.45rem; }
 .stat span { color: var(--muted); font-size: .84rem; font-weight: 600; }
+.range-chips { margin: -.1rem 0 .6rem; }
+.range-custom { display: flex; gap: .5rem; margin: 0 0 .6rem; }
+.range-custom[hidden] { display: none; }
+.range-custom label { flex: 1; display: grid; gap: .2rem; color: var(--muted); font-size: .8rem; font-weight: 600; }
+.range-custom input { font: inherit; color: var(--ink); background: var(--soft); border: 1px solid var(--line); border-radius: 10px; padding: .45rem .55rem; color-scheme: light dark; }
 .tool-list { background: var(--soft); border-radius: 14px; overflow: hidden; }
 .tool { display: flex; align-items: center; gap: .85rem; width: 100%; border: 0; background: transparent; padding: .8rem .9rem; text-align: start; text-decoration: none; color: var(--ink); border-bottom: 1px solid var(--line); }
 .tool:last-child { border-bottom: 0; }
