@@ -144,6 +144,30 @@
             E.toast(`✓ ${E.esc(p.name)} (${E.esc(v.option)}) נוסף לסל <a href="checkout">לסל ולתשלום</a>`, 3500);
             E.track('add_to_cart', { currency: 'ILS', value: v.price * qty, items: [{ item_id: v.sku || v.id, item_name: p.name, item_variant: v.option, price: v.price, quantity: qty }] });
         },
+        // קישור עם סל מוכן (למשל מהבוט בוואטסאפ): ?add=<variant>:<qty>,<variant>:<qty>
+        // הכמויות בקישור קובעות את הכמות בסל, כך שפתיחה חוזרת של אותו קישור לא מכפילה. שאר הסל נשאר.
+        cartFromLink() {
+            const raw = E.param('add');
+            if (!raw) return;
+            let n = 0;
+            for (const part of raw.split(',').slice(0, 20)) {
+                const [id, q] = part.split(':');
+                const f = E.findVariant(id);
+                if (!f) continue;
+                const qty = Math.max(1, Math.min(99, parseInt(q, 10) || 1));
+                const it = E.cart.find(i => i.variant_id === f.v.id);
+                if (it) it.qty = qty; else E.cart.push({ variant_id: f.v.id, qty });
+                n++;
+            }
+            try {
+                const u = new URL(location.href);
+                u.searchParams.delete('add');
+                history.replaceState(null, '', u.pathname + u.search + u.hash);
+            } catch (e) { /* ignore */ }
+            if (!n) { E.toast('חלק מהמוצרים בקישור כבר לא זמינים'); return; }
+            E.saveCart();
+            E.track('cart_from_link', { items: n });
+        },
         // מנקה מהסל פריטים שירדו מהמכירה (אחרי loadProducts)
         syncCart() {
             const before = E.cart.length;
@@ -255,6 +279,7 @@
             try {
                 await E.loadProducts();
                 E.syncCart();
+                E.cartFromLink();
                 await pageInit();
             } catch (e) {
                 console.error(e);
