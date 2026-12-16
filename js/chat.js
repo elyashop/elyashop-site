@@ -58,6 +58,7 @@
             </div>
             <div class="ec-chat">
                 <div class="ec-msgs" aria-live="polite"></div>
+                <div class="ec-save" hidden></div>
                 <div class="ec-sugg"></div>
                 <form class="ec-form">
                     <textarea rows="1" maxlength="800" placeholder="כתבו כאן…" aria-label="הודעה"></textarea>
@@ -134,6 +135,27 @@
             <small>${CONSENT}</small><em class="ec-offer-err" hidden>המספר לא נראה תקין. נסו שוב.</em>
         </form>`;
     };
+    // כפתור קטן בצד, מעל תיבת הכתיבה: "נשמור לך את הסל?". לחיצה פותחת שדה למספר.
+    let saveOpen = false;
+    function renderSave() {
+        const el = $('.ec-save');
+        const show = !S.contact && E.cartCount && E.cartCount() > 0;
+        el.hidden = !show;
+        if (!show) { el.innerHTML = ''; saveOpen = false; return; }
+        if (saveOpen && el.querySelector('form')) return; // לא לאפס מספר שבאמצע הקלדה
+        el.innerHTML = saveOpen
+            ? offerForm('save', 'pill').replace(/<b>.*?<\/b><span>.*?<\/span>/s, '<button type="button" class="ec-save-x" aria-label="סגירה">✕</button><b>📱 נשמור לך את הסל</b><span>אם משהו ייתקע בהזמנה נחזור אליכם.</span>')
+            : '<button type="button" class="ec-pill" data-save-open>📱 נשמור לך את הסל?</button>';
+    }
+    root.addEventListener('click', e => {
+        if (e.target.closest('[data-save-open]')) {
+            saveOpen = true; renderSave();
+            const i = $('.ec-save input[name=phone]'); if (i) i.focus({ preventScroll: true });
+            E.track && E.track('chat_save_open', {});
+        } else if (e.target.closest('.ec-save-x')) { saveOpen = false; renderSave(); }
+    });
+    document.addEventListener('cart:change', () => renderSave());
+
     async function submitOffer(form) {
         const raw = form.phone.value.replace(/\D/g, '');
         const ph = raw.startsWith('972') ? '0' + raw.slice(3) : raw;
@@ -179,9 +201,10 @@
     function render(typing) {
         const hello = `היי ${S.name}! 👋 אני הסוכן החכם של Elyashop. אפשר לשאול אותי על מוצרים, התאמה לבית, מחירים ומשלוחים — ואני גם יכול להוסיף לסל בשבילך.`;
         box.innerHTML = `<div class="ec-m bot"><div>${esc(hello)}</div></div>`
-            + S.msgs.map(m => `<div class="ec-m ${m.from}">${m.from === 'owner' ? '<span class="ec-by">נציג Elyashop</span>' : ''}<div>${m.from === 'me' ? esc(m.text) : linkify(m.text)}</div>${cards(m.show)}${m.note ? `<small class="ec-note">${esc(m.note)}</small>` : ''}${m.offer && OFFERS[m.offer] && !S.contact ? offerForm(m.offer, 'chat') : ''}</div>`).join('')
+            + S.msgs.map(m => `<div class="ec-m ${m.from}">${m.from === 'owner' ? '<span class="ec-by">נציג Elyashop</span>' : ''}<div>${m.from === 'me' ? esc(m.text) : linkify(m.text)}</div>${cards(m.show)}${m.note ? `<small class="ec-note">${esc(m.note)}</small>` : ''}${m.offer === 'fit' && !S.contact ? offerForm('fit', 'chat') : ''}</div>`).join('')
             + (typing ? '<div class="ec-m bot"><div class="ec-dots"><i></i><i></i><i></i></div></div>' : '');
         box.scrollTop = box.scrollHeight;
+        renderSave();
         $('.ec-sugg').innerHTML = S.msgs.length ? '' : SUGGEST.map(s => `<button type="button">${esc(s)}</button>`).join('');
         $('.ec-sub').textContent = S.owner ? 'נציג מהצוות בשיחה' : 'מחובר · עונה מיד';
         const badge = $('.ec-badge');

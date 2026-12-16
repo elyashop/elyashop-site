@@ -453,3 +453,8 @@ body.ec-open .toast { bottom: auto; top: 16px; }
 .ec-offer-err { font-style: normal; font-size: 12.5px; color: #B42318; }
 .ec-teaser .ec-offer { width: auto; margin: 4px 0 0; padding: 0; border: 0; background: none; }
 @media (max-width: 560px) { .ec-offer input { font-size: 16px; } }
+.ec-save { padding: 0 12px 8px; background: #F7F5F0; }
+.ec-pill { border: 1px solid var(--green); background: #fff; color: var(--green-dark); border-radius: 999px; padding: 5px 12px; font: inherit; font-size: 13px; font-weight: 700; cursor: pointer; }
+.ec-pill:hover { background: var(--green-soft); }
+.ec-save .ec-offer { width: auto; margin: 0; position: relative; }
+.ec-save-x { position: absolute; top: 6px; left: 8px; border: 0; background: none; color: #8A968F; cursor: pointer; font-size: 13px; }
