@@ -411,3 +411,30 @@ a.todo-item { color: inherit; text-decoration: none; }
     .ma-chead .ma-num:last-child { grid-column: 1 / -1; text-align: start; }
     .ma-line { padding-inline-start: .45rem; }
 }
+
+/* ads tab: alerts, daily chart, funnel */
+.ma-alerts { display: grid; gap: .5rem; margin: .6rem 0 1rem; }
+.ma-alert { display: grid; gap: .15rem; padding: .6rem .8rem; border-radius: 10px; border: 1px solid var(--line); border-inline-start-width: 4px; }
+.ma-alert.bad { background: var(--red-s); border-color: #F3C4BE; border-inline-start-color: var(--red); }
+.ma-alert.warn { background: var(--honey-s); border-color: #F2D9A8; border-inline-start-color: var(--honey); }
+.ma-chart { margin: 0 0 1rem; padding: .8rem; border: 1px solid var(--line); border-radius: var(--r); background: #fff; }
+.ma-bars { display: flex; align-items: flex-end; gap: 3px; height: 150px; padding-bottom: 1.3rem; direction: ltr; }
+.ma-bar { flex: 1; min-width: 0; height: 100%; position: relative; display: flex; flex-direction: column; justify-content: flex-end; align-items: center; }
+.ma-bar i { display: block; width: 100%; max-width: 26px; background: var(--green); border-radius: 4px 4px 0 0; }
+.ma-bar:hover i { background: var(--green-d); }
+.ma-bar small { font-size: .68rem; color: var(--muted); order: -1; line-height: 1.2; }
+.ma-bar em { position: absolute; bottom: -1.2rem; font-style: normal; font-size: .68rem; color: var(--muted); white-space: nowrap; }
+.ma-fd { margin: 0 0 1rem; border: 1px solid var(--line); border-radius: var(--r); background: #fff; padding: .7rem .9rem; }
+.ma-fd summary { cursor: pointer; font-weight: 700; }
+.ma-funnel { display: grid; gap: .45rem; margin-top: .7rem; }
+.ma-fstep { display: grid; grid-template-columns: 110px 1fr 56px; gap: .6rem; align-items: center; }
+.ma-fstep small { grid-column: 2 / -1; color: var(--muted); font-size: .75rem; margin-top: -.3rem; }
+.ma-fbar { height: 12px; background: var(--bg); border-radius: 6px; overflow: hidden; }
+.ma-fbar i { display: block; height: 100%; background: var(--green); border-radius: 6px; }
+.ma-fstep b { text-align: end; }
+.ma-issue { color: var(--red); }
+@media (max-width: 600px) {
+    .ma-bars { height: 120px; gap: 2px; }
+    .ma-bar small { display: none; }
+    .ma-fstep { grid-template-columns: 92px 1fr 44px; gap: .4rem; }
+}

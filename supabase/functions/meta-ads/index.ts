@@ -87,10 +87,10 @@ async function connect() {
     try {
       if (fixed) {
         const id = fixed.startsWith("act_") ? fixed : `act_${fixed.replace(/\D/g, "")}`;
-        const a = await graph(id, token, { fields: "id,name,currency,account_status,timezone_name" });
+        const a = await graph(id, token, { fields: "id,name,currency,account_status,disable_reason,timezone_name" });
         return { token, tokenName: name, account: a };
       }
-      const list = await graph("me/adaccounts", token, { fields: "id,name,currency,account_status,timezone_name", limit: "25" });
+      const list = await graph("me/adaccounts", token, { fields: "id,name,currency,account_status,disable_reason,timezone_name", limit: "25" });
       const a = (list.data ?? []).find((x: any) => x.account_status === 1) ?? (list.data ?? [])[0];
       if (a) return { token, tokenName: name, account: a };
       last = "לטוקן אין גישה לאף חשבון מודעות";
@@ -101,6 +101,9 @@ async function connect() {
 
 const PURCHASE = ["purchase", "omni_purchase", "offsite_conversion.fb_pixel_purchase"];
 const MESSAGES = ["onsite_conversion.messaging_conversation_started_7d"];
+const VIEW_CONTENT = ["omni_view_content", "view_content", "offsite_conversion.fb_pixel_view_content"];
+const ADD_TO_CART = ["omni_add_to_cart", "add_to_cart", "offsite_conversion.fb_pixel_add_to_cart"];
+const CHECKOUT = ["omni_initiated_checkout", "initiate_checkout", "offsite_conversion.fb_pixel_initiate_checkout"];
 const pick = (arr: any[] | undefined, types: string[]) => {
   let best = 0;
   for (const t of types) { const a = (arr ?? []).find((x: any) => x.action_type === t); if (a) best = Math.max(best, Number(a.value) || 0); }
@@ -112,6 +115,12 @@ function metrics(r: any) {
     spend: num(r?.spend), impressions: num(r?.impressions), reach: num(r?.reach),
     clicks: num(r?.inline_link_clicks || r?.clicks), ctr: num(r?.inline_link_click_ctr || r?.ctr), cpc: num(r?.cost_per_inline_link_click || r?.cpc),
     purchases: pick(r?.actions, PURCHASE), purchaseValue: pick(r?.action_values, PURCHASE), messages: pick(r?.actions, MESSAGES),
+    frequency: num(r?.frequency), cpm: num(r?.cpm),
+    // video: 3-second plays, watched to 15s or the end (ThruPlay), watched to the very end
+    videoViews: pick(r?.actions, ["video_view"]), thruplays: num(r?.video_thruplay_watched_actions?.[0]?.value), videoDone: num(r?.video_p100_watched_actions?.[0]?.value),
+    // the way to a sale, from the pixel
+    landing: pick(r?.actions, ["landing_page_view", "omni_landing_page_view"]), viewContent: pick(r?.actions, VIEW_CONTENT),
+    addToCart: pick(r?.actions, ADD_TO_CART), checkout: pick(r?.actions, CHECKOUT),
   };
 }
 
@@ -151,10 +160,10 @@ async function ads(b: any) {
 
   const act = c.account.id as string;
   const time_range = JSON.stringify({ since, until });
-  const fields = "spend,impressions,reach,clicks,inline_link_clicks,inline_link_click_ctr,cost_per_inline_link_click,ctr,cpc,actions,action_values";
+  const fields = "spend,impressions,reach,frequency,cpm,clicks,inline_link_clicks,inline_link_click_ctr,cost_per_inline_link_click,ctr,cpc,actions,action_values,video_thruplay_watched_actions,video_p100_watched_actions";
   const [adList, ins, tot, camps, sets, cins] = await Promise.all([
     all(`${act}/ads`, c.token, {
-      fields: "id,name,status,effective_status,created_time,campaign{id,name,objective},adset{id,name},creative{thumbnail_url,image_url,title,body}",
+      fields: "id,name,status,effective_status,created_time,issues_info,ad_review_feedback,campaign{id,name,objective},adset{id,name},creative{thumbnail_url,image_url,title,body,video_id}",
       limit: "100",
     }, 300),
     all(`${act}/insights`, c.token, { level: "ad", time_range, fields: "ad_id," + fields, limit: "200" }, 1000),
@@ -163,6 +172,12 @@ async function ads(b: any) {
     all(`${act}/adsets`, c.token, { fields: "id,name,campaign_id,status,effective_status,daily_budget,lifetime_budget", limit: "200" }, 500),
     all(`${act}/insights`, c.token, { level: "campaign", time_range, fields: "campaign_id," + fields, limit: "200" }, 500),
   ]);
+  // spend and clicks day by day, for the chart. Not worth failing the whole tab over.
+  let daily: any[] = [];
+  try {
+    daily = (await all(`${act}/insights`, c.token, { time_range, time_increment: "1", fields: "date_start,spend,impressions,inline_link_clicks,actions", limit: "100" }, 400))
+      .map((r: any) => ({ day: r.date_start, spend: num(r.spend), impressions: num(r.impressions), clicks: num(r.inline_link_clicks), purchases: pick(r.actions, PURCHASE) }));
+  } catch (e) { console.log("[meta-ads] daily", String(e)); }
   const budget = (v: unknown) => v ? Math.round(Number(v)) / 100 : null;
   const byAd = new Map<string, any>(ins.map((r: any) => [String(r.ad_id), r]));
   const list = adList.map((a: any) => {
@@ -173,6 +188,9 @@ async function ads(b: any) {
       campaign: a.campaign?.name || "", campaignId: String(a.campaign?.id || ""), objective: a.campaign?.objective || "",
       adset: a.adset?.name || "", adsetId: String(a.adset?.id || ""),
       thumb: a.creative?.thumbnail_url || a.creative?.image_url || "", title: a.creative?.title || "", body: String(a.creative?.body || "").slice(0, 300),
+      video: !!a.creative?.video_id,
+      issues: [...(a.issues_info ?? []).map((x: any) => String(x?.error_summary || x?.error_message || "")),
+        ...Object.values(a.ad_review_feedback?.global ?? {}).map((x: any) => String(x || ""))].filter(Boolean).slice(0, 3).map((x: string) => x.slice(0, 200)),
       ...m, siteOrders: s?.orders ?? 0, siteRevenue: Math.round(s?.revenue ?? 0), waChats: chats.get(String(a.id))?.size ?? 0,
     };
   }).filter((a: any) => a.spend > 0 || a.impressions > 0 || a.status === "ACTIVE" || a.siteOrders || a.waChats)
@@ -201,9 +219,10 @@ async function ads(b: any) {
   return {
     ok: true,
     campaigns,
-    account: { id: act, name: c.account.name, currency: c.account.currency, timezone: c.account.timezone_name, status: c.account.account_status },
+    account: { id: act, name: c.account.name, currency: c.account.currency, timezone: c.account.timezone_name, status: c.account.account_status, disableReason: c.account.disable_reason ?? 0 },
     via: c.tokenName,
     totals: metrics((tot.data ?? [])[0]),
+    daily,
     ads: list,
     store,
   };

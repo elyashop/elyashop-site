@@ -9,7 +9,7 @@
         IN_PROCESS: ['בבדיקה', 'wait'], PENDING_REVIEW: ['בבדיקה', 'wait'], DISAPPROVED: ['נדחתה', 'bad'], WITH_ISSUES: ['יש בעיה', 'bad'],
         ARCHIVED: ['בארכיון', ''], DELETED: ['נמחקה', ''], PREAPPROVED: ['אושרה', 'wait'], PENDING_BILLING_INFO: ['חסר אמצעי תשלום', 'bad'] };
     const OBJ = { OUTCOME_SALES: 'מכירות', OUTCOME_TRAFFIC: 'כניסות לאתר', OUTCOME_ENGAGEMENT: 'מעורבות והודעות', OUTCOME_LEADS: 'לידים', OUTCOME_AWARENESS: 'חשיפה', OUTCOME_APP_PROMOTION: 'אפליקציה', MESSAGES: 'הודעות', CONVERSIONS: 'המרות', LINK_CLICKS: 'כניסות לאתר' };
-    const S = { range: '30', view: 'campaigns', data: null, loading: false, loaded: false, open: null, copen: null, edit: null, busy: false };
+    const S = { range: '30', view: 'campaigns', funnel: false, data: null, loading: false, loaded: false, open: null, copen: null, edit: null, busy: false };
 
     const A = () => window.ELYA_ADMIN;
     const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -88,6 +88,53 @@
         <div class="sa-crow"><code>utm_source=meta&amp;utm_medium=paid&amp;utm_content={{ad.id}}</code><button type="button" class="btn small" data-ma-cp>העתקה</button></div>
         <p class="muted small">מטא ממלאת לבד את מספר המודעה, והאתר שומר אותו עם ההזמנה. מודעות שנבנו כאן בניהול כבר מסומנות.</p></details>`;
 
+    // מה דורש תשומת לב: מודעה שנדחתה, בעיה בחשבון, מודעה שלא לוחצים עליה, אותם אנשים רואים שוב ושוב
+    const ACCT = { 2: 'חשבון המודעות מושבת במטא', 3: 'יש בחשבון המודעות חוב שלא שולם', 7: 'חשבון המודעות בבדיקה של מטא', 8: 'יש בעיה בתשלום בחשבון המודעות', 9: 'חשבון המודעות בתקופת חסד על תשלום', 100: 'חשבון המודעות עומד להיסגר', 101: 'חשבון המודעות סגור' };
+    function alerts(d) {
+        const out = [];
+        const s = Number(d.account?.status);
+        if (s && s !== 1) out.push(['bad', ACCT[s] || 'יש בעיה בחשבון המודעות במטא', 'המודעות לא ירוצו עד שזה יסודר במנהל המודעות.']);
+        for (const a of d.ads || []) {
+            if (['DISAPPROVED', 'WITH_ISSUES', 'PENDING_BILLING_INFO'].includes(a.status)) {
+                out.push(['bad', `המודעה "${a.name}" ${a.status === 'DISAPPROVED' ? 'נדחתה' : a.status === 'PENDING_BILLING_INFO' ? 'מחכה לאמצעי תשלום' : 'לא רצה בגלל בעיה'}`, (a.issues || []).join(' · ') || 'הפרטים במנהל המודעות.']);
+            } else if (a.status === 'ACTIVE') {
+                if (a.impressions >= 1000 && a.ctr < 0.5) out.push(['warn', `כמעט לא לוחצים על "${a.name}"`, `רק ${pct(a.ctr)} מהצופים לחצו. אולי שווה להחליף תמונה או כותרת.`]);
+                if (a.frequency >= 4) out.push(['warn', `אותם אנשים רואים את "${a.name}" שוב ושוב`, `כל אחד ראה אותה בממוצע ${(Math.round(a.frequency * 10) / 10).toLocaleString('he-IL')} פעמים. אפשר להרחיב קהל או לרענן את המודעה.`]);
+            }
+        }
+        for (const c of d.campaigns || []) {
+            if (c.status === 'ACTIVE' && !c.spend && !c.impressions) out.push(['warn', `הקמפיין "${c.name}" פעיל אבל לא רץ בתקופה הזאת`, 'בדרך כלל זה אומר שהמודעות בו בבדיקה או מושהות.']);
+        }
+        if (!out.length) return '';
+        return `<div class="ma-alerts">${out.slice(0, 6).map(([c, t, m]) => `<div class="ma-alert ${c}"><b>${esc(t)}</b><span class="small">${esc(m)}</span></div>`).join('')}</div>`;
+    }
+
+    // גרף יומי: עמודה לכל יום לפי ההוצאה, והלחיצות מתחת
+    function chart(days) {
+        if (!days || days.length < 2) return '';
+        const max = Math.max(...days.map(x => x.spend), 0.01);
+        const dm = s => { const [, m, dd] = String(s).split('-'); return `${Number(dd)}.${Number(m)}`; };
+        const step = Math.ceil(days.length / 8);
+        return `<div class="ma-chart" role="img" aria-label="הוצאה ולחיצות לפי יום">
+            <div class="ma-bars">${days.map((x, i) => `<div class="ma-bar" title="${dm(x.day)}: ${money(x.spend)} · ${n0(x.impressions)} חשיפות · ${n0(x.clicks)} לחיצות${x.purchases ? ` · ${n0(x.purchases)} רכישות` : ''}">
+                <i style="height:${Math.max(2, Math.round(x.spend / max * 100))}%"></i><small>${x.clicks ? n0(x.clicks) : ''}</small><em>${i % step === 0 ? dm(x.day) : ''}</em></div>`).join('')}</div>
+            <p class="muted small">גובה העמודה: ההוצאה באותו יום (הכי הרבה ${money(max)}). המספר מעליה: לחיצות לאתר. אפשר לגעת בעמודה לפרטים.</p>
+        </div>`;
+    }
+
+    // הדרך לקנייה לפי הפיקסל: איפה אנשים נופלים
+    function funnel(t, st) {
+        const steps = [['לחצו על המודעה', t.clicks], ['הגיעו לאתר', t.landing], ['ראו מוצר', t.viewContent], ['הוסיפו לסל', t.addToCart], ['התחילו קופה', t.checkout], ['קנו', Math.max(t.purchases || 0, st.orders || 0)]]
+            .filter(([, v], i) => i === 0 || i === 5 || v > 0);
+        if (steps.length <= 2 && !steps[1]?.[1]) return `<p class="muted small">הפיקסל עוד לא דיווח על צעדים באתר אחרי הלחיצה (צפייה במוצר, סל, קופה), אז אין עדיין משפך להציג.</p>`;
+        const top = Math.max(steps[0][1] || 0, 1);
+        return `<div class="ma-funnel">${steps.map(([l, v], i) => {
+            const prev = i ? steps[i - 1][1] : 0;
+            const drop = i && prev ? Math.round((v || 0) / prev * 100) : null;
+            return `<div class="ma-fstep"><span class="ma-flbl">${l}</span><span class="ma-fbar"><i style="width:${Math.max(3, Math.round((v || 0) / top * 100))}%"></i></span><b>${n0(v)}</b><small>${drop !== null ? `${drop}% מהשלב הקודם` : ''}</small></div>`;
+        }).join('')}</div>`;
+    }
+
     function kpi(lbl, val, sub) { return `<div class="kpi"><div class="lbl">${lbl}</div><div class="val">${val}</div>${sub ? `<div class="muted small">${sub}</div>` : ''}</div>`; }
 
     function render() {
@@ -99,13 +146,17 @@
         const ads = d.ads || [];
         const active = ads.filter(a => a.status === 'ACTIVE').length;
         box().innerHTML = `${chips()}
+            ${alerts(d)}
             <p class="muted small">חשבון: <b>${esc(d.account.name || d.account.id)}</b> · ${active} מודעות פעילות · <a href="https://adsmanager.facebook.com/adsmanager/manage/ads?act=${actDigits()}" target="_blank" rel="noopener">למנהל המודעות ↗</a></p>
             <div class="kpis">
-                ${kpi('הוצאה', money(t.spend), `${n0(t.impressions)} חשיפות · ${n0(t.reach)} אנשים`)}
+                ${kpi('הוצאה', money(t.spend), (d.daily || []).length ? `בממוצע ${money(t.spend / d.daily.length)} ליום` : '')}
+                ${kpi('צפיות (חשיפות)', n0(t.impressions), `${n0(t.reach)} אנשים${t.frequency ? ` · כל אחד ראה ${(Math.round(t.frequency * 10) / 10).toLocaleString('he-IL')} פעמים` : ''}${t.cpm ? ` · ${money(t.cpm)} לאלף` : ''}${t.videoViews ? `<br>וידאו: ${n0(t.videoViews)} צפו 3 שניות · ${n0(t.thruplays)} צפו עד 15 שניות או הסוף` : ''}`)}
                 ${kpi('לחיצות לאתר', n0(t.clicks), t.clicks ? `${money(t.spend / t.clicks)} ללחיצה · ${pct(t.ctr)} לחצו` : '')}
                 ${kpi('הזמנות באתר ממודעות', n0(st.orders), st.orders ? `${money(st.revenue)}${roas ? ` · כל ₪1 החזיר ${(Math.round(roas * 100) / 100).toLocaleString('he-IL')}` : ''}` : (t.purchases ? `מטא סופרת ${n0(t.purchases)} רכישות` : ''))}
                 ${kpi('שיחות בווטסאפ', n0(Math.max(t.messages || 0, st.chats || 0)), st.chats ? `${n0(st.chats)} נפתחו ישר ממודעה` : '')}
             </div>
+            ${chart(d.daily)}
+            <details class="ma-fd" ${S.funnel ? 'open' : ''}><summary>מה קורה אחרי הלחיצה: מהמודעה ועד קנייה</summary>${funnel(t, st)}</details>
             ${views()}
             ${S.view === 'campaigns'
                 ? ((d.campaigns || []).length ? `<div class="ma-list">${d.campaigns.map(camp).join('')}</div>` : '<p class="muted">אין קמפיינים שרצו בתקופה הזאת.</p>')
@@ -123,13 +174,17 @@
             <button type="button" class="ma-head" data-ma-open="${esc(a.id)}" aria-expanded="${open}">
                 ${a.thumb ? `<img src="${esc(a.thumb)}" alt="" loading="lazy" referrerpolicy="no-referrer">` : '<span class="sa-noimg">📣</span>'}
                 <span class="ma-mid"><b>${esc(a.name)}</b><small><span class="ma-st ${stCls}">${esc(stLbl)}</span> ${esc(a.campaign)}</small></span>
-                <span class="ma-num"><b>${money(a.spend)}</b><small>${n0(a.clicks)} לחיצות</small></span>
+                <span class="ma-num"><b>${money(a.spend)}</b><small>${n0(a.impressions)} צפיות · ${n0(a.clicks)} לחיצות</small></span>
                 <span class="ma-num"><small>${results(a)}</small></span>
             </button></div>
             ${open ? `<div class="ma-more">
+                ${(a.issues || []).length ? `<p class="small ma-issue">${a.issues.map(esc).join('<br>')}</p>` : ''}
                 ${a.title || a.body ? `<p class="small">${a.title ? `<b>${esc(a.title)}</b><br>` : ''}${esc(a.body).replace(/\n/g, '<br>')}</p>` : ''}
                 <div class="ma-facts small">
                     <span>חשיפות <b>${n0(a.impressions)}</b></span><span>אנשים <b>${n0(a.reach)}</b></span>
+                    ${a.frequency ? `<span>כל אחד ראה <b>${(Math.round(a.frequency * 10) / 10).toLocaleString('he-IL')}</b> פעמים</span>` : ''}
+                    ${a.cpm ? `<span>לאלף חשיפות <b>${money(a.cpm)}</b></span>` : ''}
+                    ${a.videoViews ? `<span>צפו 3 שניות <b>${n0(a.videoViews)}</b></span><span>צפו עד 15 שניות או הסוף <b>${n0(a.thruplays)}</b></span><span>צפו עד הסוף <b>${n0(a.videoDone)}</b></span>` : ''}
                     <span>לחצו <b>${pct(a.ctr)}</b></span><span>ללחיצה <b>${a.clicks ? money(a.spend / a.clicks) : '—'}</b></span>
                     <span>רכישות לפי מטא <b>${n0(a.purchases)}</b>${a.purchaseValue ? ` (${money(a.purchaseValue)})` : ''}</span>
                     <span>הזמנות באתר <b>${n0(a.siteOrders)}</b>${a.siteRevenue ? ` (${money(a.siteRevenue)})` : ''}</span>
@@ -161,7 +216,7 @@
             <div class="ma-line">${sw('campaign', cp.id, cp.on, cp.name)}
             <button type="button" class="ma-head ma-chead" data-ma-copen="${esc(cp.id)}" aria-expanded="${open}">
                 <span class="ma-mid"><b>${esc(cp.name)}</b><small>${stLabel(cp.status)} ${esc(OBJ[cp.objective] || '')}${cp.ads ? ` · ${cp.ads} מודעות` : ''}</small></span>
-                <span class="ma-num"><b>${money(cp.spend)}</b><small>${n0(cp.clicks)} לחיצות</small></span>
+                <span class="ma-num"><b>${money(cp.spend)}</b><small>${n0(cp.impressions)} צפיות · ${n0(cp.clicks)} לחיצות</small></span>
                 <span class="ma-num"><small>${results(cp)}</small></span>
             </button></div>
             <div class="ma-cbud">${cp.budgetOn === 'campaign' ? budgetLine('campaign', cp) : (sets.length === 1 ? budgetLine('adset', sets[0]) : '')}${cpo ? `<span class="muted small">עלות להזמנה <b>${money(cpo)}</b></span>` : ''}</div>
@@ -196,6 +251,7 @@
         const root = document.getElementById('ma-card');
         if (!root || root.dataset.bound) return;
         root.dataset.bound = '1';
+        root.addEventListener('toggle', e => { if (e.target.classList?.contains('ma-fd')) S.funnel = e.target.open; }, true);
         root.addEventListener('click', async e => {
             const b = e.target.closest('button'); if (!b || !root.contains(b)) return;
             const ds = b.dataset;
