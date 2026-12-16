@@ -12,6 +12,10 @@ import {
   pickOption, productCard, quizStep, reminderDue, reminderMessage, shipFrom, siteMessage, trackText, withHumanButton,
   type CartItem, type Found, type Product, type Ship, type Tap,
 } from "./cart.ts";
+import {
+  adsText, insideWindow, MENU_TEXT, orderDetailText, orderNoticeInteractive, ordersListText, ordersSummaryText, OWNER_SCHEMA,
+  ownerSystemPrompt, parseOwnerAsk, questionsText, rangeOf, STATUS, waitingText, type OwnerAsk,
+} from "./owner.ts";
 
 const env = (k: string) => Deno.env.get(k) ?? "";
 const GRAPH = `https://graph.facebook.com/${env("WA_GRAPH_VERSION") || "v23.0"}`;
@@ -42,9 +46,9 @@ Deno.serve(async (req) => {
   if (pushKey) {
     const { data: key } = await db.rpc("_push_secret", { p_name: "push_key" });
     if (!key || !safeEqual(String(key), pushKey)) return new Response("forbidden", { status: 403 });
-    let job = "";
-    try { job = String((await req.json())?.job ?? ""); } catch { /* empty body = the cart reminder */ }
-    const run = job === "after_shabbat" ? afterShabbat : sendCartReminders;
+    let job = "", jobBody: any = {};
+    try { jobBody = (await req.json()) ?? {}; job = String(jobBody.job ?? ""); } catch { /* empty body = the cart reminder */ }
+    const run = job === "after_shabbat" ? afterShabbat : job === "order_notice" ? () => orderNotice(Number(jobBody.order_id)) : sendCartReminders;
     const sent = await run().catch((err) => { log(job || "reminders", "failed", String(err?.stack ?? err)); return -1; });
     return new Response(JSON.stringify({ job: job || "cart_reminders", sent }), { status: 200, headers: { "Content-Type": "application/json" } });
   }
@@ -129,6 +133,12 @@ async function handleMessage(m: Incoming) {
   if (error || !inserted) { if (error?.code !== "23505") log("insert failed", JSON.stringify(error)); return; } // 23505 = Meta retried a message we already have
 
   if (!cfg.enabled) return;
+  // The store owner writing from his own number gets owner mode, not the customer bot.
+  if (ownerPhonesOf(cfg).includes(m.waId)) {
+    if (cfg.pauseOnShabbat && shabbatNow(new Date())) return; // no answers on Shabbat, to him either
+    await handleOwner(m, cfg).catch(async (err) => { log("owner failed", String(err?.stack ?? err)); await reply(m.waId, "משהו השתבש אצלי, נסה שוב עוד רגע 🙏", { owner: true }); });
+    return;
+  }
   // מצב בדיקה: כשיש רשימת מספרי בדיקה, הבוט עונה רק להם. כל השאר נשמרים במערכת ובעל החנות עונה בעצמו.
   const testPhones = (cfg.testPhones ?? []).map((x) => digits(String(x)));
   if (testPhones.length && !testPhones.includes(m.waId)) { log("test mode: not answering", m.waId); return; }
@@ -614,4 +624,220 @@ async function downloadMedia(id: string): Promise<{ b64: string; mime: string } 
     log("media download failed", String(err));
     return null;
   }
+}
+
+// ---------- owner mode ----------
+
+const ownerPhonesOf = (cfg: BotConfig) => (cfg.ownerPhones ?? []).map((x) => normPhone(String(x))).filter(Boolean);
+const ORDER_COLS = "id,order_number,created_at,customer_name,phone,total,status,items,payment_status,delivery,city,address,tracking_number,notes";
+
+async function handleOwner(m: Incoming, cfg: BotConfig) {
+  const typing = markReadAndType(m.messageId).catch(() => {});
+  // A tap on "לאשר" / "לבטל" under an action the bot asked about.
+  const tap = /^own:(ok|no):([a-z0-9]{6,20})$/.exec(m.replyId ?? "");
+  if (tap) { await ownerConfirm(m.waId, tap[1] === "ok", tap[2]); await typing; return; }
+  const quick = /^own:q:(\w+)$/.exec(m.replyId ?? "");
+  let ask: OwnerAsk;
+  if (quick) {
+    ask = quick[1] === "waiting" ? { tool: "waiting" } : { tool: "orders_summary", ...(quick[1] === "week" ? weekRange() : {}) };
+  } else if (/^\s*(תפריט|עזרה|menu|\?)\s*$/i.test(m.text ?? "")) {
+    ask = { tool: "menu" };
+  } else {
+    if (!m.text?.trim()) { await reply(m.waId, "במצב בעל חנות אני מבין רק טקסט כרגע. כתוב לי מה לבדוק 🙂", { owner: true }); await typing; return; }
+    ask = await askOwnerAi(cfg, m.text);
+  }
+  await runOwnerAsk(m.waId, ask);
+  await typing;
+}
+
+function weekRange() {
+  const now = new Date();
+  const wd = new Intl.DateTimeFormat("en-US", { timeZone: "Asia/Jerusalem", weekday: "short" }).format(now);
+  const back = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"].indexOf(wd);
+  const d = new Date(now.getTime() - Math.max(0, back) * 86400_000);
+  const day = (x: Date) => new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Jerusalem" }).format(x);
+  return { from: day(d), to: day(now) };
+}
+
+async function askOwnerAi(cfg: BotConfig, text: string): Promise<OwnerAsk> {
+  const key = env("GEMINI_API_KEY");
+  if (!key) return { tool: "none", reply: "ה-AI לא מחובר כרגע." };
+  const r = await callGemini(key, [cfg.model, cfg.fallbackModel], {
+    systemInstruction: { parts: [{ text: ownerSystemPrompt(new Date()) }] },
+    contents: [{ role: "user", parts: [{ text: text.slice(0, 2000) }] }],
+    generationConfig: { temperature: 0.1, maxOutputTokens: 512, responseMimeType: "application/json", responseSchema: OWNER_SCHEMA },
+  }, { deadlineMs: 45_000, log });
+  if (!r.ok) return { tool: "none", reply: "ה-AI עמוס כרגע, נסה שוב עוד רגע 🙏" };
+  try { return parseOwnerAsk(JSON.parse((r.json.candidates?.[0]?.content?.parts ?? []).map((p: any) => p.text ?? "").join(""))); }
+  catch { return { tool: "none", reply: "לא הבנתי, אפשר לנסח אחרת? כתוב \"תפריט\" לדוגמאות." }; }
+}
+
+async function runOwnerAsk(waId: string, ask: OwnerAsk) {
+  const say = (text: string) => reply(waId, text, { owner: true, tool: ask.tool });
+  const now = new Date();
+  switch (ask.tool) {
+    case "menu":
+      return sendInteractive(waId, {
+        type: "button", body: { text: MENU_TEXT },
+        action: { buttons: [
+          { type: "reply", reply: { id: "own:q:today", title: "הזמנות היום" } },
+          { type: "reply", reply: { id: "own:q:week", title: "הזמנות השבוע" } },
+          { type: "reply", reply: { id: "own:q:waiting", title: "מה מחכה לי" } },
+        ] },
+      }, undefined, { owner: true, tool: "menu" });
+    case "orders_summary":
+    case "orders_list": {
+      const r = rangeOf(ask, now);
+      let q = db.from("orders").select(ORDER_COLS).not("order_number", "is", null)
+        .gte("created_at", r.from.toISOString()).lt("created_at", r.to.toISOString()).order("created_at", { ascending: false }).limit(500);
+      if (ask.tool === "orders_list" && ask.status && STATUS[ask.status]) q = q.eq("status", ask.status);
+      const { data, error } = await q;
+      if (error) throw error;
+      return say(ask.tool === "orders_summary" ? ordersSummaryText(data as any[], r.label) : ordersListText(data as any[], r.label, ask.status));
+    }
+    case "order_detail": {
+      const o = await findOrder(ask.order);
+      return say(o ? orderDetailText(o) : `לא מצאתי הזמנה ${ask.order ?? ""}.`);
+    }
+    case "ads_report":
+    case "questions": {
+      const r = rangeOf(ask.from || ask.to ? ask : { ...ask, from: dayShift(-29) }, now);
+      const out = await waAdmin(ask.tool === "ads_report" ? "ads" : "insights", { from: r.from.toISOString(), to: r.to.toISOString() });
+      if (out?.error) return say(String(out.error));
+      return say(ask.tool === "ads_report" ? adsText(out?.ads ?? [], r.label) : questionsText(out, r.label));
+    }
+    case "waiting": {
+      const [{ data: convs }, { data: open }] = await Promise.all([
+        db.from("wa_conversations").select("phone,name,handoff_reason,human_until").eq("mode", "human").not("handoff_reason", "is", null).limit(20),
+        db.from("orders").select(ORDER_COLS).not("order_number", "is", null).in("status", ["new", "confirmed", "paid"]).order("created_at", { ascending: true }).limit(20),
+      ]);
+      return say(waitingText(((convs ?? []) as any[]).filter((c) => !c.human_until || new Date(c.human_until) > now), (open ?? []) as any[]));
+    }
+    case "mark_shipped": {
+      const o = await findOrder(ask.order);
+      if (!o) return say(`לא מצאתי הזמנה ${ask.order ?? ""}. מה מספר ההזמנה?`);
+      if (o.status === "shipped" || o.status === "delivered") return say(`הזמנה ${o.order_number} כבר מסומנת כ${STATUS[o.status]}.`);
+      return ownerPropose(waId, `לסמן את הזמנה ${o.order_number} (${o.customer_name ?? ""}) כנשלחה${ask.tracking ? ` עם מספר מעקב ${ask.tracking}` : ""}?\nאם מוגדר מייל ללקוח על משלוח, הוא יישלח כמו מהניהול.`,
+        { tool: "mark_shipped", order_id: o.id, order_number: o.order_number, tracking: ask.tracking ?? null });
+    }
+    case "reply_customer": {
+      const c = await findCustomer(ask.customer);
+      if (!c) return say(`לא מצאתי לקוח בשם "${ask.customer ?? ""}" בשיחות הווטסאפ. אפשר לכתוב טלפון או מספר הזמנה.`);
+      if (!ask.text) return say("מה לכתוב לו?");
+      if (!insideWindow(c.last_customer_at, now)) return say(`${c.name || c.phone} לא כתב בווטסאפ ב-24 השעות האחרונות, ולכן ווטסאפ לא מאפשרת לי לשלוח לו עכשיו. אפשר לענות לו ישירות מהאפליקציה של ווטסאפ ביזנס.`);
+      return ownerPropose(waId, `לשלוח ל${c.name || c.phone}:\n"${ask.text}"`, { tool: "reply_customer", phone: c.phone, name: c.name ?? null, text: ask.text });
+    }
+    default:
+      return say(ask.reply || "לא הבנתי. כתוב \"תפריט\" לדוגמאות של מה אפשר לשאול.");
+  }
+}
+
+const dayShift = (n: number) => new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Jerusalem" }).format(new Date(Date.now() + n * 86400_000));
+
+async function findOrder(num?: string) {
+  if (!num) return null;
+  const { data } = await db.from("orders").select(ORDER_COLS).eq("order_number", num).maybeSingle();
+  return data as any;
+}
+
+async function findCustomer(who?: string): Promise<{ phone: string; name?: string; last_customer_at?: string } | null> {
+  const w = String(who ?? "").trim();
+  if (!w) return null;
+  const d = digits(w);
+  if (d.length >= 9) {
+    const { data } = await db.from("wa_conversations").select("phone,name,last_customer_at").eq("phone", normPhone(d)).maybeSingle();
+    if (data) return data as any;
+  }
+  if (d && d.length < 9) { // an order number
+    const o = await findOrder(d);
+    if (o?.phone) {
+      const { data } = await db.from("wa_conversations").select("phone,name,last_customer_at").eq("phone", normPhone(o.phone)).maybeSingle();
+      if (data) return data as any;
+    }
+  }
+  const { data } = await db.from("wa_conversations").select("phone,name,last_customer_at").ilike("name", `%${w.replace(/[%_]/g, "")}%`)
+    .order("last_customer_at", { ascending: false }).limit(2);
+  // Two customers with the same name: don't guess.
+  return data && data.length === 1 ? data[0] as any : null;
+}
+
+// Ask the owner to confirm an action. The action waits on the question's own message, by a one-time token.
+async function ownerPropose(waId: string, text: string, action: Record<string, unknown>) {
+  const token = crypto.randomUUID().replace(/-/g, "").slice(0, 12);
+  await sendInteractive(waId, {
+    type: "button", body: { text: text.slice(0, 1000) },
+    action: { buttons: [
+      { type: "reply", reply: { id: `own:ok:${token}`, title: "לאשר" } },
+      { type: "reply", reply: { id: `own:no:${token}`, title: "לבטל" } },
+    ] },
+  }, undefined, { owner: true, owner_pending: { token, ...action, expires: hoursFromNow(2) } });
+}
+
+async function ownerConfirm(waId: string, ok: boolean, token: string) {
+  const { data: row } = await db.from("wa_messages").select("id,meta").eq("phone", waId).eq("direction", "out_bot")
+    .eq("meta->owner_pending->>token", token).maybeSingle();
+  const p = (row as any)?.meta?.owner_pending;
+  const say = (t: string) => reply(waId, t, { owner: true });
+  if (!row || !p) return say("לא מצאתי את הפעולה הזאת.");
+  if ((row as any).meta.owner_done) return say("הפעולה הזאת כבר טופלה.");
+  const done = (result: string) => db.from("wa_messages").update({ meta: { ...(row as any).meta, owner_done: { result, at: new Date().toISOString() } } }).eq("id", (row as any).id);
+  if (!ok) { await done("cancelled"); return say("בוטל, לא עשיתי כלום."); }
+  if (new Date(p.expires) < new Date()) { await done("expired"); return say("האישור פג תוקף (שעתיים). בקש שוב ואשאל מחדש."); }
+  await done("running"); // mark first, so a double tap can't run it twice
+  if (p.tool === "mark_shipped") {
+    const patch: Record<string, unknown> = { status: "shipped" };
+    if (p.tracking) patch.tracking_number = p.tracking;
+    const { error } = await db.from("orders").update(patch).eq("id", p.order_id);
+    await done(error ? "failed" : "ok");
+    return say(error ? `לא הצלחתי לעדכן את הזמנה ${p.order_number}.` : `✅ הזמנה ${p.order_number} סומנה כנשלחה${p.tracking ? ` (מעקב ${p.tracking})` : ""}.`);
+  }
+  if (p.tool === "reply_customer") {
+    const { data: c } = await db.from("wa_conversations").select("last_customer_at").eq("phone", p.phone).maybeSingle();
+    if (!insideWindow((c as any)?.last_customer_at, new Date())) { await done("window_closed"); return say("עברו 24 שעות מההודעה האחרונה שלו, אז ווטסאפ כבר לא מאפשרת לשלוח. אפשר לענות מהאפליקציה של ווטסאפ ביזנס."); }
+    await reply(p.phone, String(p.text), { sent_by: "owner_whatsapp" });
+    // The owner is now talking to this customer: keep the bot quiet in that chat for a while, like a reply from the app.
+    const cfg = await loadConfig();
+    await db.from("wa_conversations").update({ mode: "human", human_until: hoursFromNow(cfg.humanPauseHours), updated_at: new Date().toISOString() }).eq("phone", p.phone);
+    await done("ok");
+    return say(`✅ נשלח ל${p.name || p.phone}.`);
+  }
+  await done("unknown");
+  return say("לא מכיר את הפעולה הזאת.");
+}
+
+// Reads that already exist in the chats app's server function (ads, questions), with the maintenance key.
+async function waAdmin(action: string, body: Record<string, unknown>) {
+  const { data: key } = await db.rpc("_wa_secret", { p_name: "wa_verify_token" });
+  const res = await fetch(`${env("SUPABASE_URL")}/functions/v1/wa-admin`, {
+    method: "POST", signal: AbortSignal.timeout(100_000),
+    headers: { "Content-Type": "application/json", "x-maint-key": String(key ?? "") },
+    body: JSON.stringify({ action, ...body }),
+  });
+  return await res.json().catch(() => ({ error: "לא הצלחתי לקרוא את הנתונים" }));
+}
+
+// A new order: tell the owner in WhatsApp, only while WhatsApp lets the bot write to him (24 hours from his
+// last message to it) and not on Shabbat. The push alert in the admin app is separate and always goes out.
+async function orderNotice(orderId: number): Promise<number> {
+  if (!orderId) return 0;
+  const cfg = await loadConfig();
+  const owners = ownerPhonesOf(cfg);
+  if (!cfg.enabled || !owners.length) return 0;
+  if (shabbatNow(new Date())) return 0;
+  const [{ data: o }, { data: settings }] = await Promise.all([
+    db.from("orders").select(ORDER_COLS).eq("id", orderId).maybeSingle(),
+    db.from("site_config").select("value").eq("key", "settings").maybeSingle(),
+  ]);
+  if (!o || !(o as any).order_number) return 0;
+  let sent = 0;
+  for (const phone of owners) {
+    const { data: last } = await db.from("wa_messages").select("created_at").eq("phone", phone).eq("direction", "in")
+      .order("id", { ascending: false }).limit(1).maybeSingle();
+    if (!insideWindow((last as any)?.created_at, new Date())) { log("order notice: window closed", phone); continue; }
+    const { count } = await db.from("wa_messages").select("id", { count: "exact", head: true }).eq("phone", phone).eq("meta->>order_notice", String(orderId));
+    if ((count ?? 0) > 0) continue; // already told
+    await sendInteractive(phone, orderNoticeInteractive(o as any, siteOf(settings?.value)), undefined, { owner: true, order_notice: String(orderId) });
+    sent++;
+  }
+  return sent;
 }

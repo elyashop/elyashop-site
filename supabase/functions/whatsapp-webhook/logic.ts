@@ -56,6 +56,7 @@ export type BotConfig = {
   capReachedMessage: string;
   productUrl?: string;     // e.g. "https://www.elyashop.net/product/{id}"
   testPhones?: string[];   // test mode: when set, the bot answers only these numbers
+  ownerPhones?: string[];  // the store owner's own numbers: owner mode (store questions and actions), and new-order messages
 };
 
 export const DEFAULT_CONFIG: BotConfig = {
