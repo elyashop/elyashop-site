@@ -18,8 +18,8 @@
     window.ElyaShipper = {
         buttons(o) {
             if (o.delivery === 'pickup') return '';
-            return `<button type="button" class="btn small" data-shipper-quote title="מחיר מכל חברות השליחויות. לא מזמין כלום">💲 מחיר משלוח</button>
-                <a class="btn small" href="${SITE}" target="_blank" rel="noopener" data-shipper-open title="ההזמנה עצמה נעשית באתר של Shipper">📦 להזמין ב-Shipper</a>
+            // בלי בדיקת מחיר מראש (הוא שולח תמיד בדואר ישראל). הכפתור מעתיק את פרטי הלקוח ופותח את Shipper.
+            return `<a class="btn small" href="${SITE}" target="_blank" rel="noopener" data-shipper-open title="מעתיק את פרטי הלקוח ופותח את Shipper. ההזמנה עצמה נעשית שם">📦 להזמין ב-Shipper</a>
                 <button type="button" class="btn small" data-shipper-track title="מושך מ-Shipper את מספר המעקב ואיפה החבילה">🔄 מעקב</button>`;
         },
         box(o) { return o.delivery === 'pickup' ? '' : '<div class="shipper-box" hidden></div>'; }
@@ -106,6 +106,12 @@
             quote(rq, box); return;
         }
         const t = e.target.closest('[data-shipper-track]'); if (t) { e.preventDefault(); track(t); return; }
+        const op = e.target.closest('[data-shipper-open]');
+        if (op && op.closest('.order')) {
+            const { o } = orderOf(op);
+            try { await navigator.clipboard.writeText(copyText(o || {})); A().toast('פרטי הלקוח הועתקו. מדביקים אותם ב-Shipper'); } catch { /* the link still opens */ }
+            return;
+        }
         const c = e.target.closest('[data-shipper-copy]');
         if (c) {
             const { o } = orderOf(c);
