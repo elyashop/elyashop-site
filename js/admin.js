@@ -57,7 +57,7 @@
         $('#me-email-side').textContent = session.user.email;
         $('#login-view').hidden = true;
         $('#app-view').hidden = false;
-        await Promise.all([loadOrders(), loadProducts(), loadConfig(), loadCoupons()]);
+        await Promise.all([loadOrders(), loadProducts(), loadConfig(), loadCoupons(), loadAdNames()]);
         await loadReviews();
         renderDashboard();
         renderCustomers();
@@ -185,10 +185,20 @@
         if (d.startsWith('0')) d = '972' + d.slice(1);
         return 'https://wa.me/' + d + (text ? '?text=' + encodeURIComponent(text) : '');
     }
+    // שם המודעה מתוך התבניות שנבנו בניהול (meta.<מזהה>)
+    let adNames = {};
+    function adName(src) { const id = String(src).slice(5); return adNames[id] || 'מודעה'; }
+    async function loadAdNames() {
+        try {
+            const { data } = await db.from('site_config').select('value').eq('key', 'site_ad_templates').maybeSingle();
+            adNames = Object.fromEntries((data?.value?.list || []).map(t => [t.id, t.name || t.headline || 'מודעה']));
+        } catch (e) { /* ignore */ }
+    }
     // מאיפה הגיע הלקוח (נשמר באתר כשמגיעים ממודעת Meta)
     function srcPill(o) {
         if (!o.source) return '';
         if (o.source === 'meta') return '<span class="pill src-meta" title="הלקוח הגיע מלחיצה על מודעה בפייסבוק או באינסטגרם">📣 מטא</span>';
+        if (String(o.source).startsWith('meta.')) return `<span class="pill src-meta" title="הלקוח הגיע ממודעה שנבנתה בניהול">📣 מטא · ${esc(adName(o.source))}</span>`;
         if (o.source === 'whatsapp') return '<span class="pill src-meta" title="הלקוח הזמין דרך הסל שהבוט בווטסאפ הכין לו">💬 ווטסאפ</span>';
         return `<span class="badge" title="מקור הגעה">${esc(o.source)}</span>`;
     }
@@ -656,7 +666,7 @@
             ['שם', o => o.customer_name], ['טלפון', o => o.phone], ['אימייל', o => o.email || ''],
             ['משלוח', o => o.delivery === 'pickup' ? 'איסוף עצמי' : o.address],
             ['פריטים', o => o.items.map(i => `${i.name} (${i.option}) x${i.qty}`).join(' | ')],
-            ['סכום פריטים', o => o.items_total], ['הנחה', o => o.discount], ['קופון', o => o.coupon_code || ''], ['מקור', o => o.source === 'meta' ? 'מטא' : o.source === 'whatsapp' ? 'ווטסאפ' : (o.source || '')],
+            ['סכום פריטים', o => o.items_total], ['הנחה', o => o.discount], ['קופון', o => o.coupon_code || ''], ['מקור', o => o.source === 'meta' ? 'מטא' : String(o.source || '').startsWith('meta.') ? 'מטא · ' + adName(o.source) : o.source === 'whatsapp' ? 'ווטסאפ' : (o.source || '')],
             ['דמי משלוח', o => o.shipping], ['סה"כ', o => o.total], ['מספר מעקב', o => o.tracking_number || ''], ['הערות', o => o.notes || '']];
         const cell = v => { const t = String(v ?? ''); return /[",\n]/.test(t) ? '"' + t.replace(/"/g, '""') + '"' : t; };
         const csv = '\ufeff' + [cols.map(c => c[0]).join(','), ...list.map(o => cols.map(c => cell(c[1](o))).join(','))].join('\r\n');

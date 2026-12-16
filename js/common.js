@@ -20,7 +20,10 @@
         const q = new URLSearchParams(location.search);
         const u = (q.get('utm_source') || '').toLowerCase();
         let src = null;
+        const camp = (q.get('utm_campaign') || '').toLowerCase();
         if (q.get('fbclid') || /^(meta|facebook|fb|instagram|ig)$/.test(u)) src = 'meta';
+        // מודעה שנבנתה בניהול: הקישור שלה נושא את מזהה המודעה, כדי לדעת כמה הזמנות הביאה
+        if (src === 'meta' && /^ad_[a-z0-9]{4,16}$/.test(camp)) src = 'meta.' + camp;
         else if (u) src = u.replace(/[^a-z0-9_.-]/g, '').slice(0, 40) || null;
         if (src) localStorage.setItem(SRC_KEY, JSON.stringify({ src, at: Date.now() }));
     } catch (e) { /* ignore */ }

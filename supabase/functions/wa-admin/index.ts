@@ -9,6 +9,7 @@
 // POST { action: "insights", from, to }             -> what customers asked in a date range (nothing is sent)
 // POST { action: "ads", from, to }                  -> which ads brought customers to WhatsApp, and their orders
 // POST { action: "ad_draft", productIds, goal, notes } -> 3 versions of a click-to-WhatsApp ad (nothing is published)
+// POST { action: "ad_draft", kind: "site", productIds, goal, notes, landing } -> 3 versions of a link ad to the site (nothing is published)
 import { createClient } from "npm:@supabase/supabase-js@2";
 import { buildSystemPrompt, callGemini, DEFAULT_CONFIG, parseModelJson, toGeminiContents, type BotConfig, type HistoryRow } from "./logic.ts";
 // cart.ts is a copy of supabase/functions/whatsapp-webhook/cart.ts (each function is deployed on its own). Keep them the same.
@@ -207,8 +208,10 @@ async function adDraft(b: any) {
     return `- ${p.name}: ${p.description} | ${v} | ${(p.features ?? []).join("; ")}`;
   }).join("\n");
   const customerVoice = (asked ?? []).map((r: any) => String(r.body).slice(0, 160)).filter((t: string) => t && !t.startsWith("[")).join("\n");
+  const site = b.kind === "site";
+  const landing = ({ product: "לדף המוצר באתר", cart: "לעמוד התשלום באתר, כשהמוצרים כבר בסל", home: "לדף הבית של האתר" } as Record<string, string>)[String(b.landing)] ?? "לאתר";
   const system = `אתה קופירייטר ישראלי מנוסה שכותב מודעות קצרות לפייסבוק ואינסטגרם עבור חנות אונליין קטנה בשם ${s.storeName || "Elyashop"}, שמוכרת מתגים ומוצרי בית חכם.
-המודעה היא מסוג "שליחת הודעה בווטסאפ": לחיצה עליה פותחת צ'אט בווטסאפ עם החנות, ובתיבת הכתיבה של הלקוח כבר מחכה הודעה מוכנה. בצד השני עונה בוט חכם של החנות.
+${site ? `המודעה היא מודעת קישור: תמונה, טקסט, כותרת ותיאור קצר מתחתיה, וכפתור "לקנייה". לחיצה עליה מובילה ${landing}, שם הלקוח קונה לבד ויש גם עוזר חכם באתר.` : `המודעה היא מסוג "שליחת הודעה בווטסאפ": לחיצה עליה פותחת צ'אט בווטסאפ עם החנות, ובתיבת הכתיבה של הלקוח כבר מחכה הודעה מוכנה. בצד השני עונה בוט חכם של החנות.`}
 כתוב בעברית טבעית, חמה וקצרה. בלי סופרלטיבים ריקים, בלי הבטחות שאי אפשר לעמוד בהן, ובלי להמציא מחירים, הנחות, קופונים, מועדים או מלאי שלא מופיעים כאן.
 מטרה: ${goal}.
 ${b.notes ? `הנחיות מבעל החנות: ${String(b.notes).slice(0, 500)}\n` : ""}משלוח: ₪${s.shippingCost ?? "?"}, חינם מעל ₪${s.freeShippingFrom ?? "?"}.
@@ -221,14 +224,33 @@ ${(m.faq ?? []).slice(0, 12).map((f: any) => `- ${f.q} ${f.a}`).join("\n")}
 
 מה לקוחות כתבו לנו לאחרונה (כדי להבין מה מעניין ומדאיג אותם; אל תצטט פרטים מזהים):
 ${customerVoice || "(עדיין אין הודעות)"}`;
-  const ask = `כתוב 3 גרסאות שונות זו מזו של המודעה. לכל גרסה:
+  const askSite = `כתוב 3 גרסאות שונות זו מזו של המודעה. לכל גרסה:
+- name: שם קצר לתבנית, 2-4 מילים, כדי שבעל החנות יזהה אותה.
+- text: הטקסט הראשי, עד 3 שורות קצרות.
+- headline: כותרת עד 40 תווים, מופיעה מתחת לתמונה.
+- description: תיאור קצר מתחת לכותרת, עד 30 תווים (למשל מחיר או משלוח, רק ממה שמופיע כאן).
+- image: רעיון קצר לתמונה או לסרטון.`;
+  const ask = site ? askSite : `כתוב 3 גרסאות שונות זו מזו של המודעה. לכל גרסה:
 - name: שם קצר לתבנית, 2-4 מילים, כדי שבעל החנות יזהה אותה.
 - headline: כותרת עד 40 תווים.
 - text: הטקסט הראשי, עד 3 שורות קצרות.
 - greeting: ההודעה המוכנה שהלקוח שולח, בגוף ראשון, עד 70 תווים, טבעית ופשוטה (למשל "היי, ראיתי את המודעה על ... אשמח לפרטים").
 - hint: משפט אחד לבוט: מה לומר ללקוח קודם כשהוא מגיע מהמודעה הזו, בלי להמציא.
 - image: רעיון קצר לתמונה או לסרטון.`;
-  const schema = {
+  const schema = site ? {
+    type: "OBJECT",
+    properties: {
+      items: {
+        type: "ARRAY",
+        items: {
+          type: "OBJECT",
+          properties: { name: { type: "STRING" }, headline: { type: "STRING" }, text: { type: "STRING" }, description: { type: "STRING" }, image: { type: "STRING" } },
+          required: ["headline", "text"],
+        },
+      },
+    },
+    required: ["items"],
+  } : {
     type: "OBJECT",
     properties: {
       items: {
@@ -254,7 +276,11 @@ ${customerVoice || "(עדיין אין הודעות)"}`;
     try {
       const out = JSON.parse((r.json.candidates?.[0]?.content?.parts ?? []).map((p: any) => p.text ?? "").join(""));
       const cut = (x: unknown, n: number) => String(x ?? "").trim().slice(0, n);
-      const items = (out.items ?? []).filter((i: any) => i?.text && i?.greeting).slice(0, 3).map((i: any) => ({
+      const items = site
+        ? (out.items ?? []).filter((i: any) => i?.text && i?.headline).slice(0, 3).map((i: any) => ({
+          name: cut(i.name, 40), headline: cut(i.headline, 60), text: cut(i.text, 500), description: cut(i.description, 60), image: cut(i.image, 200),
+        }))
+        : (out.items ?? []).filter((i: any) => i?.text && i?.greeting).slice(0, 3).map((i: any) => ({
         name: cut(i.name, 40), headline: cut(i.headline, 60), text: cut(i.text, 500), greeting: cut(i.greeting, 120), hint: cut(i.hint, 300), image: cut(i.image, 200),
       }));
       if (items.length) return { items };
