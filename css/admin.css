@@ -345,3 +345,40 @@ a.todo-item { color: inherit; text-decoration: none; }
     .ma-head img, .ma-head .sa-noimg { width: 44px; height: 44px; }
     .ma-head .ma-num:last-child { grid-column: 2 / -1; text-align: start; }
 }
+
+/* ---------- סידור דצמבר: סרגל קצר, הגדרות בלשוניות, סרגל תחתון בטלפון, מראה נקי ---------- */
+.card { box-shadow: 0 1px 2px rgba(31,43,49,.04), 0 4px 14px rgba(31,43,49,.04); border-color: #ECE6DA; }
+.card h2 { display: flex; align-items: center; gap: .4rem; }
+.page-head h1 { letter-spacing: -.01em; }
+.side-nav { gap: 3px; }
+.side-nav button svg, .side-link svg { flex: none; opacity: .9; }
+.side-sep { height: 1px; background: rgba(255,255,255,.08); margin: .6rem .4rem; }
+.side-app { align-items: flex-start; background: rgba(255,255,255,.05); border: 1px solid rgba(255,255,255,.08); }
+.side-app span { flex: 1; display: flex; flex-direction: column; line-height: 1.25; }
+.side-app small { font-weight: 400; font-size: .76rem; color: #9FB0B6; margin-top: 2px; }
+.side-app .ext { font-style: normal; opacity: .6; }
+
+/* חלקי ההגדרות */
+.subtabs { position: sticky; top: 72px; z-index: 15; display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 4px; padding: 4px; margin-bottom: 1rem;
+    background: #fff; border: 1px solid #ECE6DA; border-radius: 12px; box-shadow: 0 2px 10px rgba(31,43,49,.05); }
+.subtabs button { display: flex; align-items: center; justify-content: center; gap: .35rem; border: 0; background: none; border-radius: 9px; padding: .55rem .4rem; cursor: pointer; font-weight: 700; font-size: .92rem; color: var(--muted); position: relative; min-width: 0; }
+.subtabs button:hover { background: #F7F4EE; color: var(--ink); }
+.subtabs button.on { background: var(--green); color: #fff; }
+.subtabs .nav-badge { position: absolute; top: 2px; left: 4px; height: 18px; min-width: 18px; font-size: .68rem; }
+.subpanel > .card:last-child { margin-bottom: 0; }
+
+/* סרגל תחתון בטלפון */
+.bottom-nav { display: none; }
+@media (max-width: 900px) {
+    .bottom-nav { display: grid; grid-template-columns: repeat(5, 1fr); position: fixed; inset: auto 0 0 0; z-index: 22; background: #fff; border-top: 1px solid var(--line);
+        padding: 4px 4px calc(4px + env(safe-area-inset-bottom)); box-shadow: 0 -4px 16px rgba(31,43,49,.06); }
+    .bottom-nav button, .bottom-nav a { position: relative; display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 6px 2px; border: 0; background: none; color: var(--muted); font-size: .72rem; font-weight: 700; text-decoration: none; cursor: pointer; border-radius: 10px; min-height: 52px; justify-content: center; }
+    .bottom-nav .active { color: var(--green); background: var(--green-s); }
+    .bottom-nav .nav-badge { position: absolute; top: 2px; left: calc(50% - 22px); height: 18px; min-width: 18px; font-size: .68rem; }
+    .main { padding-bottom: calc(84px + env(safe-area-inset-bottom)); }
+    .sticky-save { bottom: calc(60px + env(safe-area-inset-bottom)); }
+    .toast, #toast { bottom: calc(76px + env(safe-area-inset-bottom)) !important; }
+    .subtabs { position: static; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 2px; padding: 3px; }
+    .subtabs button { flex-direction: column; gap: 1px; font-size: .72rem; padding: .45rem .15rem; line-height: 1.15; }
+    .subtabs button span { font-size: 1rem; }
+}

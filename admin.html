@@ -7,7 +7,7 @@
     <link rel="icon" href="favicon.ico" sizes="any">
     <title>ניהול — Elyashop</title>
     <link href="https://fonts.googleapis.com/css2?family=Rubik:wght@500;600;700&family=Assistant:wght@400;600;700&display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="css/admin.css?v=202612170900">
+    <link rel="stylesheet" href="css/admin.css?v=202612171800">
 </head>
 <body>
     <!-- התחברות -->
@@ -30,16 +30,13 @@
             <nav class="side-nav" id="tabs" aria-label="ניהול">
                 <button data-tab="dashboard" class="active"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="7" height="9" rx="1"/><rect x="14" y="3" width="7" height="5" rx="1"/><rect x="14" y="12" width="7" height="9" rx="1"/><rect x="3" y="16" width="7" height="5" rx="1"/></svg><span>דשבורד</span><b class="nav-badge" data-badge="dashboard" hidden></b></button>
                 <button data-tab="orders"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 2h12l2 4v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6z"/><path d="M4 6h16"/><path d="M16 10a4 4 0 0 1-8 0"/></svg><span>הזמנות</span><b class="nav-badge" data-badge="orders" hidden></b></button>
-                <button data-tab="expenses"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 2h12v20l-3-2-3 2-3-2-3 2z"/><path d="M9 7h6M9 11h6M9 15h4"/></svg><span>הוצאות ורווח</span></button>
                 <button data-tab="products"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 8l-9-5-9 5 9 5 9-5z"/><path d="M3 8v8l9 5 9-5V8"/><path d="M12 13v8"/></svg><span>מוצרים</span><b class="nav-badge" data-badge="products" hidden></b></button>
                 <button data-tab="coupons"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 9a3 3 0 0 0 0 6v3a1 1 0 0 0 1 1h16a1 1 0 0 0 1-1v-3a3 3 0 0 1 0-6V6a1 1 0 0 0-1-1H4a1 1 0 0 0-1 1z"/><path d="M9 9h.01M15 15h.01M15 9l-6 6"/></svg><span>קופונים</span><b class="nav-badge" data-badge="coupons" hidden></b></button>
-                <button data-tab="reviews"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l2.8 5.7 6.2.9-4.5 4.4 1 6.2L12 17.3 6.5 20.2l1-6.2L3 9.6l6.2-.9z"/></svg><span>ביקורות</span><b class="nav-badge" data-badge="reviews" hidden></b></button>
                 <button data-tab="marketing"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 11v2a1 1 0 0 0 1 1h3l5 4V6L7 10H4a1 1 0 0 0-1 1z"/><path d="M16 8.5a5 5 0 0 1 0 7"/><path d="M19 5.5a9 9 0 0 1 0 13"/></svg><span>מודעות</span></button>
-                <button data-tab="content"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 4h16v16H4z"/><path d="M8 8h8M8 12h8M8 16h5"/></svg><span>תוכן האתר</span><b class="nav-badge" data-badge="content" hidden></b></button>
+                <button data-tab="expenses"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 2h12v20l-3-2-3 2-3-2-3 2z"/><path d="M9 7h6M9 11h6M9 15h4"/></svg><span>הוצאות ורווח</span></button>
                 <button data-tab="settings"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg><span>הגדרות</span><b class="nav-badge" data-badge="settings" hidden></b></button>
-                <div class="side-sec">באפליקציית הצ'אטים</div>
-                <a class="side-link" href="inbox" target="_blank" rel="noopener"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 21l1.6-4.8A8.5 8.5 0 1 1 8 19.5z"/><path d="M9 10h.01M12 10h.01M15 10h.01"/></svg><span>צ'אטים והבוט ↗</span><b class="nav-badge" data-badge="chats" hidden></b></a>
-                <a class="side-link" href="inbox#crm" target="_blank" rel="noopener"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="9" cy="8" r="4"/><path d="M2 21a7 7 0 0 1 14 0"/><path d="M16 4a4 4 0 0 1 0 8"/><path d="M22 21a7 7 0 0 0-5-6.7"/></svg><span>לקוחות ↗</span></a>
+                <div class="side-sep"></div>
+                <a class="side-link side-app" href="inbox" target="_blank" rel="noopener"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 21l1.6-4.8A8.5 8.5 0 1 1 8 19.5z"/><path d="M9 10h.01M12 10h.01M15 10h.01"/></svg><span>אפליקציית הצ'אטים<small>צ'אטים, הבוט, לקוחות והזמנות</small></span><i class="ext">↗</i><b class="nav-badge" data-badge="chats" hidden></b></a>
             </nav>
             <div class="side-foot">
                 <a href="./" target="_blank" class="side-link"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 3h7v7"/><path d="M10 14L21 3"/><path d="M21 14v7H3V3h7"/></svg><span>צפייה בחנות</span></a>
@@ -165,27 +162,6 @@
                 <div class="card"><h2>קופונים קיימים</h2><div id="coupons-list"></div></div>
             </section>
 
-            <!-- ביקורות -->
-            <section data-panel="reviews" hidden>
-                <div class="card"><h2>ביקורות מלקוחות</h2>
-                    <p class="muted small">לקוחות שסורקים את הקוד בתעודת המשלוח כותבים ביקורת ומקבלים קופון אישי. ביקורת מופיעה באתר רק אחרי שאתה מאשר אותה.</p>
-                </div>
-                <div class="card">
-                    <h2>➕ הוספת ביקורת ידנית</h2>
-                    <p class="muted small">לביקורת אמיתית שלקוח שלח לך, למשל בוואטסאפ. כדאי לבקש ממנו אישור לפרסם אותה עם השם.</p>
-                    <form id="manual-review" class="grid-form">
-                        <label>שם (כפי שיופיע באתר)<input id="mr-name" maxlength="60" required></label>
-                        <label>עיר (לא חובה)<input id="mr-city" maxlength="40"></label>
-                        <label>דירוג
-                            <select id="mr-rating"><option value="5">★★★★★ 5</option><option value="4">★★★★ 4</option><option value="3">★★★ 3</option><option value="2">★★ 2</option><option value="1">★ 1</option></select>
-                        </label>
-                        <label style="grid-column:1/-1">הביקורת<textarea id="mr-text" rows="3" maxlength="1500" required></textarea></label>
-                        <label style="grid-column:1/-1;flex-direction:row;align-items:center;gap:8px"><input type="checkbox" id="mr-approved" checked> להציג באתר מיד</label>
-                        <div style="grid-column:1/-1"><button class="btn primary" type="submit">שמירת הביקורת</button></div>
-                    </form>
-                </div>
-                <div id="reviews-list"></div>
-            </section>
 
             <!-- מודעות -->
             <section data-panel="marketing" hidden>
@@ -201,46 +177,13 @@
                 </div>
             </section>
 
-            <!-- תוכן -->
-            <section data-panel="content" hidden>
-                <div class="card">
-                    <h2>טקסטים באתר</h2>
-                    <div id="content-fields" class="grid-form"></div>
-                </div>
-                <div class="card">
-                    <h2>שאלות נפוצות</h2>
-                    <div id="faq-editor"></div>
-                    <button class="btn small" id="add-faq">+ שאלה</button>
-                </div>
-                <div class="card" hidden>
-                    <h2>המלצות לקוחות</h2>
-                    <div id="testimonials-editor"></div>
-                    <button class="btn small" id="add-testimonial">+ המלצה</button>
-                </div>
-                <div class="card">
-                    <h2>עמודי מידע ומדיניות</h2>
-                    <p class="muted small">אפשר להשתמש ב-{businessName}, {businessId}, {email}, {whatsappDisplay}, {shippingCost}, {freeShippingFrom}, {deliveryTime}, {returnDays}, {warranty} והם יוחלפו בערכים מההגדרות. מומלץ שעורך דין יעבור על הנוסח.</p>
-                    <div id="policies-editor" class="grid-form"></div>
-                </div>
-                <div class="sticky-save">
-                    <button class="btn primary big" id="save-content">💾 שמור — יופיע באתר מיד</button>
-                </div>
-            </section>
 
             <!-- הגדרות -->
             <section data-panel="settings" hidden>
+                <nav class="subtabs" id="subtabs" aria-label="חלקי ההגדרות"><button type="button" data-sub="store" class="on"><span aria-hidden="true">🏪</span>החנות</button><button type="button" data-sub="content"><span aria-hidden="true">📝</span>תוכן האתר</button><button type="button" data-sub="reviews"><span aria-hidden="true">⭐</span>ביקורות<b class="nav-badge" data-badge="reviews" hidden></b></button><button type="button" data-sub="messages"><span aria-hidden="true">✉️</span>הודעות ללקוח</button><button type="button" data-sub="account"><span aria-hidden="true">🔐</span>חשבון</button></nav>
+                <div class="subpanel" data-subpanel="store">
                 <div class="card">
-                    <h2>🔐 אימות דו-שלבי</h2>
-                    <p class="muted small">נעילה נוספת לפאנל ולאפליקציית הצ'אטים: מלבד הסיסמה, צריך גם קוד מאפליקציית אימות בטלפון.</p>
-                    <div id="mfa-box"><p class="muted small">בודק…</p></div>
-                </div>
-                <div class="card">
-                    <h2>📱 אפליקציית הצ'אטים לטלפון</h2>
-                    <p class="muted small">אפליקציה נפרדת, כמו וואטסאפ, רק לשיחות עם לקוחות ולבוט, עם התראות. פותחים בטלפון את <b dir="ltr">elyashop.net/inbox</b>, מתחברים, ובוחרים בתפריט "התקנת אפליקציה" (באייפון: שיתוף ← "הוסף למסך הבית").</p>
-                    <a class="btn" href="inbox" target="_blank" rel="noopener">פתח את אפליקציית הצ'אטים ↗</a>
-                </div>
-                <div class="card">
-                    <h2>הגדרות חנות</h2>
+                    <h2>פרטי החנות</h2>
                     <form id="settings-form" class="grid-form">
                         <h3 class="wide form-sec">📞 פרטי קשר</h3>
                         <label>שם החנות<input id="s-storeName" required></label>
@@ -281,24 +224,93 @@
                         <div class="wide sticky-save"><button class="btn primary big" type="submit">💾 שמור הגדרות</button></div>
                     </form>
                 </div>
+                </div>
+                <div class="subpanel" data-subpanel="content" hidden>
+
+                <div class="card">
+                    <h2>טקסטים באתר</h2>
+                    <div id="content-fields" class="grid-form"></div>
+                </div>
+                <div class="card">
+                    <h2>שאלות נפוצות</h2>
+                    <div id="faq-editor"></div>
+                    <button class="btn small" id="add-faq">+ שאלה</button>
+                </div>
+                <div class="card" hidden>
+                    <h2>המלצות לקוחות</h2>
+                    <div id="testimonials-editor"></div>
+                    <button class="btn small" id="add-testimonial">+ המלצה</button>
+                </div>
+                <div class="card">
+                    <h2>עמודי מידע ומדיניות</h2>
+                    <p class="muted small">אפשר להשתמש ב-{businessName}, {businessId}, {email}, {whatsappDisplay}, {shippingCost}, {freeShippingFrom}, {deliveryTime}, {returnDays}, {warranty} והם יוחלפו בערכים מההגדרות. מומלץ שעורך דין יעבור על הנוסח.</p>
+                    <div id="policies-editor" class="grid-form"></div>
+                </div>
+                <div class="sticky-save">
+                    <button class="btn primary big" id="save-content">💾 שמור — יופיע באתר מיד</button>
+                </div>
+                            </div>
+                <div class="subpanel" data-subpanel="reviews" hidden>
+
+                <div class="card"><h2>ביקורות מלקוחות</h2>
+                    <p class="muted small">לקוחות שסורקים את הקוד בתעודת המשלוח כותבים ביקורת ומקבלים קופון אישי. ביקורת מופיעה באתר רק אחרי שאתה מאשר אותה.</p>
+                </div>
+                <div class="card">
+                    <h2>➕ הוספת ביקורת ידנית</h2>
+                    <p class="muted small">לביקורת אמיתית שלקוח שלח לך, למשל בוואטסאפ. כדאי לבקש ממנו אישור לפרסם אותה עם השם.</p>
+                    <form id="manual-review" class="grid-form">
+                        <label>שם (כפי שיופיע באתר)<input id="mr-name" maxlength="60" required></label>
+                        <label>עיר (לא חובה)<input id="mr-city" maxlength="40"></label>
+                        <label>דירוג
+                            <select id="mr-rating"><option value="5">★★★★★ 5</option><option value="4">★★★★ 4</option><option value="3">★★★ 3</option><option value="2">★★ 2</option><option value="1">★ 1</option></select>
+                        </label>
+                        <label style="grid-column:1/-1">הביקורת<textarea id="mr-text" rows="3" maxlength="1500" required></textarea></label>
+                        <label style="grid-column:1/-1;flex-direction:row;align-items:center;gap:8px"><input type="checkbox" id="mr-approved" checked> להציג באתר מיד</label>
+                        <div style="grid-column:1/-1"><button class="btn primary" type="submit">שמירת הביקורת</button></div>
+                    </form>
+                </div>
+                <div id="reviews-list"></div>
+                            </div>
+                <div class="subpanel" data-subpanel="messages" hidden>
                 <div class="card" id="templates-card">
                     <h2>✉️ תבניות הודעה ללקוח</h2>
                     <p class="muted small">בהזמנה לוחצים "✉️ הודעה ללקוח", בוחרים תבנית, ושולחים בוואטסאפ או במייל. גם באפליקציית הצ'אטים, אחרי שינוי סטטוס של הזמנה, מוצעת התבנית המתאימה. המשתנים מוחלפים אוטומטית:
                     {name} שם פרטי · {fullName} שם מלא · {order} מספר הזמנה · {total} סכום · {items} רשימת מוצרים · {tracking} מספר מעקב · {trackingUrl} קישור מעקב · {statusLink} עמוד המעקב באתר · {reviewLink} קישור לכתיבת ביקורת · {store} שם החנות · {whatsapp} הטלפון שלך · {pickupAddress} כתובת איסוף</p>
-                    <p class="muted small">"שליחה אוטומטית": כשמשנים את ההזמנה לסטטוס הזה, הלקוח מקבל את המייל לבד. זה עובד רק אם למעלה מסומן "לשלוח ללקוח מייל עם סיכום ההזמנה" ולקוח השאיר אימייל.</p>
+                    <p class="muted small">"שליחה אוטומטית": כשמשנים את ההזמנה לסטטוס הזה, הלקוח מקבל את המייל לבד. זה עובד רק אם בלשונית "החנות" מסומן "לשלוח ללקוח מייל עם סיכום ההזמנה" ולקוח השאיר אימייל.</p>
                     <div id="templates-editor"></div>
                     <div class="btns-row"><button class="btn small" id="add-template">+ תבנית</button> <button class="btn primary" id="save-templates">💾 שמירת התבניות</button></div>
                 </div>
+                </div>
+                <div class="subpanel" data-subpanel="account" hidden>
                 <div class="card">
-                    <h2>חשבון</h2>
+                    <h2>🔐 אימות דו-שלבי</h2>
+                    <p class="muted small">נעילה נוספת לפאנל ולאפליקציית הצ'אטים: מלבד הסיסמה, צריך גם קוד מאפליקציית אימות בטלפון.</p>
+                    <div id="mfa-box"><p class="muted small">בודק…</p></div>
+                </div>
+                <div class="card">
+                    <h2>📱 אפליקציית הצ'אטים לטלפון</h2>
+                    <p class="muted small">אפליקציה נפרדת, כמו וואטסאפ, רק לשיחות עם לקוחות ולבוט, עם התראות. פותחים בטלפון את <b dir="ltr">elyashop.net/inbox</b>, מתחברים, ובוחרים בתפריט "התקנת אפליקציה" (באייפון: שיתוף ← "הוסף למסך הבית").</p>
+                    <a class="btn" href="inbox" target="_blank" rel="noopener">פתח את אפליקציית הצ'אטים ↗</a>
+                </div>
+                <div class="card">
+                    <h2>סיסמה</h2>
                     <p class="muted">מחובר כ: <span id="me-email"></span></p>
                     <form id="password-form" class="grid-form">
                         <label>סיסמה חדשה<input type="password" id="new-password" minlength="10" required autocomplete="new-password"></label>
                         <button class="btn" type="submit">החלף סיסמה</button>
                     </form>
                 </div>
+                </div>
             </section>
         </main>
+            <!-- סרגל תחתון בטלפון -->
+            <nav class="bottom-nav" id="bottom-nav" aria-label="ניווט מהיר">
+                <button type="button" data-tab="dashboard"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="7" height="9" rx="1"/><rect x="14" y="3" width="7" height="5" rx="1"/><rect x="14" y="12" width="7" height="9" rx="1"/><rect x="3" y="16" width="7" height="5" rx="1"/></svg><span>בית</span></button>
+                <button type="button" data-tab="orders"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 2h12l2 4v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6z"/><path d="M4 6h16"/><path d="M16 10a4 4 0 0 1-8 0"/></svg><span>הזמנות</span><b class="nav-badge" data-badge="orders" hidden></b></button>
+                <button type="button" data-tab="products"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 8l-9-5-9 5 9 5 9-5z"/><path d="M3 8v8l9 5 9-5V8"/><path d="M12 13v8"/></svg><span>מוצרים</span><b class="nav-badge" data-badge="products" hidden></b></button>
+                <a href="inbox" target="_blank" rel="noopener"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 21l1.6-4.8A8.5 8.5 0 1 1 8 19.5z"/><path d="M9 10h.01M12 10h.01M15 10h.01"/></svg><span>צ'אטים</span><b class="nav-badge" data-badge="chats" hidden></b></a>
+                <button type="button" data-more><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg><span>עוד</span><b class="nav-badge" data-badge="more" hidden></b></button>
+            </nav>
         </div>
     </div>
 
@@ -307,7 +319,7 @@
     <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.min.js"></script>
     <script src="js/config.js?v=202612071500"></script>
     <script src="js/mfa.js?v=202612082330"></script>
-    <script src="js/admin.js?v=202612170900"></script>
+    <script src="js/admin.js?v=202612171800"></script>
     <script src="js/admin-ads.js?v=202612170900"></script>
     <script src="js/admin-meta-ads.js?v=202612170900"></script>
     <script src="js/expenses.js?v=202612130030"></script>

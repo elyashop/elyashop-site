@@ -105,7 +105,7 @@
     function chat() {
         const c = conv(), web = !c || String(c.phone).startsWith('web:');
         if (c && web) webVisitor(c);
-        $('#attach').hidden = web;
+        $('#attach').hidden = !c;
         const items = web ? [] : customerCart();
         const fab = $('#cart-fab');
         fab.hidden = !items.length;
@@ -138,8 +138,17 @@
 
     // תפריט ה-+ (כמו בווטסאפ ביזנס)
     function attachMenu() {
-        const can = inWindow(conv());
+        const c = conv(), web = c && String(c.phone).startsWith('web:');
         P.open = 'menu';
+        if (web) {
+            open(`${head('שליחה ללקוח')}
+                <div class="att-grid">
+                    <button data-go="coupon"><span style="--c:#E11D74">🎟️</span>קופון</button>
+                </div>
+                <p class="muted small">ללקוח מהאתר אפשר לשלוח קופון. הקטלוג וההזמנה עובדים רק בווטסאפ.</p>`, 'att');
+            return;
+        }
+        const can = inWindow(c);
         open(`${head('שליחה ללקוח')}
             ${can ? '' : '<p class="shop-warn">עברו 24 שעות מההודעה האחרונה של הלקוח, אז אי אפשר לשלוח לו עכשיו. אפשר עדיין להתייעץ עם ה-AI.</p>'}
             <div class="att-grid">
@@ -148,8 +157,60 @@
                 <button data-go="assist"><span style="--c:#A855F7">✨</span>מה לענות?</button>
                 <button data-send="menu" ${can ? '' : 'disabled'}><span style="--c:#F59E0B">☰</span>תפריט הבוט</button>
                 <button data-send="site" ${can ? '' : 'disabled'}><span style="--c:#0EA5E9">🌐</span>קישור לאתר</button>
+                <button data-go="coupon"><span style="--c:#E11D74">🎟️</span>קופון</button>
             </div>
             <p class="muted small">ההודעות נשלחות בשם החנות. הבוט ממשיך לענות על הכפתורים שבהן.</p>`, 'att');
+    }
+
+
+    // ---------- קופון אישי מהצ'אט ----------
+    const CODE_CHARS = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
+    const newCode = () => 'ELYA' + Array.from(crypto.getRandomValues(new Uint8Array(5)), b => CODE_CHARS[b % CODE_CHARS.length]).join('');
+    function couponSheet() {
+        P.open = 'coupon';
+        open(`${head('קופון ללקוח', 'menu')}
+            <p class="muted small">נוצר קופון חד-פעמי עם קוד משלו, וההודעה עם הקוד נכנסת לתיבת הכתיבה. שום דבר לא נשלח עד שתלחץ שליחה.</p>
+            <div class="cp-kind" role="group" aria-label="סוג ההנחה">
+                <button type="button" data-cpkind="percent" class="on">אחוזים</button>
+                <button type="button" data-cpkind="fixed">שקלים</button>
+            </div>
+            <div class="cp-grid">
+                <label>הנחה<span class="cp-in"><input id="cp-amount" type="number" inputmode="decimal" min="1" step="1" value="10"><i id="cp-unit">%</i></span></label>
+                <label>בתוקף<span class="cp-in"><input id="cp-days" type="number" inputmode="numeric" min="1" max="365" step="1" value="7"><i>ימים</i></span></label>
+                <label>מינימום הזמנה<span class="cp-in"><input id="cp-min" type="number" inputmode="decimal" min="0" step="1" value="0"><i>₪</i></span></label>
+            </div>
+            <div class="shop-foot"><button type="button" class="primary" data-cpmake>ליצור קופון</button></div>`, 'coupon');
+    }
+    async function makeCoupon(btn) {
+        const c = conv(); if (!c) return;
+        const kind = ($('[data-cpkind].on') || {}).dataset?.cpkind || 'percent';
+        const amount = Number($('#cp-amount').value), days = Math.round(Number($('#cp-days').value)), min = Number($('#cp-min').value) || 0;
+        if (!(amount > 0)) { I().toast('כמה הנחה?', true); return; }
+        if (kind === 'percent' && amount > 100) { I().toast('אחוז הנחה לא יכול לעלות על 100', true); return; }
+        if (!(days >= 1 && days <= 365)) { I().toast('תוקף בין יום אחד ל-365 ימים', true); return; }
+        if (min < 0) { I().toast('מינימום ההזמנה לא יכול להיות שלילי', true); return; }
+        btn.disabled = true;
+        const end = new Date(); end.setDate(end.getDate() + days); end.setHours(23, 59, 0, 0);
+        let code = '', error = null;
+        for (let i = 0; i < 4; i++) {
+            code = newCode();
+            ({ error } = await I().db.from('coupons').insert({ code, kind, amount, min_order: min, max_uses: 1, expires_at: end.toISOString(), active: true }));
+            if (!error || error.code !== '23505') break;
+        }
+        if (error) { btn.disabled = false; I().toast('יצירת הקופון נכשלה', true); return; }
+        const first = String(c.name || '').trim().split(/\s+/)[0];
+        const greet = first && !/^\+?\d/.test(first) && first !== 'מבקר' ? `היי ${first}` : 'היי';
+        const off = kind === 'percent' ? `${amount}% הנחה` : `${money(amount)} הנחה`;
+        const text = `${greet}, הכנתי לך קופון של ${off} באתר 🎁\nהקוד: ${code}\nבתוקף עד ${end.toLocaleDateString('he-IL', { day: 'numeric', month: 'numeric' })}${min > 0 ? `, בהזמנה מ-${money(min)}` : ''}. מזינים אותו בקופה:\n${location.origin}`;
+        const web = String(c.phone).startsWith('web:');
+        close();
+        if (web || inWindow(c)) {
+            const r = $('#reply'); r.value = text; r.dispatchEvent(new Event('input')); r.focus();
+            I().toast(`הקופון ${code} נוצר. ההודעה מוכנה, לחץ שליחה`);
+        } else {
+            try { await navigator.clipboard.writeText(text); } catch { /* ignore */ }
+            I().toast(`הקופון ${code} נוצר. עברו 24 שעות מההודעה של הלקוח, אז העתקתי את ההודעה`);
+        }
     }
 
     // קטלוג
@@ -256,6 +317,9 @@
             else if (d.go === 'catalog') catalog();
             else if (d.go === 'cart') cart();
             else if (d.go === 'assist') assist();
+            else if (d.go === 'coupon') couponSheet();
+            else if (d.cpkind) { $$('[data-cpkind]').forEach(x => x.classList.toggle('on', x === t)); $('#cp-unit').textContent = d.cpkind === 'percent' ? '%' : '₪'; }
+            else if (d.cpmake !== undefined) makeCoupon(t);
             else if (d.send) { t.disabled = true; if (await sendRich({ kind: d.send }, d.send === 'menu' ? 'התפריט נשלח' : 'הקישור לאתר נשלח')) close(); else t.disabled = false; }
             else if (d.cat !== undefined) { P.cat = d.cat; renderCatalog(); }
             else if (d.pick) { P.pick.has(d.pick) ? P.pick.delete(d.pick) : P.pick.add(d.pick); renderCatalog(); }

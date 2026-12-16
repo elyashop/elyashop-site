@@ -14,7 +14,7 @@
     const key9 = p => String(p || '').replace(/\D/g, '').slice(-9);
     const to972 = p => { let d = String(p || '').replace(/\D/g, ''); if (d.startsWith('0')) d = '972' + d.slice(1); return d; };
 
-    const O = { list: [], loaded: false, loading: null, filter: 'new', q: '', open: null, settings: {}, templates: [], timer: null };
+    const O = { list: [], loaded: false, loading: null, filter: 'new', q: '', open: null, settings: {}, templates: [], timer: null, stock: [] };
 
     // ---------- נתונים ----------
     function load() {
@@ -22,14 +22,19 @@
         const db = I().db;
         O.loading = Promise.all([
             db.from('orders').select('*').order('created_at', { ascending: false }).limit(400),
-            db.from('site_config').select('key,value').in('key', ['settings', 'templates'])
-        ]).then(([{ data, error }, { data: cfg }]) => {
+            db.from('site_config').select('key,value').in('key', ['settings', 'templates']),
+            db.from('product_variants').select('id,option,stock,active,products(id,name,active)').not('stock', 'is', null).limit(1000)
+        ]).then(([{ data, error }, { data: cfg }, { data: vars }]) => {
             O.loading = null;
             if (error) { I().toast('טעינת ההזמנות נכשלה', true); return false; }
             O.list = data || [];
             for (const r of cfg || []) { if (r.key === 'settings') O.settings = r.value || {}; if (r.key === 'templates') O.templates = Array.isArray(r.value) ? r.value : []; }
+            const th = Number(O.settings.lowStockThreshold ?? 2);
+            O.stock = (vars || []).filter(v => v.stock !== null && v.active !== false && v.products && v.products.active !== false && v.stock <= th)
+                .sort((a, b) => a.stock - b.stock);
             O.loaded = true;
             badge();
+            paintStock();
             return true;
         });
         return O.loading;
@@ -138,6 +143,18 @@
         return '';
     }
 
+    // ---------- מלאי נמוך (רק מוצרים שיש להם מעקב מלאי) ----------
+    function stockHtml() {
+        if (!O.stock.length) return '';
+        const out = O.stock.filter(v => v.stock <= 0).length;
+        const low = O.stock.length - out;
+        const title = [out ? `${out} אזלו מהמלאי` : '', low ? `${low} עומדים להיגמר` : ''].filter(Boolean).join(' · ');
+        const names = O.stock.slice(0, 3).map(v => `${v.products.name}${v.option ? ' · ' + v.option : ''} (${v.stock})`).join(', ');
+        return `<a class="low-stock${out ? ' out' : ''}" href="admin#products" target="_blank" rel="noopener">
+            <span class="ls-ic">⚠️</span><span class="ls-tx"><b>${title}</b><small>${esc(names)}${O.stock.length > 3 ? ` ועוד ${O.stock.length - 3}` : ''}</small></span><i>‹</i></a>`;
+    }
+    function paintStock() { const h = stockHtml(); $$('.stock-slot').forEach(el => { el.innerHTML = h; el.hidden = !h; }); }
+
     // ---------- מסך ההזמנות ----------
     function show() {
         $('#orders-view').hidden = false;
@@ -152,7 +169,7 @@
             .filter(o => !q || `${o.customer_name} ${o.phone} ${o.order_number} ${o.email || ''} ${(o.items || []).map(i => i.name).join(' ')}`.toLowerCase().includes(q));
         const box = $('#orders-body');
         const keep = box.querySelector('#o-search') === document.activeElement;
-        box.innerHTML = `<div class="tools">
+        box.innerHTML = `<div class="stock-slot" ${O.stock.length ? '' : 'hidden'}>${stockHtml()}</div><div class="tools">
                 <label class="search"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg><input type="search" id="o-search" placeholder="חיפוש לפי שם, טלפון או מספר הזמנה" value="${esc(O.q)}"></label>
                 <div class="chips" id="o-filters">${FILTERS.map(([f, l]) => `<button type="button" data-of="${f}" class="${O.filter === f ? 'on' : ''}">${l} <small>${cnt(f)}</small></button>`).join('')}</div>
             </div>
@@ -299,5 +316,5 @@
         O.timer = setInterval(() => { if (!document.hidden) load().then(ok => { if (ok && !$('#orders-view').hidden && !document.activeElement?.closest?.('.o-card,#o-search')) render(); if (ok) chat(); }); }, 60000);
     }
 
-    window.ElyaOrders = { init, show, hide, chat, reload: load };
+    window.ElyaOrders = { init, show, hide, chat, reload: load, paintStock };
 })();

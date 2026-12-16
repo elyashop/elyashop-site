@@ -557,7 +557,7 @@
     async function renderTools() {
         const box = $('#tools-body');
         const r = store.get('elya-range', { k: '7d' });
-        box.innerHTML = `<h2>ביצועים <small id="range-label"></small></h2>
+        box.innerHTML = `<div class="stock-slot" hidden></div><h2>ביצועים <small id="range-label"></small></h2>
             <div class="chips range-chips" id="range-chips">${RANGES.map(([k, l]) => `<button type="button" data-range="${k}" class="${r.k === k ? 'on' : ''}">${l}</button>`).join('')}</div>
             <div class="range-custom" id="range-custom" ${r.k === 'custom' ? '' : 'hidden'}><label>מ-<input type="date" id="range-from" value="${esc(r.from || '')}"></label><label>עד<input type="date" id="range-to" value="${esc(r.to || '')}"></label></div>
             <div class="stats" id="stats">${['שיחות חדשות', 'הודעות מלקוחות', 'תשובות של הבוט', 'סלים שנבנו', 'הזמנות מווטסאפ', 'הכנסות מווטסאפ'].map(t => `<div class="stat"><b>…</b><span>${t}</span></div>`).join('')}</div>
@@ -576,6 +576,7 @@
             </div>
             <p class="empty small" style="padding:1.2rem .5rem">הקטלוג של ווטסאפ לא זמין לחיבור הזה, אז הקטלוג כאן בנוי מהמוצרים באתר: בצ'אט, בכפתור + .</p>`;
         if (shop) shop.tools($('#shop-slot'));
+        if (window.ElyaOrders) window.ElyaOrders.paintStock();
         loadStats();
     }
     // טווח התאריכים של הביצועים (לפי השעון של הטלפון)

@@ -133,24 +133,47 @@
     });
 
     // ---------- לשוניות ----------
-    // לשוניות שעברו: וואטסאפ ולקוחות לאפליקציה, תבניות להגדרות
-    const MOVED = { whatsapp: 'inbox', customers: 'inbox#crm', messages: 'settings' };
+    // לשוניות שעברו: וואטסאפ ולקוחות לאפליקציה; תבניות, תוכן האתר וביקורות לתוך ההגדרות
+    const MOVED = { whatsapp: 'inbox', customers: 'inbox#crm', messages: 'settings:messages', content: 'settings:content', reviews: 'settings:reviews' };
+    const SUBS = { store: 'החנות', content: 'תוכן האתר', reviews: 'ביקורות', messages: 'הודעות ללקוח', account: 'חשבון' };
+    let curSub = 'store';
+    function showSub(sub) {
+        if (!SUBS[sub]) sub = 'store';
+        curSub = sub;
+        $$('#subtabs [data-sub]').forEach(b => { const on = b.dataset.sub === sub; b.classList.toggle('on', on); b.setAttribute('aria-pressed', on); });
+        $$('[data-subpanel]').forEach(p => { p.hidden = p.dataset.subpanel !== sub; });
+    }
     function goTab(tab) {
         if (MOVED[tab]) { if (MOVED[tab].startsWith('inbox')) { location.href = MOVED[tab]; return; } tab = MOVED[tab]; }
+        let sub = '';
+        [tab, sub = ''] = String(tab).split(':');
         const b = $(`#tabs button[data-tab="${tab}"]`);
         if (!b) return;
-        $$('#tabs button').forEach(x => x.classList.toggle('active', x === b));
+        $$('#tabs button, #bottom-nav [data-tab]').forEach(x => x.classList.toggle('active', x.dataset.tab === tab));
+        $('#bottom-nav [data-more]').classList.toggle('active', !['dashboard', 'orders', 'products'].includes(tab));
         $$('[data-panel]').forEach(p => { p.hidden = p.dataset.panel !== tab; });
         $('#page-title').textContent = $('span', b).textContent;
+        if (tab === 'settings') showSub(sub || curSub);
         if (tab === 'dashboard') renderDashboard();
         document.dispatchEvent(new CustomEvent('elya:tab', { detail: tab }));
         closeMenu();
         window.scrollTo(0, 0);
-        history.replaceState(null, '', '#' + tab);
+        history.replaceState(null, '', '#' + tab + (tab === 'settings' && curSub !== 'store' ? ':' + curSub : ''));
     }
     $('#tabs').addEventListener('click', e => {
         const b = e.target.closest('button[data-tab]');
         if (b) goTab(b.dataset.tab);
+    });
+    $('#bottom-nav').addEventListener('click', e => {
+        const b = e.target.closest('button'); if (!b) return;
+        if (b.dataset.more !== undefined) { $('#sidebar').classList.add('open'); $('#scrim').hidden = false; }
+        else if (b.dataset.tab) goTab(b.dataset.tab);
+    });
+    $('#subtabs').addEventListener('click', e => {
+        const b = e.target.closest('[data-sub]');
+        if (!b) return;
+        showSub(b.dataset.sub);
+        history.replaceState(null, '', '#settings' + (curSub !== 'store' ? ':' + curSub : ''));
     });
     document.addEventListener('click', e => {
         const g = e.target.closest('[data-goto]');
@@ -163,9 +186,11 @@
     $('#scrim').addEventListener('click', closeMenu);
 
     function updateBadges() {
-        const set = (k, n) => { const el = $(`[data-badge="${k}"]`); if (!el) return; el.textContent = n; el.hidden = !n; };
+        const set = (k, n) => $$(`[data-badge="${k}"]`).forEach(el => { el.textContent = n; el.hidden = !n; });
         set('orders', state.orders.filter(o => o.status === 'new').length);
         set('reviews', state.pendingReviews || 0);
+        set('settings', state.pendingReviews || 0);
+        set('more', state.pendingReviews || 0);
         set('products', lowStock().length);
         set('chats', state.waitingChats || 0);
     }
@@ -782,7 +807,7 @@
             [cnt('confirmed'), 'ממתינות לתשלום', 'blue', 'orders', 'confirmed'],
             [cnt('paid'), 'שולמו, צריך לשלוח', 'green', 'orders', 'paid'],
             [short, 'הזמנות עם מוצר שחסר במלאי', 'red', 'orders', ''],
-            [state.pendingReviews || 0, 'ביקורות לאישור', 'purple', 'reviews', null]
+            [state.pendingReviews || 0, 'ביקורות לאישור', 'purple', 'settings:reviews', null]
         ];
         const chats = state.waitingChats || 0;
         $('#todo').innerHTML = `<a class="todo-item${chats ? '' : ' zero'}" href="inbox#wait" target="_blank" rel="noopener"><b class="n teal">${chats}</b><span>צ'אטים שמחכים לתשובה שלך</span>↗</a>`
@@ -1427,8 +1452,8 @@
 
     // פתיחה בלשונית מהכתובת (#orders וכו')
     window.addEventListener('load', () => {
-        const tab = location.hash.slice(1);
-        if (tab && ($(`#tabs button[data-tab="${tab}"]`) || MOVED[tab])) goTab(tab);
+        const tab = decodeURIComponent(location.hash.slice(1));
+        if (tab && ($(`#tabs button[data-tab="${tab.split(':')[0]}"]`) || MOVED[tab])) goTab(tab);
     });
 
     boot().catch(err => { console.error(err); showLogin('לא הצלחנו להתחבר לשרת. בדקו את הגדרות החיבור.'); });

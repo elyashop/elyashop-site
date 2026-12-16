@@ -441,3 +441,26 @@ body.tabs .tabbed .convs { padding-bottom: .5rem; }
 .sort-chips { align-items: center; }
 .sort-chips > small { color: var(--muted); font-weight: 600; flex: none; }
 .sort-chips button { padding: .22rem .7rem; font-size: .84rem; }
+
+/* מלאי נמוך */
+.stock-slot { padding: .55rem 1rem 0; flex: none; }
+.tools-body .stock-slot { padding: 0 0 .6rem; }
+.low-stock { display: flex; align-items: center; gap: .6rem; background: var(--wait-s); color: var(--wait); border-radius: 14px; padding: .6rem .8rem; text-decoration: none; }
+.low-stock.out { background: var(--danger-s); color: var(--danger); }
+.low-stock .ls-ic { font-size: 1.15rem; flex: none; }
+.low-stock .ls-tx { flex: 1; min-width: 0; display: grid; gap: .1rem; }
+.low-stock b { font-size: .93rem; }
+.low-stock small { color: var(--muted); font-size: .8rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.low-stock i { font-style: normal; flex: none; }
+
+/* קופון מהצ'אט */
+.cp-kind { display: grid; grid-template-columns: 1fr 1fr; gap: .3rem; background: var(--soft); border-radius: 12px; padding: .25rem; margin: .6rem 0 .8rem; }
+.cp-kind button { border: 0; background: transparent; border-radius: 9px; padding: .5rem; font-weight: 700; color: var(--muted); }
+.cp-kind button.on { background: var(--card); color: var(--ink); box-shadow: 0 1px 3px rgba(0,0,0,.12); }
+.cp-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: .6rem; }
+.cp-grid label { display: grid; gap: .3rem; font-size: .82rem; font-weight: 600; color: var(--muted); }
+.cp-in { display: flex; align-items: center; border: 1px solid var(--line); border-radius: 12px; background: var(--field); padding: 0 .6rem; }
+.cp-in:focus-within { border-color: var(--accent); }
+.cp-in input { flex: 1; min-width: 0; width: 100%; border: 0; background: transparent; padding: .6rem 0; font-size: 1rem; outline: none; color: inherit; }
+.cp-in i { font-style: normal; color: var(--muted); font-size: .85rem; flex: none; }
+@media (max-width: 380px) { .cp-grid { grid-template-columns: 1fr 1fr; } }
