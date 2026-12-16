@@ -609,7 +609,7 @@
             total: money(o.total), items: (o.items || []).map(i => `• ${i.name} · ${i.option} ×${i.qty}`).join('\n'),
             tracking: o.tracking_number || '—', trackingUrl: o.tracking_url || '',
             statusLink: `${site}/track?o=${o.order_number}`, reviewLink: `${site}/review?o=${encodeURIComponent(o.order_number || '')}&k=${encodeURIComponent(o.review_token || '')}`, store: s.storeName || 'Elyashop',
-            whatsapp: s.whatsappDisplay || '', pickupAddress: s.pickupAddressPrivate || s.pickupAddress || 'נקודת האיסוף'
+            whatsapp: s.whatsappDisplay || '', pickupAddress: (state.pickup_private || {}).address || s.pickupAddressPrivate || s.pickupAddress || 'נקודת האיסוף'
         };
         return String(t || '').replace(/\{(\w+)\}/g, (m, k) => vars[k] ?? m);
     }
@@ -1415,9 +1415,10 @@
     }));
 
     const SETTING_KEYS = ['storeName', 'siteUrl', 'whatsapp', 'whatsappDisplay', 'email', 'notifyEmail', 'mailFrom', 'hours', 'shippingCost', 'freeShippingFrom',
-        'deliveryTime', 'pickupAddress', 'pickupAddressPrivate', 'warranty', 'returnDays', 'lowStockThreshold', 'reviewCouponPercent', 'reviewCouponDays', 'businessName', 'businessId', 'businessAddress', 'businessType', 'accessibilityCoordinator', 'policiesUpdated'];
+        'deliveryTime', 'pickupAddress', 'warranty', 'returnDays', 'lowStockThreshold', 'reviewCouponPercent', 'reviewCouponDays', 'businessName', 'businessId', 'businessAddress', 'businessType', 'accessibilityCoordinator', 'policiesUpdated'];
     function renderSettings() {
         SETTING_KEYS.forEach(k => { $('#s-' + k).value = state.settings[k] ?? ''; });
+        $('#s-pickupAddressPrivate').value = (state.pickup_private || {}).address || state.settings.pickupAddressPrivate || '';
         $('#s-pickupEnabled').checked = !!state.settings.pickupEnabled;
         $('#s-customerEmails').checked = !!state.settings.customerEmails;
         $('#s-cardPayments').checked = !!state.settings.cardPayments;
@@ -1444,9 +1445,13 @@
         s.maxPayments = Math.min(12, Math.max(1, parseInt($('#s-maxPayments').value, 10) || 1));
         if (!/^972\d{8,9}$/.test(s.whatsapp)) { toast('מספר וואטסאפ צריך להתחיל ב-972, בלי 0 בהתחלה', true); return; }
         await busy(e.submitter, async () => {
+            const pp = { address: $('#s-pickupAddressPrivate').value.trim() };
+            const { error: e1 } = await db.from('site_config').upsert({ key: 'pickup_private', value: pp, updated_at: new Date().toISOString() });
+            if (e1) return fail(e1, 'שמירת כתובת האיסוף');
+            delete s.pickupAddressPrivate;
             const { error } = await db.from('site_config').upsert({ key: 'settings', value: s, updated_at: new Date().toISOString() });
             if (error) return fail(error, 'שמירת הגדרות');
-            state.settings = s;
+            state.settings = s; state.pickup_private = pp;
             toast('ההגדרות נשמרו');
         });
     });

@@ -22,13 +22,13 @@
         const db = I().db;
         O.loading = Promise.all([
             db.from('orders').select('*').order('created_at', { ascending: false }).limit(400),
-            db.from('site_config').select('key,value').in('key', ['settings', 'templates']),
+            db.from('site_config').select('key,value').in('key', ['settings', 'templates', 'pickup_private']),
             db.from('product_variants').select('id,option,stock,active,products(id,name,active)').not('stock', 'is', null).limit(1000)
         ]).then(([{ data, error }, { data: cfg }, { data: vars }]) => {
             O.loading = null;
             if (error) { I().toast('טעינת ההזמנות נכשלה', true); return false; }
             O.list = data || [];
-            for (const r of cfg || []) { if (r.key === 'settings') O.settings = r.value || {}; if (r.key === 'templates') O.templates = Array.isArray(r.value) ? r.value : []; }
+            for (const r of cfg || []) { if (r.key === 'settings') O.settings = r.value || {}; if (r.key === 'templates') O.templates = Array.isArray(r.value) ? r.value : []; if (r.key === 'pickup_private') O.pickupPrivate = r.value || {}; }
             const th = Number(O.settings.lowStockThreshold ?? 2);
             O.stock = (vars || []).filter(v => v.stock !== null && v.active !== false && v.products && v.products.active !== false && v.stock <= th)
                 .sort((a, b) => a.stock - b.stock);
@@ -61,7 +61,7 @@
             total: money(o.total), items: (o.items || []).map(i => `• ${i.name} · ${i.option} ×${i.qty}`).join('\n'),
             tracking: o.tracking_number || '—', trackingUrl: o.tracking_url || '',
             statusLink: `${site}/track?o=${o.order_number}`, reviewLink: `${site}/review?o=${encodeURIComponent(o.order_number || '')}&k=${encodeURIComponent(o.review_token || '')}`,
-            store: s.storeName || 'Elyashop', whatsapp: s.whatsappDisplay || '', pickupAddress: s.pickupAddressPrivate || s.pickupAddress || 'נקודת האיסוף'
+            store: s.storeName || 'Elyashop', whatsapp: s.whatsappDisplay || '', pickupAddress: (O.pickupPrivate || {}).address || s.pickupAddressPrivate || s.pickupAddress || 'נקודת האיסוף'
         };
         return String(t || '').replace(/\{(\w+)\}/g, (m, k) => vars[k] ?? m);
     }
