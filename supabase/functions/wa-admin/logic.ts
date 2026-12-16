@@ -7,9 +7,13 @@ export type Incoming = {
   messageId: string;
   type: string;            // text | audio | image | interactive | button | ...
   text: string;            // text, caption, or button title ("" if none)
+  replyId?: string;        // id of the button or list row the customer tapped
   mediaId?: string;
   mimeType?: string;
+  referral?: AdReferral;   // the customer came from a click-to-WhatsApp ad
 };
+// What Meta tells us about the ad a customer clicked (only on the first message after the click).
+export type AdReferral = { source_id?: string; source_type?: string; source_url?: string; headline?: string; body?: string; ctwa_clid?: string };
 export type Echo = { kind: "echo"; waId: string; messageId: string; text: string };
 export type Event = Incoming | Echo;
 
@@ -20,6 +24,7 @@ export type BotConfig = {
   monthlyReplyCap: number;
   humanPauseHours: number;
   pauseOnShabbat: boolean;
+  shabbatMessage: string;  // sent once per customer per Shabbat while the bot rests
   botName: string;
   extraKnowledge: string;
   handoffMessage: string;
@@ -35,6 +40,7 @@ export const DEFAULT_CONFIG: BotConfig = {
   monthlyReplyCap: 900,
   humanPauseHours: 12,
   pauseOnShabbat: false,
+  shabbatMessage: "שבת שלום 🕯️ החנות סגורה בשבת. נחזור אליך במוצאי שבת 🙏",
   botName: "העוזר של Elyashop",
   extraKnowledge: "",
   handoffMessage: "אני מעביר את השיחה לצוות שלנו, נחזור אליך בהקדם 🙏",
@@ -67,17 +73,21 @@ export function parseWebhook(body: any): Event[] {
           let text = "";
           let mediaId: string | undefined;
           let mimeType: string | undefined;
+          let replyId: string | undefined;
           switch (m.type) {
             case "text": text = m.text?.body ?? ""; break;
             case "button": text = m.button?.text ?? ""; break;
             case "interactive":
-              text = m.interactive?.button_reply?.title ?? m.interactive?.list_reply?.title ?? ""; break;
+              text = m.interactive?.button_reply?.title ?? m.interactive?.list_reply?.title ?? "";
+              replyId = m.interactive?.button_reply?.id ?? m.interactive?.list_reply?.id;
+              break;
             case "audio": mediaId = m.audio?.id; mimeType = m.audio?.mime_type; break;
             case "image": mediaId = m.image?.id; mimeType = m.image?.mime_type; text = m.image?.caption ?? ""; break;
             case "video": text = m.video?.caption ?? ""; break;
             case "document": text = m.document?.caption ?? ""; break;
           }
-          out.push({ kind: "message", waId, name: names.get(waId) ?? "", messageId: m.id, type: m.type, text, mediaId, mimeType });
+          const referral = pickReferral(m.referral);
+          out.push({ kind: "message", waId, name: names.get(waId) ?? "", messageId: m.id, type: m.type, text, replyId, mediaId, mimeType, ...(referral ? { referral } : {}) });
         }
       } else if (change?.field === "smb_message_echoes") {
         // Coexistence: a message the owner sent from the WhatsApp Business app.
@@ -90,16 +100,82 @@ export function parseWebhook(body: any): Event[] {
   return out;
 }
 
-// Approximate Shabbat window in Israel: Friday 15:30 until Saturday 19:45.
-export function isShabbat(now: Date): boolean {
+export function pickReferral(r: any): AdReferral | undefined {
+  if (!r || typeof r !== "object") return undefined;
+  const out: AdReferral = {};
+  for (const k of ["source_id", "source_type", "source_url", "headline", "body", "ctwa_clid"] as const) {
+    if (r[k] != null && String(r[k]).trim()) out[k] = String(r[k]).slice(0, 300);
+  }
+  return Object.keys(out).length ? out : undefined;
+}
+
+// ---------- Shabbat times (Jerusalem) ----------
+// Starts 40 minutes before Friday's sunset (the Jerusalem custom) and ends 40 minutes after Saturday's sunset.
+const JLM = { lat: 31.778, lon: 35.235 };
+export const SHABBAT_BEFORE_MIN = 40;
+export const SHABBAT_AFTER_MIN = 40;
+
+// Sunset in UTC for a calendar date (NOAA's sunrise/sunset algorithm, accurate to about a minute).
+export function sunsetUtc(y: number, m: number, d: number, lat = JLM.lat, lon = JLM.lon): Date {
+  const rad = Math.PI / 180;
+  const n = Math.floor((Date.UTC(y, m - 1, d) - Date.UTC(y, 0, 0)) / 86400_000);
+  const lngHour = lon / 15;
+  const t = n + (18 - lngHour) / 24;
+  const M = 0.9856 * t - 3.289;
+  let L = M + 1.916 * Math.sin(M * rad) + 0.020 * Math.sin(2 * M * rad) + 282.634;
+  L = ((L % 360) + 360) % 360;
+  let RA = Math.atan(0.91764 * Math.tan(L * rad)) / rad;
+  RA = ((RA % 360) + 360) % 360;
+  RA = (RA + Math.floor(L / 90) * 90 - Math.floor(RA / 90) * 90) / 15;
+  const sinDec = 0.39782 * Math.sin(L * rad);
+  const cosDec = Math.cos(Math.asin(sinDec));
+  const cosH = (Math.cos(90.833 * rad) - sinDec * Math.sin(lat * rad)) / (cosDec * Math.cos(lat * rad));
+  const H = Math.acos(cosH) / rad / 15;
+  const T = H + RA - 0.06571 * t - 6.622;
+  const ut = (((T - lngHour) % 24) + 24) % 24;
+  return new Date(Date.UTC(y, m - 1, d) + Math.round(ut * 3600_000));
+}
+
+// The Israel calendar date and weekday of a moment.
+function israelDay(now: Date) {
   const p = Object.fromEntries(
-    new Intl.DateTimeFormat("en-US", { timeZone: "Asia/Jerusalem", weekday: "short", hour: "2-digit", minute: "2-digit", hourCycle: "h23" })
+    new Intl.DateTimeFormat("en-US", { timeZone: "Asia/Jerusalem", weekday: "short", year: "numeric", month: "2-digit", day: "2-digit" })
       .formatToParts(now).map((x) => [x.type, x.value]),
   );
-  const mins = Number(p.hour) * 60 + Number(p.minute);
-  if (p.weekday === "Fri") return mins >= 15 * 60 + 30;
-  if (p.weekday === "Sat") return mins < 19 * 60 + 45;
-  return false;
+  return { y: +p.year, m: +p.month, d: +p.day, wd: String(p.weekday) };
+}
+
+export type ShabbatWindow = { key: string; start: Date; end: Date };
+
+// The Shabbat that starts on the Friday of the given Israel calendar date.
+export function shabbatOfFriday(y: number, m: number, d: number): ShabbatWindow {
+  const sat = new Date(Date.UTC(y, m - 1, d + 1));
+  const start = new Date(sunsetUtc(y, m, d).getTime() - SHABBAT_BEFORE_MIN * 60_000);
+  const end = new Date(sunsetUtc(sat.getUTCFullYear(), sat.getUTCMonth() + 1, sat.getUTCDate()).getTime() + SHABBAT_AFTER_MIN * 60_000);
+  return { key: `${y}-${String(m).padStart(2, "0")}-${String(d).padStart(2, "0")}`, start, end };
+}
+
+// The most recent Shabbat that started at or before `now` (it may still be going on).
+export function lastShabbat(now: Date): ShabbatWindow {
+  const { y, m, d, wd } = israelDay(now);
+  const back = { Fri: 0, Sat: 1, Sun: 2, Mon: 3, Tue: 4, Wed: 5, Thu: 6 }[wd as "Fri"] ?? 0;
+  let fri = new Date(Date.UTC(y, m - 1, d - back));
+  let w = shabbatOfFriday(fri.getUTCFullYear(), fri.getUTCMonth() + 1, fri.getUTCDate());
+  if (w.start > now) { // Friday before candle lighting: the previous Shabbat
+    fri = new Date(fri.getTime() - 7 * 86400_000);
+    w = shabbatOfFriday(fri.getUTCFullYear(), fri.getUTCMonth() + 1, fri.getUTCDate());
+  }
+  return w;
+}
+
+// The Shabbat going on right now, or null.
+export function shabbatNow(now: Date): ShabbatWindow | null {
+  const w = lastShabbat(now);
+  return now >= w.start && now < w.end ? w : null;
+}
+
+export function isShabbat(now: Date): boolean {
+  return shabbatNow(now) !== null;
 }
 
 export function verifySignatureInput(header: string | null): string | null {
@@ -197,7 +273,7 @@ ${cfg.productUrl ? "- כשאתה ממליץ על מוצר מסוים או כשה
 - ביטול עסקה: עד ${known("returnDays")} יום מקבלת המוצר לפי חוק הגנת הצרכן. אחריות: ${known("warranty")}.
 - אימייל: ${known("email")}
 
-מוצרים (המחירים בשקלים וכוללים מע"מ):
+מוצרים (המחירים בשקלים, והם המחיר הסופי לתשלום — אין שום תוספת):
 ${productLines}
 
 שאלות נפוצות:

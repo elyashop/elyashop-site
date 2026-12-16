@@ -77,6 +77,13 @@
     window.ElyaDB = db;
     window.ElyaToast = (m, e) => toast(m, e);
     window.ElyaHasChat = p => S.convs.some(c => c.phone === p);
+    // לקובץ inbox-shop.js (קטלוג, סל, התייעצות, שבת)
+    window.ElyaInbox = {
+        db, toast, fnError: (e, d) => fnError(e, d), state: S,
+        reload: async () => { await loadAll(); if (S.open) await loadChat(S.open, true); },
+        rerender: () => { if (!$('#list-view').hidden) renderList(); }
+    };
+    const shop = window.ElyaShop || null;
 
     // ---------- התחברות ----------
     async function boot() {
@@ -90,6 +97,7 @@
         $('#me').textContent = session.user.email;
         $('#login').hidden = true;
         await Promise.all([loadLabels(), loadAll(), loadBot(), loadSiteChat(), setupPush()]);
+        if (shop && !boot._shop) { boot._shop = true; shop.init(); }
         route();
         clearInterval(S.timer);
         S.timer = setInterval(() => { if (!document.hidden) refresh(); }, 8000);
@@ -140,6 +148,7 @@
         $('#bot-enabled').checked = on;
         $('#bot-pill').textContent = on ? '🤖 הבוט פעיל' : '⏸️ הבוט כבוי';
         $('#bot-pill').className = 'bot-pill' + (on ? '' : ' off');
+        if (shop) shop.settings(S.bot);
     }
     async function refresh() {
         await loadAll();
@@ -158,7 +167,8 @@
     function renderChips() {
         const pool = S.convs.filter(c => !c.archived);
         const un = pool.filter(isUnread).length;
-        const chips = [['', 'הכול'], ['unread', 'לא נקראו' + (un ? ' ' + un : '')], ['star', 'מועדפים'], ['wait', 'ממתינים לך']]
+        const sp = shop ? shop.shabPhones() : new Set();
+        const chips = [['', 'הכול'], ['unread', 'לא נקראו' + (un ? ' ' + un : '')], ['star', 'מועדפים'], ['wait', 'ממתינים לך'], ...(sp.size ? [['shab', '🕯️ כתבו בשבת ' + sp.size]] : [])]
             .map(([f, l]) => `<button data-f="${f}" class="${S.filter === f ? 'on' : ''}">${esc(l)}</button>`);
         for (const l of S.labels) chips.push(`<button data-f="L:${esc(l.id)}" class="${S.filter === 'L:' + l.id ? 'on' : ''}"><i style="background:${esc(l.color)}"></i>${esc(l.name)}</button>`);
         chips.push('<button data-f="+" class="add" aria-label="ניהול תוויות">+</button>');
@@ -177,6 +187,7 @@
                 if (S.filter === 'unread' && !isUnread(c)) return false;
                 if (S.filter === 'star' && !c.starred) return false;
                 if (S.filter === 'wait' && !waiting(c)) return false;
+                if (S.filter === 'shab' && !(shop && shop.shabPhones().has(c.phone))) return false;
                 if (S.filter.startsWith('L:') && !(c.labels || []).includes(S.filter.slice(2))) return false;
             }
             if (q && !(`${c.name || ''} ${c.phone} ${prettyPhone(c.phone)} ${labelsOf(c).map(l => l.name).join(' ')}`.toLowerCase().includes(q))) return false;
@@ -472,6 +483,7 @@
         $('#reply').disabled = !can;
         $('#reply').placeholder = isWeb(c) ? 'התשובה תופיע ללקוח בצ\'אט באתר' : can ? (p ? 'הודעה' : 'הודעה (הבוט ישתוק בשיחה הזו)') : 'עברו 24 שעות מההודעה האחרונה של הלקוח. אפשר לכתוב לו רק מוואטסאפ.';
         $('#composer .send').disabled = !can;
+        if (shop) shop.chat();
     }
     function renderChatLabels() {
         const c = S.conv; if (!c) return;
@@ -533,8 +545,12 @@
     const tool = (href, icon, title, sub, attrs = '') => `<${href ? `a href="${href}"` : 'button type="button"'} class="tool" ${attrs}><span class="ti2">${icon}</span><span class="tt"><b>${title}</b>${sub ? `<small>${sub}</small>` : ''}</span><span class="chev">‹</span></${href ? 'a' : 'button'}>`;
     async function renderTools() {
         const box = $('#tools-body');
-        box.innerHTML = `<h2>ביצועים <small>7 ימים אחרונים</small></h2>
-            <div class="stats" id="stats">${['שיחות חדשות', 'הודעות מלקוחות', 'תשובות של הבוט', 'סלים שהבוט בנה', 'הזמנות מווטסאפ', 'הכנסות מווטסאפ'].map(t => `<div class="stat"><b>…</b><span>${t}</span></div>`).join('')}</div>
+        const r = store.get('elya-range', { k: '7d' });
+        box.innerHTML = `<h2>ביצועים <small id="range-label"></small></h2>
+            <div class="chips range-chips" id="range-chips">${RANGES.map(([k, l]) => `<button type="button" data-range="${k}" class="${r.k === k ? 'on' : ''}">${l}</button>`).join('')}</div>
+            <div class="range-custom" id="range-custom" ${r.k === 'custom' ? '' : 'hidden'}><label>מ-<input type="date" id="range-from" value="${esc(r.from || '')}"></label><label>עד<input type="date" id="range-to" value="${esc(r.to || '')}"></label></div>
+            <div class="stats" id="stats">${['שיחות חדשות', 'הודעות מלקוחות', 'תשובות של הבוט', 'סלים שנבנו', 'הזמנות מווטסאפ', 'הכנסות מווטסאפ'].map(t => `<div class="stat"><b>…</b><span>${t}</span></div>`).join('')}</div>
+            <div id="shop-slot"></div>
             <h2>העסק</h2>
             <div class="tool-list">
                 ${tool('', '🏪', 'פרופיל העסק', 'תמונה, תיאור, כתובת, אתר. מתעדכן בווטסאפ', 'data-tool="profile"')}
@@ -547,20 +563,74 @@
                 ${tool('#crm/msgs', '📨', 'רשימת תפוצה', 'הודעה לכמה לקוחות, אחד-אחד, לפי חוק הספאם')}
                 ${tool('admin#orders', '📦', 'הזמנות', 'כל ההזמנות בניהול החנות', 'target="_blank" rel="noopener"')}
             </div>
-            <p class="empty small" style="padding:1.2rem .5rem">סטטוס וקטלוג של ווטסאפ לא זמינים לבוט: Meta לא פתחה אותם לחיבור הזה. במקום הקטלוג, הבוט שולח כרטיסי מוצר מהאתר.</p>`;
-        const since = new Date(Date.now() - 7 * 864e5).toISOString();
-        const [cv, ms, od] = await Promise.all([
-            db.from('wa_conversations').select('phone', { count: 'exact', head: true }).gte('created_at', since),
-            db.from('wa_messages').select('phone,direction,meta').gte('created_at', since).limit(10000),
-            db.from('orders').select('total,status').eq('source', 'whatsapp').gte('created_at', since).limit(1000)
+            <p class="empty small" style="padding:1.2rem .5rem">הקטלוג של ווטסאפ לא זמין לחיבור הזה, אז הקטלוג כאן בנוי מהמוצרים באתר: בצ'אט, בכפתור + .</p>`;
+        if (shop) shop.tools($('#shop-slot'));
+        loadStats();
+    }
+    // טווח התאריכים של הביצועים (לפי השעון של הטלפון)
+    const RANGES = [['today', 'היום'], ['yesterday', 'אתמול'], ['7d', '7 ימים'], ['30d', '30 ימים'], ['month', 'החודש'], ['lastmonth', 'החודש שעבר'], ['custom', 'טווח…']];
+    const dayStart = d => { const x = new Date(d); x.setHours(0, 0, 0, 0); return x; };
+    const addDays = (d, n) => { const x = new Date(d); x.setDate(x.getDate() + n); return x; };
+    const ymd = d => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+    const dmy = d => d.toLocaleDateString('he-IL', { day: 'numeric', month: 'numeric' });
+    function rangeOf(r) {
+        const today = dayStart(new Date());
+        switch (r.k) {
+            case 'today': return [today, addDays(today, 1), 'היום'];
+            case 'yesterday': { const y = addDays(today, -1); return [y, today, 'אתמול · ' + dmy(y)]; }
+            case '30d': return [addDays(today, -29), addDays(today, 1), '30 ימים אחרונים'];
+            case 'month': { const a = new Date(today.getFullYear(), today.getMonth(), 1); return [a, addDays(today, 1), a.toLocaleDateString('he-IL', { month: 'long' })]; }
+            case 'lastmonth': { const a = new Date(today.getFullYear(), today.getMonth() - 1, 1), b = new Date(today.getFullYear(), today.getMonth(), 1); return [a, b, a.toLocaleDateString('he-IL', { month: 'long', year: 'numeric' })]; }
+            case 'custom': {
+                let a = r.from ? dayStart(new Date(r.from + 'T00:00')) : addDays(today, -6), b = r.to ? dayStart(new Date(r.to + 'T00:00')) : today;
+                if (a > b) [a, b] = [b, a];
+                return [a, addDays(b, 1), sameDay(a, b) ? dmy(a) : `${dmy(a)}–${dmy(b)}`];
+            }
+            default: return [addDays(today, -6), addDays(today, 1), '7 ימים אחרונים'];
+        }
+    }
+    let statsSeq = 0;
+    async function loadStats() {
+        const r = store.get('elya-range', { k: '7d' });
+        const [from, to, label] = rangeOf(r);
+        $('#range-label').textContent = label;
+        if (shop) shop.range(from, to, label);
+        $$('#stats .stat b').forEach(b => { b.textContent = '…'; });
+        const since = from.toISOString(), until = to.toISOString(), seq = ++statsSeq;
+        const n = q => q.gte('created_at', since).lt('created_at', until);
+        const [cv, mi, mb, mc, od] = await Promise.all([
+            n(db.from('wa_conversations').select('phone', { count: 'exact', head: true })),
+            n(db.from('wa_messages').select('id', { count: 'exact', head: true }).eq('direction', 'in')),
+            n(db.from('wa_messages').select('id', { count: 'exact', head: true }).eq('direction', 'out_bot')),
+            n(db.from('wa_messages').select('phone,meta').not('meta->wa_cart', 'is', null)).limit(10000),
+            n(db.from('orders').select('total,status').eq('source', 'whatsapp')).limit(5000)
         ]);
-        const m = ms.data || [];
-        const carts = new Set(m.filter(x => Array.isArray(x.meta?.wa_cart) && x.meta.wa_cart.length).map(x => x.phone)).size;
+        if (seq !== statsSeq || !$('#stats')) return;
+        const carts = new Set((mc.data || []).filter(x => Array.isArray(x.meta?.wa_cart) && x.meta.wa_cart.length).map(x => x.phone)).size;
         const orders = (od.data || []).filter(o => o.status !== 'cancelled');
-        const money = n => '₪' + Math.round(n).toLocaleString('he-IL');
-        const vals = [cv.count ?? '–', m.filter(x => x.direction === 'in').length, m.filter(x => x.direction === 'out_bot').length, carts, od.error ? '–' : orders.length, od.error ? '–' : money(orders.reduce((a, o) => a + Number(o.total || 0), 0))];
+        const money = v => '₪' + Math.round(v).toLocaleString('he-IL');
+        const vals = [cv.count ?? '–', mi.count ?? '–', mb.count ?? '–', mc.error ? '–' : carts, od.error ? '–' : orders.length, od.error ? '–' : money(orders.reduce((a, o) => a + Number(o.total || 0), 0))];
         $$('#stats .stat b').forEach((b, i) => { b.textContent = vals[i]; });
     }
+    $('#tools-body').addEventListener('click', e => {
+        const b = e.target.closest('[data-range]'); if (!b) return;
+        const r = store.get('elya-range', { k: '7d' });
+        if (b.dataset.range === 'custom') {
+            const today = dayStart(new Date());
+            r.from = r.from || ymd(addDays(today, -6)); r.to = r.to || ymd(today);
+            $('#range-from').value = r.from; $('#range-to').value = r.to;
+        }
+        r.k = b.dataset.range; store.set('elya-range', r);
+        $$('#range-chips button').forEach(x => x.classList.toggle('on', x === b));
+        $('#range-custom').hidden = r.k !== 'custom';
+        loadStats();
+    });
+    $('#tools-body').addEventListener('change', e => {
+        if (e.target.id !== 'range-from' && e.target.id !== 'range-to') return;
+        const r = store.get('elya-range', { k: 'custom' });
+        r.k = 'custom'; r.from = $('#range-from').value; r.to = $('#range-to').value; store.set('elya-range', r);
+        loadStats();
+    });
     $('#tools-body').addEventListener('click', e => {
         const t = e.target.closest('[data-tool]'); if (!t) return;
         if (t.dataset.tool === 'profile') openProfile();

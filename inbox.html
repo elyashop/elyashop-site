@@ -16,7 +16,7 @@
     <meta name="apple-mobile-web-app-status-bar-style" content="default">
     <meta name="apple-mobile-web-app-title" content="Elyashop">
     <link href="https://fonts.googleapis.com/css2?family=Assistant:wght@400;600;700&display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="css/inbox.css?v=202612160400">
+    <link rel="stylesheet" href="css/inbox.css?v=202612161000">
 </head>
 <body>
     <!-- התחברות -->
@@ -67,7 +67,9 @@
         <div class="chat-labels" id="chat-labels"></div>
         <div class="mode" id="chat-mode"></div>
         <div class="msgs" id="msgs"></div>
+        <button type="button" class="cart-fab" id="cart-fab" aria-label="הסל של הלקוח" hidden><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="9" cy="20" r="1.4"/><circle cx="17" cy="20" r="1.4"/><path d="M3 4h2l2.4 11.2a1 1 0 0 0 1 .8h8.9a1 1 0 0 0 1-.8L20 8H6"/></svg><i></i></button>
         <form class="composer" id="composer">
+            <button type="button" class="attach" id="attach" aria-label="קטלוג, הזמנה והתייעצות"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg></button>
             <textarea id="reply" rows="1" placeholder="הודעה"></textarea>
             <button class="send" aria-label="שליחה"><svg width="22" height="22" viewBox="0 0 24 24" fill="currentColor"><path d="M3.4 20.4l17.4-7.5a1 1 0 0 0 0-1.8L3.4 3.6a1 1 0 0 0-1.4 1.2L4.5 12l-2.5 7.2a1 1 0 0 0 1.4 1.2z" transform="scale(-1,1) translate(-24,0)"/></svg></button>
         </form>
@@ -88,6 +90,7 @@
         <div class="sheet-card">
             <div class="sheet-head"><h2>הגדרות</h2><button class="icon" data-close aria-label="סגירה">✕</button></div>
             <div class="row"><span>🤖 הבוט עונה בוואטסאפ</span><label class="switch"><input type="checkbox" id="bot-enabled"><i></i></label></div>
+            <div id="shop-settings"></div>
             <div class="row"><span>🌐 צ'אט עם הבוט באתר</span><label class="switch"><input type="checkbox" id="site-chat-enabled"><i></i></label></div>
             <h3>התראות במכשיר הזה</h3>
             <div id="notif-box"></div>
@@ -111,6 +114,8 @@
     <div class="sheet" id="act-sheet" hidden><div class="sheet-card" id="act-card"></div></div>
     <div class="sheet" id="profile-sheet" hidden><div class="sheet-card" id="profile-card"></div></div>
 
+    <div class="sheet" id="shop-sheet" hidden><div class="sheet-card"></div></div>
+
     <div class="toast" id="toast"></div>
 
     <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.min.js"></script>
@@ -118,7 +123,8 @@
     <script src="js/mfa.js?v=202612082330"></script>
     <script src="js/wa-biz.js?v=202612111400"></script>
     <script src="js/wa-rich.js?v=202612160200"></script>
-    <script src="js/inbox.js?v=202612160400"></script>
+    <script src="js/inbox-shop.js?v=202612161000"></script>
+    <script src="js/inbox.js?v=202612161000"></script>
     <script src="js/crm.js?v=202612110205"></script>
 </body>
 </html>
