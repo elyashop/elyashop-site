@@ -3,9 +3,9 @@
 // Optional: WA_GRAPH_VERSION (default v23.0). The webhook verify token lives in vault as "wa_verify_token".
 import { createClient } from "npm:@supabase/supabase-js@2";
 import {
-  buildSystemPrompt, callGemini, DEFAULT_CONFIG, digits, hmacHex, isPhoneId, isShabbat, lastShabbat, parseModelJson, parseWebhook, safeEqual,
+  buildSystemPrompt, callGemini, DEFAULT_CONFIG, digits, hmacHex, isPhoneId, isShabbat, lastShabbat, matchAdTemplate, parseModelJson, parseWebhook, safeEqual,
   shabbatNow, type ShabbatWindow,
-  toGeminiContents, verifySignatureInput, type BotConfig, type Echo, type Event, type HistoryRow, type Incoming,
+  toGeminiContents, verifySignatureInput, type AdTemplate, type BotConfig, type Echo, type Event, type HistoryRow, type Incoming,
 } from "./logic.ts";
 import {
   addToCart, activeVariants, cartMessage, categoryList, checkoutMessage, indexVariants, logLine, menuMessage, optionList, parseTap,
@@ -111,17 +111,20 @@ async function handleMessage(m: Incoming) {
   const t0 = Date.now();
   const now = new Date().toISOString();
 
-  const [{ data: conv }, cfg] = await Promise.all([
+  const [{ data: conv }, cfg, { data: adRow }] = await Promise.all([
     db.from("wa_conversations").select("*").eq("phone", m.waId).maybeSingle(),
     loadConfig(),
+    db.from("site_config").select("value").eq("key", "wa_ad_templates").maybeSingle(),
   ]);
+  // Did an ad the owner made in the chats app bring this customer? (by the ad itself, or its ready message)
+  const adTpl = m.type === "text" || m.referral ? matchAdTemplate(adRow?.value?.list ?? [], m.text, m.referral) : null;
   await db.from("wa_conversations").upsert({ phone: m.waId, name: m.name || conv?.name || null, last_customer_at: now, updated_at: now }, { onConflict: "phone" });
 
   if (m.type === "reaction") return; // a 👍 on a message needs no answer
 
   const bodyForLog = m.text || (m.type === "audio" ? "[הודעה קולית]" : m.type === "image" ? "[תמונה]" : `[${m.type}]`);
   const { data: inserted, error } = await db.from("wa_messages")
-    .insert({ phone: m.waId, direction: "in", body: bodyForLog, wa_message_id: m.messageId, meta: { type: m.type, ...(m.referral ? { referral: m.referral } : {}) } })
+    .insert({ phone: m.waId, direction: "in", body: bodyForLog, wa_message_id: m.messageId, meta: { type: m.type, ...(m.referral ? { referral: m.referral } : {}), ...(adTpl ? { ad_template: adTpl.id } : {}) } })
     .select("id").single();
   if (error || !inserted) { if (error?.code !== "23505") log("insert failed", JSON.stringify(error)); return; } // 23505 = Meta retried a message we already have
 
@@ -139,11 +142,11 @@ async function handleMessage(m: Incoming) {
     const w = shabbatNow(new Date());
     if (w) { await shabbatNotice(m.waId, cfg, w); return; }
   }
-  await answer(m, conv, cfg, bodyForLog, inserted.id, t0, {});
+  await answer(m, conv, cfg, bodyForLog, inserted.id, t0, { adTpl });
 }
 
 // Answer the customer's latest message: a button tap right away, anything else through the AI.
-async function answer(m: Incoming, conv: any, cfg: BotConfig, bodyForLog: string, insertedId: number, t0: number, opts: { afterShabbat?: boolean }) {
+async function answer(m: Incoming, conv: any, cfg: BotConfig, bodyForLog: string, insertedId: number, t0: number, opts: { afterShabbat?: boolean; adTpl?: AdTemplate | null }) {
   // A tap on one of the bot's buttons is answered right away, without the AI.
   const tap = parseTap(m.replyId);
   // Show "read" + "typing…" right away (not awaited here, so it doesn't delay the answer).
@@ -225,7 +228,11 @@ ${products.map((p) => `${p.id} = ${p.name}`).join("\n")}
 ${products.flatMap((p) => activeVariants(p).map((v) => `${v.id} = ${p.name} · ${v.option} · ₪${v.price}`)).join("\n")}`;
 
   const ad = m.referral?.headline || m.referral?.body;
-  const extra = (ad ? `\n\nהלקוח הגיע עכשיו ממודעה בפייסבוק/אינסטגרם: "${ad}". ענה בהתאם למה שהמודעה הציעה.` : "")
+  const tpl = opts.adTpl;
+  const tplProducts = tpl ? products.filter((p: any) => (tpl.productIds ?? []).includes(String(p.id))) : [];
+  const extra = (tpl
+      ? `\n\nהלקוח הגיע עכשיו ממודעה של החנות. כותרת המודעה: "${String(tpl.headline ?? "").slice(0, 80)}". טקסט המודעה: "${String(tpl.text ?? "").slice(0, 400)}".${tplProducts.length ? ` המודעה הייתה על: ${tplProducts.map((p: any) => p.name).join(", ")}. אם מתאים, הצג לו את כרטיסי המוצרים האלה (show: ${tplProducts.map((p: any) => p.id).join(", ")}).` : ""}${tpl.hint ? ` מה לומר ללקוח קודם: ${String(tpl.hint).slice(0, 300)}` : ""} ענה בהתאם למה שהמודעה הציעה, ואל תבטיח דבר שלא מופיע בה או במידע שלמעלה.`
+      : ad ? `\n\nהלקוח הגיע עכשיו ממודעה בפייסבוק/אינסטגרם: "${ad}". ענה בהתאם למה שהמודעה הציעה.` : "")
     + (opts.afterShabbat ? `\n\nחשוב: הלקוח כתב בשבת, כשהחנות הייתה סגורה, וקיבל הודעה שנחזור אליו במוצאי שבת. עכשיו מוצאי שבת. פתח את התשובה ב"שבוע טוב" ותודה קצרה על הסבלנות, ואז ענה על מה שביקש.` : "");
   const contents: any[] = toGeminiContents(history);
 

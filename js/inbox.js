@@ -559,7 +559,7 @@
             </div>
             <h2>צמיחה</h2>
             <div class="tool-list">
-                ${tool('https://adsmanager.facebook.com/', '📣', 'מודעות שמובילות לווטסאפ', 'נפתח במנהל המודעות של Meta. בוחרים יעד "הודעות" ← ווטסאפ', 'target="_blank" rel="noopener"')}
+                ${tool('', '📣', 'מודעות לווטסאפ', 'בוחרים מוצר, ה-AI כותב, רואים איך זה ייראה. הבוט מזהה מאיזו מודעה הגיעו', 'data-tool="ads"')}
                 ${tool('#crm/msgs', '📨', 'רשימת תפוצה', 'הודעה לכמה לקוחות, אחד-אחד, לפי חוק הספאם')}
                 ${tool('admin#orders', '📦', 'הזמנות', 'כל ההזמנות בניהול החנות', 'target="_blank" rel="noopener"')}
             </div>
@@ -636,6 +636,7 @@
         if (t.dataset.tool === 'profile') openProfile();
         else if (t.dataset.tool === 'labels') openLabelManager();
         else if (t.dataset.tool === 'settings') openSheet();
+        else if (t.dataset.tool === 'ads' && window.ElyaAds) window.ElyaAds.open();
     });
 
     // ---------- פרופיל העסק בווטסאפ ----------

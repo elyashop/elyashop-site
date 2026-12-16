@@ -8,6 +8,7 @@
 // POST { action: "send_rich", phone, kind, ... }     -> sends what the bot sends: products, a ready cart, the menu, the site
 // POST { action: "insights", from, to }             -> what customers asked in a date range (nothing is sent)
 // POST { action: "ads", from, to }                  -> which ads brought customers to WhatsApp, and their orders
+// POST { action: "ad_draft", productIds, goal, notes } -> 3 versions of a click-to-WhatsApp ad (nothing is published)
 import { createClient } from "npm:@supabase/supabase-js@2";
 import { buildSystemPrompt, callGemini, DEFAULT_CONFIG, parseModelJson, toGeminiContents, type BotConfig, type HistoryRow } from "./logic.ts";
 // cart.ts is a copy of supabase/functions/whatsapp-webhook/cart.ts (each function is deployed on its own). Keep them the same.
@@ -54,6 +55,7 @@ Deno.serve(async (req) => {
     if (body.action === "send_rich") return json(await sendRich(body));
     if (body.action === "insights") return json(await insights(body));
     if (body.action === "ads") return json(await ads(body));
+    if (body.action === "ad_draft") return json(await adDraft(body));
     return json({ error: "unknown action" }, 400);
   } catch (err) {
     console.log("[wa-admin] error", String(err));
@@ -180,6 +182,87 @@ ${channels.map((c) => `- ${c}: ${CHANNELS[c]}`).join("\n")}
   }
   throw new Error(lastErr.includes("quota") || lastErr.includes("RESOURCE_EXHAUSTED")
     ? "נגמרה המכסה החינמית של ה-AI להיום. נסה שוב מחר, או עבור למסלול בתשלום."
+    : `ה-AI לא הצליח לכתוב כרגע (${lastErr})`);
+}
+
+// A click-to-WhatsApp ad for chosen products: 3 versions, each with the ready message the customer sends,
+// and a short note for the bot on what to say first. Nothing is published or sent.
+async function adDraft(b: any) {
+  const ids: string[] = (Array.isArray(b.productIds) ? b.productIds : []).map(String).slice(0, 3);
+  if (!ids.length) throw new Error("בחר לפחות מוצר אחד");
+  const goal = GOALS[b.goal] ?? GOALS.launch;
+  const [{ data: products }, { data: cfg }, { data: asked }, { data: botCfg }] = await Promise.all([
+    admin.from("products").select("id,name,description,features,product_variants(option,price,compare_at_price,active)").in("id", ids),
+    admin.from("site_config").select("key,value").in("key", ["settings", "faq"]),
+    admin.from("wa_messages").select("body").eq("direction", "in").gte("created_at", new Date(Date.now() - 45 * 86400_000).toISOString())
+      .order("id", { ascending: false }).limit(120),
+    admin.from("site_config").select("value").eq("key", "whatsapp_bot").maybeSingle(),
+  ]);
+  if (!(products ?? []).length) throw new Error("המוצרים לא נמצאו");
+  const m = Object.fromEntries((cfg ?? []).map((r: any) => [r.key, r.value]));
+  const s = m.settings ?? {};
+  const productText = (products ?? []).map((p: any) => {
+    const v = (p.product_variants ?? []).filter((x: any) => x.active !== false)
+      .map((x: any) => `${x.option} ₪${x.price}${x.compare_at_price ? ` (במקום ₪${x.compare_at_price})` : ""}`).join(", ");
+    return `- ${p.name}: ${p.description} | ${v} | ${(p.features ?? []).join("; ")}`;
+  }).join("\n");
+  const customerVoice = (asked ?? []).map((r: any) => String(r.body).slice(0, 160)).filter((t: string) => t && !t.startsWith("[")).join("\n");
+  const system = `אתה קופירייטר ישראלי מנוסה שכותב מודעות קצרות לפייסבוק ואינסטגרם עבור חנות אונליין קטנה בשם ${s.storeName || "Elyashop"}, שמוכרת מתגים ומוצרי בית חכם.
+המודעה היא מסוג "שליחת הודעה בווטסאפ": לחיצה עליה פותחת צ'אט בווטסאפ עם החנות, ובתיבת הכתיבה של הלקוח כבר מחכה הודעה מוכנה. בצד השני עונה בוט חכם של החנות.
+כתוב בעברית טבעית, חמה וקצרה. בלי סופרלטיבים ריקים, בלי הבטחות שאי אפשר לעמוד בהן, ובלי להמציא מחירים, הנחות, קופונים, מועדים או מלאי שלא מופיעים כאן.
+מטרה: ${goal}.
+${b.notes ? `הנחיות מבעל החנות: ${String(b.notes).slice(0, 500)}\n` : ""}משלוח: ₪${s.shippingCost ?? "?"}, חינם מעל ₪${s.freeShippingFrom ?? "?"}.
+
+המוצרים של המודעה:
+${productText}
+
+שאלות נפוצות:
+${(m.faq ?? []).slice(0, 12).map((f: any) => `- ${f.q} ${f.a}`).join("\n")}
+
+מה לקוחות כתבו לנו לאחרונה (כדי להבין מה מעניין ומדאיג אותם; אל תצטט פרטים מזהים):
+${customerVoice || "(עדיין אין הודעות)"}`;
+  const ask = `כתוב 3 גרסאות שונות זו מזו של המודעה. לכל גרסה:
+- name: שם קצר לתבנית, 2-4 מילים, כדי שבעל החנות יזהה אותה.
+- headline: כותרת עד 40 תווים.
+- text: הטקסט הראשי, עד 3 שורות קצרות.
+- greeting: ההודעה המוכנה שהלקוח שולח, בגוף ראשון, עד 70 תווים, טבעית ופשוטה (למשל "היי, ראיתי את המודעה על ... אשמח לפרטים").
+- hint: משפט אחד לבוט: מה לומר ללקוח קודם כשהוא מגיע מהמודעה הזו, בלי להמציא.
+- image: רעיון קצר לתמונה או לסרטון.`;
+  const schema = {
+    type: "OBJECT",
+    properties: {
+      items: {
+        type: "ARRAY",
+        items: {
+          type: "OBJECT",
+          properties: { name: { type: "STRING" }, headline: { type: "STRING" }, text: { type: "STRING" }, greeting: { type: "STRING" }, hint: { type: "STRING" }, image: { type: "STRING" } },
+          required: ["headline", "text", "greeting"],
+        },
+      },
+    },
+    required: ["items"],
+  };
+  const models = [botCfg?.value?.model || "gemini-flash-latest", botCfg?.value?.fallbackModel || "gemini-flash-lite-latest"];
+  let lastErr = "";
+  for (let attempt = 0; attempt < 2; attempt++) {
+    const r = await callGemini(env("GEMINI_API_KEY"), models, {
+      systemInstruction: { parts: [{ text: system }] },
+      contents: [{ role: "user", parts: [{ text: ask }] }],
+      generationConfig: { temperature: 0.9, maxOutputTokens: 2048, responseMimeType: "application/json", responseSchema: schema },
+    }, { deadlineMs: 60_000 });
+    if (!r.ok) { lastErr = r.error; break; }
+    try {
+      const out = JSON.parse((r.json.candidates?.[0]?.content?.parts ?? []).map((p: any) => p.text ?? "").join(""));
+      const cut = (x: unknown, n: number) => String(x ?? "").trim().slice(0, n);
+      const items = (out.items ?? []).filter((i: any) => i?.text && i?.greeting).slice(0, 3).map((i: any) => ({
+        name: cut(i.name, 40), headline: cut(i.headline, 60), text: cut(i.text, 500), greeting: cut(i.greeting, 120), hint: cut(i.hint, 300), image: cut(i.image, 200),
+      }));
+      if (items.length) return { items };
+      lastErr = "תשובה ריקה מה-AI";
+    } catch { lastErr = "תשובה לא תקינה מה-AI"; }
+  }
+  throw new Error(lastErr.includes("quota") || lastErr.includes("RESOURCE_EXHAUSTED")
+    ? "נגמרה המכסה החינמית של ה-AI להיום. נסה שוב מחר."
     : `ה-AI לא הצליח לכתוב כרגע (${lastErr})`);
 }
 
@@ -476,17 +559,25 @@ ${((handoffs ?? []) as any[]).map((h) => `- ${h.handoff_reason}`).join("\n") || 
 async function ads(b: any) {
   const from = new Date(String(b.from ?? "")), to = new Date(String(b.to ?? ""));
   if (isNaN(+from) || isNaN(+to)) throw new Error("טווח תאריכים לא תקין");
-  const [{ data: rows }, { data: orders }] = await Promise.all([
-    admin.from("wa_messages").select("phone,meta,created_at").eq("direction", "in").not("meta->referral", "is", null)
+  const [{ data: refRows }, { data: tplRows }, { data: orders }, { data: tplCfg }] = await Promise.all([
+    admin.from("wa_messages").select("id,phone,meta,created_at").eq("direction", "in").not("meta->referral", "is", null)
+      .gte("created_at", from.toISOString()).lt("created_at", to.toISOString()).order("id", { ascending: true }).limit(2000),
+    admin.from("wa_messages").select("id,phone,meta,created_at").eq("direction", "in").not("meta->ad_template", "is", null)
       .gte("created_at", from.toISOString()).lt("created_at", to.toISOString()).order("id", { ascending: true }).limit(2000),
     admin.from("orders").select("phone,total,created_at").gte("created_at", from.toISOString()).limit(2000),
+    admin.from("site_config").select("value").eq("key", "wa_ad_templates").maybeSingle(),
   ]);
+  const tpls = new Map<string, any>(((tplCfg?.value?.list ?? []) as any[]).map((t) => [String(t.id), t]));
+  const seen = new Set<number>();
+  const rows = [...(tplRows ?? []), ...(refRows ?? [])].filter((r: any) => !seen.has(r.id) && seen.add(r.id))
+    .sort((a: any, b: any) => a.id - b.id);
   const norm = (p: string) => String(p ?? "").replace(/[^0-9]/g, "").replace(/^0/, "972");
   const byAd = new Map<string, { id: string; headline: string; url: string; phones: Map<string, string> }>();
-  for (const r of (rows ?? []) as any[]) {
+  for (const r of rows as any[]) {
     const ref = r.meta?.referral ?? {};
-    const id = String(ref.source_id || ref.source_url || ref.headline || "?");
-    if (!byAd.has(id)) byAd.set(id, { id, headline: String(ref.headline || ref.body || "מודעה בלי כותרת"), url: String(ref.source_url || ""), phones: new Map() });
+    const tpl = r.meta?.ad_template ? tpls.get(String(r.meta.ad_template)) : null;
+    const id = tpl ? `tpl:${tpl.id}` : String(ref.source_id || ref.source_url || ref.headline || "?");
+    if (!byAd.has(id)) byAd.set(id, { id, headline: String(tpl ? (tpl.name || tpl.headline) : (ref.headline || ref.body || "מודעה בלי כותרת")), url: String(ref.source_url || ""), phones: new Map() });
     const ad = byAd.get(id)!;
     if (!ad.phones.has(r.phone)) ad.phones.set(r.phone, r.created_at);
   }

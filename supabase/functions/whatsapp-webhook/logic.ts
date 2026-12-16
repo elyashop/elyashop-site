@@ -15,6 +15,31 @@ export type Incoming = {
 // What Meta tells us about the ad a customer clicked (only on the first message after the click).
 export type AdReferral = { source_id?: string; source_type?: string; source_url?: string; headline?: string; body?: string; ctwa_clid?: string };
 export type Echo = { kind: "echo"; waId: string; messageId: string; text: string };
+
+// An ad template the owner saved in the chats app (site_config "wa_ad_templates").
+export type AdTemplate = { id: string; name?: string; headline?: string; text?: string; greeting?: string; hint?: string; productIds?: string[] };
+const normAd = (s: string) => String(s ?? "").toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
+// Which saved template brought this customer: by the ad Meta reports (headline or text), or by the
+// ready message the ad puts in the customer's box (they may shorten or add to it a little).
+export function matchAdTemplate(list: AdTemplate[], text: string, referral?: AdReferral): AdTemplate | null {
+  if (!Array.isArray(list) || !list.length) return null;
+  const rh = normAd(referral?.headline ?? ""), rb = normAd(referral?.body ?? "");
+  if (rh || rb) {
+    for (const t of list) {
+      const h = normAd(t.headline ?? ""), b = normAd(t.text ?? "");
+      if (h && rh && h === rh) return t;
+      if (b.length >= 20 && rb.length >= 20 && (rb.startsWith(b.slice(0, 60)) || b.startsWith(rb.slice(0, 60)))) return t;
+    }
+  }
+  const m = normAd(text);
+  if (m.length < 6) return null;
+  for (const t of list) {
+    const g = normAd(t.greeting ?? "");
+    if (g.length < 6) continue;
+    if (m === g || m.startsWith(g) || (g.startsWith(m) && m.length >= g.length * 0.75)) return t;
+  }
+  return null;
+}
 export type Event = Incoming | Echo;
 
 export type BotConfig = {
