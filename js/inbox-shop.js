@@ -29,7 +29,7 @@
             });
         return P.loading;
     }
-    const picOf = (p, v) => img((v && v.image_url) || p.image_url || (Array.isArray(p.images) ? p.images[0] : '') || (p.vs[0] && p.vs[0].image_url));
+    const picOf = (p, v) => img((v && v.image_url) || p.image_url || (p.vs[0] && p.vs[0].image_url) || (Array.isArray(p.images) ? p.images[0] : ''));
     const fromPrice = p => Math.min(...p.vs.map(v => Number(v.price) || 0));
 
     // ---------- מצב השיחה ----------
