@@ -1,5 +1,5 @@
 // Elyashop: the ads that run in Meta (including ads made straight in Ads Manager).
-// Only signed-in store admins may call it. It never creates an ad and never touches billing.
+// Only signed-in store admins may call it. Ads it creates are always paused, and it never touches billing.
 // POST { action: "ads", from: "YYYY-MM-DD", to: "YYYY-MM-DD" }
 //   -> { ok, account, totals, ads: [...], campaigns: [...], store } : spend, reach, clicks, purchases and messages per ad
 //      and per campaign from Meta, next to what the store itself saw: site orders from each ad and WhatsApp chats opened from it.
