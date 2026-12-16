@@ -4,8 +4,14 @@
 // POST { action: "marketing", goal, channels, productIds, tone, notes } -> ad / post / broadcast drafts from the store's data
 // POST { action: "profile_get" }                   -> the number's WhatsApp business profile and display name
 // POST { action: "profile_set", profile, photo? }  -> updates the business profile (photo: base64 JPEG, optional)
+// POST { action: "assist", phone, question? }       -> a suggested reply and advice for the owner (nothing is sent)
+// POST { action: "send_rich", phone, kind, ... }     -> sends what the bot sends: products, a ready cart, the menu, the site
+// POST { action: "insights", from, to }             -> what customers asked in a date range (nothing is sent)
+// POST { action: "ads", from, to }                  -> which ads brought customers to WhatsApp, and their orders
 import { createClient } from "npm:@supabase/supabase-js@2";
 import { buildSystemPrompt, callGemini, DEFAULT_CONFIG, parseModelJson, toGeminiContents, type BotConfig, type HistoryRow } from "./logic.ts";
+// cart.ts is a copy of supabase/functions/whatsapp-webhook/cart.ts (each function is deployed on its own). Keep them the same.
+import { activeVariants, addToCart, checkoutMessage, indexVariants, logLine, MAX_LINES, MAX_QTY, menuMessage, money, productCard, shipFrom, siteMessage, type CartItem, type Product } from "./cart.ts";
 
 const env = (k: string) => Deno.env.get(k) ?? "";
 const GRAPH = `https://graph.facebook.com/${env("WA_GRAPH_VERSION") || "v23.0"}`;
@@ -44,6 +50,10 @@ Deno.serve(async (req) => {
     if (body.action === "simulate") return json(await simulate(body));
     if (body.action === "profile_get") return json(await profileGet());
     if (body.action === "profile_set") return json(await profileSet(body));
+    if (body.action === "assist") return json(await assist(body));
+    if (body.action === "send_rich") return json(await sendRich(body));
+    if (body.action === "insights") return json(await insights(body));
+    if (body.action === "ads") return json(await ads(body));
     return json({ error: "unknown action" }, 400);
   } catch (err) {
     console.log("[wa-admin] error", String(err));
@@ -267,4 +277,226 @@ async function uploadPhoto(b64: string) {
   }).then((r) => r.json());
   if (!u?.h) throw new Error(u?.error?.message ?? "העלאת התמונה נכשלה");
   return u.h as string;
+}
+
+// ---------- shared store data ----------
+const PRODUCT_COLS = "id,name,description,category,features,specs,sort_order,image_url,images,product_variants(id,option,price,compare_at_price,active,sort_order,image_url)";
+async function storeData() {
+  const [{ data: botRow }, { data: cfgRows }, { data: products }] = await Promise.all([
+    admin.from("site_config").select("value").eq("key", "whatsapp_bot").maybeSingle(),
+    admin.from("site_config").select("key,value").in("key", ["settings", "faq", "policies"]),
+    admin.from("products").select(PRODUCT_COLS).eq("active", true).order("sort_order"),
+  ]);
+  const cfg: BotConfig = { ...DEFAULT_CONFIG, ...(botRow?.value ?? {}) };
+  const m = Object.fromEntries((cfgRows ?? []).map((r: any) => [r.key, r.value]));
+  const settings = m.settings ?? {};
+  const site = String(settings.siteUrl || "https://www.elyashop.net").replace(/\/$/, "");
+  return { cfg, m, settings, site, products: (products ?? []) as Product[], productUrl: cfg.productUrl || `${site}/products/{id}/` };
+}
+
+// ---------- consult the AI about what to answer (nothing is sent) ----------
+async function assist(b: any) {
+  const phone = String(b.phone ?? "");
+  if (!phone) throw new Error("חסרה שיחה");
+  const question = String(b.question ?? "").trim().slice(0, 600);
+  const [{ cfg, m, settings, products }, { data: conv }, { data: hist }, orders] = await Promise.all([
+    storeData(),
+    admin.from("wa_conversations").select("name,contact_phone").eq("phone", phone).maybeSingle(),
+    admin.from("wa_messages").select("direction,body,created_at").eq("phone", phone).order("id", { ascending: false }).limit(30),
+    /^\d+$/.test(phone) ? admin.rpc("_wa_customer_orders", { p_wa_id: phone }) : Promise.resolve({ data: [] }),
+  ]);
+  const nowText = new Intl.DateTimeFormat("he-IL", { timeZone: "Asia/Jerusalem", weekday: "long", day: "numeric", month: "numeric", year: "numeric", hour: "2-digit", minute: "2-digit" }).format(new Date());
+  const store = buildSystemPrompt({
+    cfg, settings, products, faq: m.faq ?? [], policies: m.policies ?? [],
+    orders: (orders as any).data ?? [], customerName: String(conv?.name ?? ""), nowText,
+  });
+  const chat = ((hist ?? []) as any[]).reverse()
+    .map((h) => `${h.direction === "in" ? "לקוח" : h.direction === "out_bot" ? "בוט" : "בעל החנות"}: ${String(h.body ?? "").slice(0, 700)}`).join("\n");
+  const system = `אתה יועץ של בעל החנות Elyashop. בעל החנות מנהל שיחת ווטסאפ עם לקוח ומתייעץ איתך מה לענות.
+הנה כל המידע שהבוט של החנות מכיר (מוצרים, מחירים, מדיניות, ההזמנות של הלקוח הזה). השתמש רק בו, ואל תמציא מחירים, הנחות, מלאי או מועדים:
+---
+${store}
+---
+מזהי מוצרים (product_id = שם):
+${products.map((p) => `${p.id} = ${p.name}`).join("\n")}
+
+החזר JSON: {"reply": "...", "note": "...", "show": ["product_id", ...]}
+- reply: טיוטת הודעה ללקוח, בשמו של בעל החנות, בגוף ראשון, קצרה וחמה כמו הודעת ווטסאפ, בשפה שבה הלקוח כותב. בלי קישורים למוצרים שמופיעים ב-show.
+- note: עצה קצרה לבעל החנות (עד 2 משפטים, בעברית): מה הלקוח רוצה, ומה כדאי לשים לב אליו. אם בעל החנות שאל שאלה, ענה עליה כאן.
+- show: עד 3 מוצרים שכדאי לשלוח ללקוח ככרטיס עם כפתור "הוספה לסל", אם זה עוזר. אחרת רשימה ריקה.`;
+  const ask = `השיחה עד עכשיו:\n${chat || "(אין הודעות)"}\n\n${question ? `השאלה של בעל החנות: ${question}` : "מה לענות ללקוח עכשיו?"}`;
+  const r = await callGemini(env("GEMINI_API_KEY"), [cfg.model, cfg.fallbackModel], {
+    systemInstruction: { parts: [{ text: system }] },
+    contents: [{ role: "user", parts: [{ text: ask }] }],
+    generationConfig: {
+      temperature: 0.4, maxOutputTokens: 1024, responseMimeType: "application/json",
+      responseSchema: { type: "OBJECT", properties: { reply: { type: "STRING" }, note: { type: "STRING" }, show: { type: "ARRAY", items: { type: "STRING" } } }, required: ["reply"] },
+    },
+  }, { deadlineMs: 60_000 });
+  if (!r.ok) throw new Error(/quota|RESOURCE_EXHAUSTED|429/i.test(r.error) ? "נגמרה המכסה החינמית של ה-AI להיום" : "ה-AI עמוס כרגע, נסה שוב עוד רגע");
+  try {
+    const out = JSON.parse((r.json.candidates?.[0]?.content?.parts ?? []).map((p: any) => p.text ?? "").join(""));
+    const ids = new Set(products.map((p) => String(p.id)));
+    return { reply: String(out.reply ?? ""), note: String(out.note ?? ""), show: (out.show ?? []).map(String).filter((id: string) => ids.has(id)).slice(0, 3) };
+  } catch { throw new Error("תשובה לא תקינה מה-AI, נסה שוב"); }
+}
+
+// ---------- send what the bot sends: product cards, a product list, a ready cart, the menu, the site ----------
+// Sent as the store, but the bot is NOT paused: the buttons in these messages are answered by the bot.
+async function sendRich(b: any) {
+  const phone = String(b.phone ?? "");
+  if (!phone) throw new Error("חסרה שיחה");
+  const { settings, site, products, productUrl } = await storeData();
+  const known = indexVariants(products);
+  const byId = new Map(products.map((p) => [String(p.id), p]));
+  const { data: conv } = await admin.from("wa_conversations").select("last_customer_at").eq("phone", phone).maybeSingle();
+  if (!conv?.last_customer_at || Date.now() - new Date(conv.last_customer_at).getTime() > 24 * 3600_000)
+    throw new Error("עברו יותר מ-24 שעות מההודעה האחרונה של הלקוח, ו-WhatsApp לא מאפשר לשלוח לו עכשיו.");
+  const { data: last } = await admin.from("wa_messages").select("meta").eq("phone", phone).not("meta->wa_cart", "is", null)
+    .gte("created_at", new Date(Date.now() - 7 * 86400_000).toISOString()).order("id", { ascending: false }).limit(1).maybeSingle();
+  const hasCart = Array.isArray(last?.meta?.wa_cart) && last.meta.wa_cart.length > 0;
+
+  const out: { interactive: any; cart?: CartItem[] }[] = [];
+  const kind = String(b.kind ?? "");
+  if (kind === "products") {
+    const ids: string[] = (Array.isArray(b.productIds) ? b.productIds : []).map(String).filter((id: string) => byId.has(id));
+    if (!ids.length) throw new Error("לא נבחרו מוצרים");
+    if (ids.length <= 3) for (const id of ids) out.push({ interactive: productCard(byId.get(id)!, site, productUrl, hasCart) });
+    else out.push({ interactive: productList(ids.slice(0, 10).map((id) => byId.get(id)!), String(b.text ?? "")) });
+  } else if (kind === "cart") {
+    const items: CartItem[] = (Array.isArray(b.items) ? b.items : [])
+      .map((x: any) => ({ variant_id: String(x.variant_id), qty: Math.max(1, Math.min(MAX_QTY, Math.round(Number(x.qty) || 1))) }))
+      .filter((x: CartItem) => known.has(x.variant_id)).slice(0, MAX_LINES);
+    if (!items.length) throw new Error("הסל ריק");
+    const cart = addToCart([], items, known);
+    out.push({ interactive: checkoutMessage(cart, known, site, shipFrom(settings), "הכנתי לך סל 🙂\n"), cart });
+  } else if (kind === "menu") {
+    const { data: orders } = /^\d+$/.test(phone) ? await admin.rpc("_wa_customer_orders", { p_wa_id: phone }) : { data: [] };
+    out.push({ interactive: menuMessage(site, ((orders as any[]) ?? []).length > 0, false) });
+  } else if (kind === "site") {
+    out.push({ interactive: siteMessage(site) });
+  } else throw new Error("סוג הודעה לא מוכר");
+
+  let sent = 0, err = "";
+  for (const o of out) {
+    const res = await fetch(`${GRAPH}/${env("WA_PHONE_NUMBER_ID")}/messages`, {
+      method: "POST", signal: AbortSignal.timeout(15_000),
+      headers: { Authorization: `Bearer ${env("WA_ACCESS_TOKEN")}`, "Content-Type": "application/json" },
+      body: JSON.stringify({ messaging_product: "whatsapp", ...(/^\d+$/.test(phone) ? { to: phone } : { recipient: phone }), type: "interactive", interactive: o.interactive }),
+    });
+    const j = await res.json().catch(() => ({}));
+    const wamid = j?.messages?.[0]?.id ?? null;
+    const meta: Record<string, unknown> = { via: "dashboard", wa: o.interactive, ...(wamid ? {} : { send_error: j?.error ?? true }) };
+    if (o.cart) meta.wa_cart = o.cart;
+    await admin.from("wa_messages").insert({ phone, direction: "out_owner", body: logLine(o.interactive), wa_message_id: wamid, meta });
+    if (wamid) sent++; else err = j?.error?.message ?? "השליחה נכשלה";
+  }
+  await admin.from("wa_conversations").update({ updated_at: new Date().toISOString() }).eq("phone", phone);
+  if (!sent) throw new Error(err);
+  return { ok: true, sent };
+}
+
+// A list of chosen products; a tap on a row makes the bot send that product's card.
+function productList(list: Product[], text: string) {
+  const cut = (s: string, n: number) => (s.length <= n ? s : s.slice(0, n - 1) + "…");
+  return {
+    type: "list",
+    body: { text: cut(text.trim() || "בחרתי בשבילך כמה מוצרים. על איזה לספר לך?", 1024) },
+    action: {
+      button: "המוצרים",
+      sections: [{
+        title: "Elyashop",
+        rows: list.map((p) => {
+          const vs = activeVariants(p), min = Math.min(...vs.map((v) => Number(v.price)));
+          return { id: `prod:${p.id}`, title: cut(p.name, 24), description: cut(`${vs.length > 1 ? "החל מ-" : ""}${money(min)}`, 72) };
+        }),
+      }],
+    },
+  };
+}
+
+// ---------- what customers asked in a date range (nothing is sent) ----------
+async function insights(b: any) {
+  const from = new Date(String(b.from ?? "")), to = new Date(String(b.to ?? ""));
+  if (isNaN(+from) || isNaN(+to)) throw new Error("טווח תאריכים לא תקין");
+  const [{ cfg, m, products }, { data: msgs }, { data: handoffs }] = await Promise.all([
+    storeData(),
+    admin.from("wa_messages").select("phone,direction,body").gte("created_at", from.toISOString()).lt("created_at", to.toISOString())
+      .in("direction", ["in", "out_bot"]).order("id", { ascending: true }).limit(1500),
+    admin.from("wa_conversations").select("handoff_reason").not("handoff_reason", "is", null).gte("updated_at", from.toISOString()).lt("updated_at", to.toISOString()).limit(100),
+  ]);
+  const rows = (msgs ?? []) as any[];
+  const asked = rows.filter((r) => r.direction === "in" && r.body && !String(r.body).startsWith("[")).length;
+  if (!asked) return { asked: 0, questions: [], products: [], blockers: [], unknown: [] };
+  // One block per chat, so the AI sees questions in context; phone numbers are replaced by a running number.
+  const byChat = new Map<string, string[]>();
+  for (const r of rows) {
+    const k = String(r.phone);
+    if (!byChat.has(k)) byChat.set(k, []);
+    byChat.get(k)!.push(`${r.direction === "in" ? "לקוח" : "בוט"}: ${String(r.body).slice(0, 300)}`);
+  }
+  const text = [...byChat.values()].map((lines, i) => `שיחה ${i + 1}:\n${lines.slice(-24).join("\n")}`).join("\n\n").slice(0, 60_000);
+  const system = `אתה מנתח שיחות ווטסאפ של חנות בית חכם בשם Elyashop עבור בעל החנות. כתוב בעברית פשוטה וקצרה.
+מה שהבוט יודע (מוצרים, שאלות נפוצות, ידע נוסף):
+${products.map((p) => `- ${p.name}`).join("\n")}
+${(m.faq ?? []).map((f: any) => `- ${f.q}`).join("\n")}
+${cfg.extraKnowledge ? `ידע נוסף: ${String(cfg.extraKnowledge).slice(0, 3000)}` : ""}
+סיבות שבהן הבוט העביר שיחה לבעל החנות:
+${((handoffs ?? []) as any[]).map((h) => `- ${h.handoff_reason}`).join("\n") || "(אין)"}
+
+החזר JSON:
+- questions: עד 6 השאלות שהלקוחות שאלו הכי הרבה, כל אחת עם count (בכמה שיחות).
+- products: עד 5 מוצרים שהתעניינו בהם הכי הרבה, עם count.
+- blockers: עד 4 דברים שעיכבו לקוחות מלקנות (מחיר, משלוח, התאמה, אמון וכו'), משפט קצר כל אחד.
+- unknown: עד 6 שאלות שהבוט לא ידע לענות עליהן או ענה בחוסר ודאות. לכל אחת q (השאלה) ו-draft: הצעה קצרה לתשובה שבעל החנות יוכל לבדוק ולתקן. אם התשובה תלויה בעובדה שאינך יודע, כתוב בטיוטה [להשלים] במקום להמציא.`;
+  const r = await callGemini(env("GEMINI_API_KEY"), [cfg.model, cfg.fallbackModel], {
+    systemInstruction: { parts: [{ text: system }] },
+    contents: [{ role: "user", parts: [{ text }] }],
+    generationConfig: {
+      temperature: 0.2, maxOutputTokens: 2048, responseMimeType: "application/json",
+      responseSchema: {
+        type: "OBJECT",
+        properties: {
+          questions: { type: "ARRAY", items: { type: "OBJECT", properties: { q: { type: "STRING" }, count: { type: "NUMBER" } }, required: ["q"] } },
+          products: { type: "ARRAY", items: { type: "OBJECT", properties: { name: { type: "STRING" }, count: { type: "NUMBER" } }, required: ["name"] } },
+          blockers: { type: "ARRAY", items: { type: "STRING" } },
+          unknown: { type: "ARRAY", items: { type: "OBJECT", properties: { q: { type: "STRING" }, draft: { type: "STRING" } }, required: ["q"] } },
+        },
+      },
+    },
+  }, { deadlineMs: 90_000 });
+  if (!r.ok) throw new Error(/quota|RESOURCE_EXHAUSTED|429/i.test(r.error) ? "נגמרה המכסה החינמית של ה-AI להיום" : "ה-AI עמוס כרגע, נסה שוב עוד רגע");
+  try {
+    const out = JSON.parse((r.json.candidates?.[0]?.content?.parts ?? []).map((p: any) => p.text ?? "").join(""));
+    return { asked, chats: byChat.size, questions: out.questions ?? [], products: out.products ?? [], blockers: out.blockers ?? [], unknown: out.unknown ?? [] };
+  } catch { throw new Error("תשובה לא תקינה מה-AI, נסה שוב"); }
+}
+
+// Which ads brought customers to WhatsApp in a date range: chats per ad, and the orders those customers placed.
+async function ads(b: any) {
+  const from = new Date(String(b.from ?? "")), to = new Date(String(b.to ?? ""));
+  if (isNaN(+from) || isNaN(+to)) throw new Error("טווח תאריכים לא תקין");
+  const [{ data: rows }, { data: orders }] = await Promise.all([
+    admin.from("wa_messages").select("phone,meta,created_at").eq("direction", "in").not("meta->referral", "is", null)
+      .gte("created_at", from.toISOString()).lt("created_at", to.toISOString()).order("id", { ascending: true }).limit(2000),
+    admin.from("orders").select("phone,total,created_at").gte("created_at", from.toISOString()).limit(2000),
+  ]);
+  const norm = (p: string) => String(p ?? "").replace(/[^0-9]/g, "").replace(/^0/, "972");
+  const byAd = new Map<string, { id: string; headline: string; url: string; phones: Map<string, string> }>();
+  for (const r of (rows ?? []) as any[]) {
+    const ref = r.meta?.referral ?? {};
+    const id = String(ref.source_id || ref.source_url || ref.headline || "?");
+    if (!byAd.has(id)) byAd.set(id, { id, headline: String(ref.headline || ref.body || "מודעה בלי כותרת"), url: String(ref.source_url || ""), phones: new Map() });
+    const ad = byAd.get(id)!;
+    if (!ad.phones.has(r.phone)) ad.phones.set(r.phone, r.created_at);
+  }
+  const list = [...byAd.values()].map((ad) => {
+    let n = 0, sum = 0;
+    for (const o of (orders ?? []) as any[]) {
+      const at = ad.phones.get(norm(o.phone));
+      if (at && o.created_at >= at) { n++; sum += Number(o.total) || 0; }
+    }
+    return { id: ad.id, headline: ad.headline.slice(0, 120), url: ad.url, chats: ad.phones.size, orders: n, revenue: Math.round(sum) };
+  }).sort((a, b) => b.chats - a.chats);
+  return { ads: list };
 }

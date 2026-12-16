@@ -3,7 +3,8 @@
 // Optional: WA_GRAPH_VERSION (default v23.0). The webhook verify token lives in vault as "wa_verify_token".
 import { createClient } from "npm:@supabase/supabase-js@2";
 import {
-  buildSystemPrompt, callGemini, DEFAULT_CONFIG, digits, hmacHex, isPhoneId, isShabbat, parseModelJson, parseWebhook, safeEqual,
+  buildSystemPrompt, callGemini, DEFAULT_CONFIG, digits, hmacHex, isPhoneId, isShabbat, lastShabbat, parseModelJson, parseWebhook, safeEqual,
+  shabbatNow, type ShabbatWindow,
   toGeminiContents, verifySignatureInput, type BotConfig, type Echo, type Event, type HistoryRow, type Incoming,
 } from "./logic.ts";
 import {
@@ -41,8 +42,11 @@ Deno.serve(async (req) => {
   if (pushKey) {
     const { data: key } = await db.rpc("_push_secret", { p_name: "push_key" });
     if (!key || !safeEqual(String(key), pushKey)) return new Response("forbidden", { status: 403 });
-    const sent = await sendCartReminders().catch((err) => { log("reminders failed", String(err?.stack ?? err)); return -1; });
-    return new Response(JSON.stringify({ sent }), { status: 200, headers: { "Content-Type": "application/json" } });
+    let job = "";
+    try { job = String((await req.json())?.job ?? ""); } catch { /* empty body = the cart reminder */ }
+    const run = job === "after_shabbat" ? afterShabbat : sendCartReminders;
+    const sent = await run().catch((err) => { log(job || "reminders", "failed", String(err?.stack ?? err)); return -1; });
+    return new Response(JSON.stringify({ job: job || "cart_reminders", sent }), { status: 200, headers: { "Content-Type": "application/json" } });
   }
 
   const raw = await req.text();
@@ -117,7 +121,7 @@ async function handleMessage(m: Incoming) {
 
   const bodyForLog = m.text || (m.type === "audio" ? "[הודעה קולית]" : m.type === "image" ? "[תמונה]" : `[${m.type}]`);
   const { data: inserted, error } = await db.from("wa_messages")
-    .insert({ phone: m.waId, direction: "in", body: bodyForLog, wa_message_id: m.messageId, meta: { type: m.type } })
+    .insert({ phone: m.waId, direction: "in", body: bodyForLog, wa_message_id: m.messageId, meta: { type: m.type, ...(m.referral ? { referral: m.referral } : {}) } })
     .select("id").single();
   if (error || !inserted) { if (error?.code !== "23505") log("insert failed", JSON.stringify(error)); return; } // 23505 = Meta retried a message we already have
 
@@ -130,19 +134,27 @@ async function handleMessage(m: Incoming) {
     if (conv.human_until && new Date(conv.human_until) > new Date()) return; // owner is handling this chat
     await db.from("wa_conversations").update({ mode: "bot", human_until: null, handoff_reason: null }).eq("phone", m.waId);
   }
-  if (cfg.pauseOnShabbat && isShabbat(new Date())) return;
+  // Shabbat: the bot rests. The customer gets one short notice, and the bot answers after Shabbat.
+  if (cfg.pauseOnShabbat) {
+    const w = shabbatNow(new Date());
+    if (w) { await shabbatNotice(m.waId, cfg, w); return; }
+  }
+  await answer(m, conv, cfg, bodyForLog, inserted.id, t0, {});
+}
 
+// Answer the customer's latest message: a button tap right away, anything else through the AI.
+async function answer(m: Incoming, conv: any, cfg: BotConfig, bodyForLog: string, insertedId: number, t0: number, opts: { afterShabbat?: boolean }) {
   // A tap on one of the bot's buttons is answered right away, without the AI.
   const tap = parseTap(m.replyId);
   // Show "read" + "typing…" right away (not awaited here, so it doesn't delay the answer).
   const typing = markReadAndType(m.messageId).catch(() => {});
 
   // People often send several short messages in a row: wait a moment, and answer only the last one.
-  if (!tap) {
+  if (!tap && !opts.afterShabbat) {
     await sleep(1500);
     const { data: latest } = await db.from("wa_messages").select("id").eq("phone", m.waId).eq("direction", "in")
       .order("id", { ascending: false }).limit(1).single();
-    if (latest && latest.id !== inserted.id) { await typing; return; }
+    if (latest && latest.id !== insertedId) { await typing; return; }
   }
 
   // Load everything the answer needs in one go (this used to run one after the other).
@@ -212,6 +224,9 @@ ${products.map((p) => `${p.id} = ${p.name}`).join("\n")}
 מזהים לסל (variant_id = מוצר · אפשרות · מחיר):
 ${products.flatMap((p) => activeVariants(p).map((v) => `${v.id} = ${p.name} · ${v.option} · ₪${v.price}`)).join("\n")}`;
 
+  const ad = m.referral?.headline || m.referral?.body;
+  const extra = (ad ? `\n\nהלקוח הגיע עכשיו ממודעה בפייסבוק/אינסטגרם: "${ad}". ענה בהתאם למה שהמודעה הציעה.` : "")
+    + (opts.afterShabbat ? `\n\nחשוב: הלקוח כתב בשבת, כשהחנות הייתה סגורה, וקיבל הודעה שנחזור אליו במוצאי שבת. עכשיו מוצאי שבת. פתח את התשובה ב"שבוע טוב" ותודה קצרה על הסבלנות, ואז ענה על מה שביקש.` : "");
   const contents: any[] = toGeminiContents(history);
 
   // Voice notes and photos: hand the media itself to the model.
@@ -221,7 +236,8 @@ ${products.flatMap((p) => activeVariants(p).map((v) => `${v.id} = ${p.name} · $
   }
 
   log("asking AI", m.messageId, "history", contents.length, "after", Date.now() - t0, "ms");
-  const ai = await askGemini(cfg, system + shopping, contents);
+  const ai = await askGemini(cfg, system + shopping + extra, contents);
+  if (ai?.reply && opts.afterShabbat && !ai.reply.includes("שבוע טוב")) ai.reply = `שבוע טוב! ${ai.reply}`;
   log("AI answered", !!ai, ai?.handoff ?? "");
   if (!ai || !ai.reply) {
     await reply(m.waId, cfg.handoffMessage);
@@ -230,7 +246,7 @@ ${products.flatMap((p) => activeVariants(p).map((v) => `${v.id} = ${p.name} · $
     return;
   }
   if (ai.transcript && !m.text) {
-    await db.from("wa_messages").update({ body: `${bodyForLog} ${ai.transcript}` }).eq("id", inserted.id);
+    await db.from("wa_messages").update({ body: `${bodyForLog} ${ai.transcript}` }).eq("id", insertedId);
   }
   if (ai.handoff) {
     await reply(m.waId, ai.reply);
@@ -380,6 +396,63 @@ function israelClock(now: Date) {
 
 const normPhone = (p: string) => digits(String(p ?? "")).replace(/^0/, "972");
 
+// One short notice per customer per Shabbat; every other message waits for after Shabbat.
+async function shabbatNotice(waId: string, cfg: BotConfig, w: ShabbatWindow) {
+  const { count } = await db.from("wa_messages").select("id", { count: "exact", head: true })
+    .eq("phone", waId).eq("direction", "out_bot").eq("meta->>shabbat", w.key);
+  if ((count ?? 0) > 0) return;
+  const text = (cfg.shabbatMessage || DEFAULT_CONFIG.shabbatMessage).trim();
+  if (!text) return;
+  await reply(waId, text, { shabbat: w.key });
+}
+
+// After Shabbat (the scheduler calls this every few minutes on Saturday evening): answer everyone who wrote
+// during Shabbat and is still inside WhatsApp's 24-hour window. The others show in the app as "wrote on Shabbat".
+async function afterShabbat(): Promise<number> {
+  const now = new Date();
+  const cfg = await loadConfig();
+  if (!cfg.enabled || !cfg.pauseOnShabbat) return 0;
+  const w = lastShabbat(now);
+  if (now < w.end || now.getTime() - w.end.getTime() > 6 * 3600_000) return 0; // only in the hours right after Shabbat
+
+  const { data: rows } = await db.from("wa_messages").select("id,phone,body,wa_message_id,meta,created_at")
+    .eq("direction", "in").gte("created_at", w.start.toISOString()).lt("created_at", w.end.toISOString())
+    .order("id", { ascending: false }).limit(500);
+  const lastIn = new Map<string, any>();
+  for (const r of rows ?? []) if (!lastIn.has(r.phone)) lastIn.set(r.phone, r);
+  if (!lastIn.size) return 0;
+
+  const testPhones = (cfg.testPhones ?? []).map((x) => digits(String(x)));
+  const windowStart = new Date(now.getTime() - 23.5 * 3600_000); // a little margin inside the 24 hours
+  let sent = 0;
+  for (const [phone, msg] of lastIn) {
+    if (testPhones.length && !testPhones.includes(phone)) continue;
+    const { data: conv } = await db.from("wa_conversations").select("*").eq("phone", phone).maybeSingle();
+    if (!conv) continue;
+    if (conv.mode === "human" && conv.human_until && new Date(conv.human_until) > now) continue; // the owner is on it
+    if (!conv.last_customer_at || new Date(conv.last_customer_at) < windowStart) continue;
+    // Already answered after their last message (by the owner, or by an earlier run of this job)?
+    const { data: after } = await db.from("wa_messages").select("id,direction,meta").eq("phone", phone)
+      .in("direction", ["out_bot", "out_owner"]).gt("id", msg.id).limit(5);
+    if ((after ?? []).some((a: any) => a.direction === "out_owner" || !a.meta?.shabbat)) continue;
+    // A newer message of theirs after Shabbat is answered by the normal flow.
+    const { count: newer } = await db.from("wa_messages").select("id", { count: "exact", head: true })
+      .eq("phone", phone).eq("direction", "in").gt("id", msg.id);
+    if ((newer ?? 0) > 0) continue;
+
+    const m: Incoming = {
+      kind: "message", waId: phone, name: conv.name ?? "", messageId: msg.wa_message_id ?? "", type: msg.meta?.type ?? "text",
+      text: String(msg.body ?? ""), ...(msg.meta?.referral ? { referral: msg.meta.referral } : {}),
+    };
+    try {
+      await answer(m, conv, cfg, String(msg.body ?? ""), msg.id, Date.now(), { afterShabbat: true });
+      sent++;
+    } catch (err) { log("after shabbat answer failed", phone, String(err)); }
+  }
+  log("after shabbat answered", sent);
+  return sent;
+}
+
 async function sendCartReminders(): Promise<number> {
   const now = new Date();
   const cfg = await loadConfig();
@@ -510,7 +583,7 @@ async function markReadAndType(messageId: string) {
   });
 }
 
-async function reply(waId: string, text: string) {
+async function reply(waId: string, text: string, extraMeta: Record<string, unknown> = {}) {
   const j = await graph(`${env("WA_PHONE_NUMBER_ID")}/messages`, {
     messaging_product: "whatsapp",
     ...(isPhoneId(waId) ? { to: waId } : { recipient: waId }),
@@ -518,7 +591,7 @@ async function reply(waId: string, text: string) {
   });
   const wamid = j?.messages?.[0]?.id ?? null;
   log("sent reply", waId, wamid ? "ok" : "failed");
-  await db.from("wa_messages").insert({ phone: waId, direction: "out_bot", body: text, wa_message_id: wamid, meta: wamid ? {} : { send_error: j?.error ?? true } });
+  await db.from("wa_messages").insert({ phone: waId, direction: "out_bot", body: text, wa_message_id: wamid, meta: { ...extraMeta, ...(wamid ? {} : { send_error: j?.error ?? true }) } });
 }
 
 async function downloadMedia(id: string): Promise<{ b64: string; mime: string } | null> {
