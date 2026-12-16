@@ -80,7 +80,8 @@
         const c = {
             name: $('#f-name').value.trim(), phone: $('#f-phone').value.trim(), email: $('#f-email').value.trim(),
             delivery: d, city: $('#f-city').value.trim(), street: $('#f-street').value.trim(), notes: $('#f-notes').value.trim(),
-            source: E.source()
+            source: E.source(),
+            meta: E.metaIds()
         };
         const fail = (m, el) => { err.textContent = m; if (el) { el.focus(); el.setAttribute('aria-invalid', 'true'); } };
         $$('[aria-invalid]').forEach(x => x.removeAttribute('aria-invalid'));
@@ -181,6 +182,7 @@
         $('#order-form').addEventListener('submit', submit);
         render();
         const t = totals();
-        E.track('begin_checkout', { currency: 'ILS', value: t.total });
+        E.track('begin_checkout', { currency: 'ILS', value: t.total,
+            items: t.list.map(i => ({ item_id: i.v.sku || i.v.id, item_name: i.p.name, item_variant: i.v.option, price: i.v.price, quantity: i.qty })) });
     });
 })();

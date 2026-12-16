@@ -26,6 +26,9 @@
         if (src === 'meta' && /^ad_[a-z0-9]{4,16}$/.test(camp)) src = 'meta.' + camp;
         else if (u) src = u.replace(/[^a-z0-9_.-]/g, '').slice(0, 40) || null;
         if (src) localStorage.setItem(SRC_KEY, JSON.stringify({ src, at: Date.now() }));
+        // גיבוי לעוגיית _fbc של הפיקסל: מזהה הלחיצה על המודעה, לשליחת הרכישה מהשרת
+        const fbclid = q.get('fbclid');
+        if (fbclid && /^[A-Za-z0-9_-]{1,500}$/.test(fbclid)) localStorage.setItem('elyashop_fbclid_v1', JSON.stringify({ id: fbclid, at: Date.now() }));
     } catch (e) { /* ignore */ }
 
     const E = {
@@ -69,6 +72,13 @@
                 if (ev === 'purchase' && p.transaction_id) window.fbq('track', fb, d, { eventID: String(p.transaction_id) });
                 else window.fbq('track', fb, d);
             } catch (e) { /* ignore */ }
+        },
+        // מזהי הפיקסל של Meta מהדפדפן (עוגיות _fbp/_fbc), נשלחים עם ההזמנה כדי שהשליחה מהשרת תתאים לאותו לקוח
+        metaIds() {
+            const c = k => (document.cookie.match(new RegExp('(?:^|; )' + k + '=([^;]*)')) || [])[1] || '';
+            let fbc = c('_fbc');
+            if (!fbc) { try { const o = JSON.parse(localStorage.getItem('elyashop_fbclid_v1') || 'null'); if (o && o.id) fbc = 'fb.1.' + o.at + '.' + o.id; } catch (e) { /* ignore */ } }
+            return { fbp: c('_fbp'), fbc, url: location.origin + location.pathname };
         },
         toast(html, ms = 2600) {
             let t = E.$('#toast');
