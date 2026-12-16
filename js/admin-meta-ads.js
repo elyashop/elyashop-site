@@ -286,4 +286,5 @@
         bind();
         if (!S.loaded) { S.loaded = true; load(); }
     });
+    window.ElyaMetaAds = { reload() { S.loading = false; load(); } };
 })();

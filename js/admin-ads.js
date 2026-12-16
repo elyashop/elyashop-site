@@ -1,6 +1,7 @@
 /* Elyashop ניהול — מודעות לאתר (פייסבוק ואינסטגרם): בוחרים מוצרים ולאן הלחיצה מובילה, ה-AI כותב 3 גרסאות,
    רואים איך המודעה תיראה בפיד, ושומרים כתבנית. לכל תבנית יש קישור משלה, כך שבהזמנות רואים מאיזו מודעה הגיע הלקוח
-   וכמה הזמנות וכסף הביאה כל מודעה. שום דבר לא מתפרסם מכאן: מעתיקים למנהל המודעות של Meta. */
+   וכמה הזמנות וכסף הביאה כל מודעה. אפשר להכין מהמוצר פלייר או סרטון, להוסיף מבצע עם קוד הנחה,
+   וליצור את המודעה במטא בלחיצה. היא נוצרת מושהית, ומתחילה לרוץ רק כשמפעילים אותה בלשונית "המודעות שלך במטא". */
 (function () {
     'use strict';
     const SITE = 'https://www.elyashop.net';
@@ -8,7 +9,10 @@
     const MAX_PRODUCTS = 3;
     const GOALS = [['launch', '✨ הכרת מוצר'], ['sale', '🏷️ מבצע'], ['trust', '🛠️ התקנה קלה'], ['shabbat', '🕯️ שבת']];
     const LANDINGS = [['product', 'לדף המוצר'], ['cart', 'לתשלום, עם המוצרים בסל'], ['home', 'לדף הבית']];
-    const S = { list: [], products: null, stats: {}, view: 'list', draft: null, versions: [], busy: false, loaded: false };
+    const FORMATS = [['photo', '📷 תמונה מהאתר'], ['flyer', '🖼️ פלייר'], ['video', '🎬 סרטון קצר']];
+    const DISCOUNTS = [0, 10, 15, 20];
+    const S = { list: [], products: null, stats: {}, view: 'list', draft: null, versions: [], busy: false, loaded: false,
+        media: null, making: false, targets: null, publishing: false, settings: null };
 
     const A = () => window.ELYA_ADMIN;
     const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -29,7 +33,7 @@
     async function loadProducts() {
         if (S.products) return S.products;
         const { data, error } = await A().db.from('products')
-            .select('id,name,image_url,images,sort_order,product_variants(id,option,price,image_url,active,sort_order)')
+            .select('id,name,image_url,images,features,sort_order,product_variants(id,option,price,image_url,active,sort_order)')
             .eq('active', true).order('sort_order');
         if (error) throw error;
         S.products = (data || []).map(p => ({ ...p, vs: (p.product_variants || []).filter(v => v.active !== false)
@@ -47,12 +51,15 @@
     }
     // הזמנות שהגיעו מכל מודעה (נשמר בהזמנה כ-meta.<מזהה המודעה>), בלי הזמנות שבוטלו
     async function loadStats() {
-        const { data, error } = await A().db.from('orders').select('source,total,status').like('source', 'meta.ad_%').limit(2000);
+        const { data, error } = await A().db.from('orders').select('source,total,status').like('source', 'meta.%').limit(3000);
         if (error) throw error;
+        // מודעה שנוצרה במטא מהניהול: ההזמנות מסומנות במספר המודעה במטא, ונספרות לתבנית שלה
+        const byMeta = {};
+        for (const t of S.list) if (t.metaAdId) byMeta[t.metaAdId] = t.id;
         const st = {};
         for (const o of data || []) {
             if (o.status === 'cancelled') continue;
-            const id = String(o.source).slice(5);
+            const raw = String(o.source).slice(5), id = byMeta[raw] || raw;
             const x = st[id] || (st[id] = { orders: 0, revenue: 0 });
             x.orders++; x.revenue += Number(o.total) || 0;
         }
@@ -88,7 +95,7 @@
     async function openList() {
         S.view = 'list';
         box().innerHTML = '<p class="muted">טוען…</p>';
-        try { await Promise.all([loadList(), loadProducts(), loadStats().catch(() => {})]); }
+        try { await Promise.all([loadList(), loadProducts()]); await loadStats().catch(() => {}); }
         catch (e) { box().innerHTML = '<p class="muted">הטעינה נכשלה. נסה לרענן.</p>'; return; }
         if (S.view !== 'list') return;
         box().innerHTML = `
@@ -100,21 +107,22 @@
                 const st = S.stats[t.id] || { orders: 0, revenue: 0 };
                 return `<button type="button" class="sa-row" data-sa-edit="${esc(t.id)}">
                     ${pic ? `<img src="${esc(img(pic))}" alt="" loading="lazy">` : '<span class="sa-noimg">📣</span>'}
-                    <span class="sa-mid"><b>${esc(t.name || t.headline)}</b><small>${esc(t.headline || '')}</small></span>
+                    <span class="sa-mid"><b>${esc(t.name || t.headline)}</b><small>${t.metaAdId ? '✓ נוצרה במטא · ' : ''}${esc(t.headline || '')}</small></span>
                     <span class="sa-stat"><b>${st.orders}</b><small>הזמנות${st.orders ? ' · ' + money(st.revenue) : ''}</small></span></button>`;
             }).join('')}</div>` : '<p class="muted small">עוד אין תבניות. מתחילים ב"מודעה חדשה לאתר".</p>'}`;
     }
 
     // ---------- עריכה ----------
     function newDraft() {
-        S.draft = { id: '', name: '', productIds: [], goal: 'launch', notes: '', landing: 'product', headline: '', text: '', description: '', image: '' };
-        S.versions = []; S.view = 'edit'; renderEdit();
+        S.draft = { id: '', name: '', productIds: [], goal: 'launch', notes: '', landing: 'product', headline: '', text: '', description: '', image: '',
+            format: 'flyer', discount: 0, code: '', adsetId: '' };
+        S.versions = []; S.media = null; S.view = 'edit'; renderEdit();
     }
     function editDraft(id) {
         const t = S.list.find(x => String(x.id) === String(id));
         if (!t) return;
-        S.draft = { goal: 'launch', notes: '', landing: 'product', description: '', ...JSON.parse(JSON.stringify(t)) };
-        S.versions = []; S.view = 'edit'; renderEdit();
+        S.draft = { goal: 'launch', notes: '', landing: 'product', description: '', format: 'photo', discount: 0, code: '', adsetId: '', ...JSON.parse(JSON.stringify(t)) };
+        S.versions = []; S.media = t.mediaUrl ? { url: t.mediaUrl, type: t.mediaType || 'image/jpeg', saved: true } : null; S.view = 'edit'; renderEdit();
     }
     function keepNotes() { const n = document.getElementById('sa-notes'); if (n && S.draft) S.draft.notes = n.value; }
 
@@ -139,12 +147,18 @@
             <h3 class="sa-h">3. לאן הלחיצה מובילה?</h3>
             <div class="chips">${LANDINGS.map(([k, l]) => `<button type="button" data-sa-land="${k}" class="${d.landing === k ? 'on' : ''}">${l}</button>`).join('')}</div>
             ${d.landing === 'product' && picked.length > 1 ? `<p class="muted small">הלחיצה תוביל לדף של "${esc(picked[0].name)}" (המוצר הראשון שבחרת).</p>` : ''}
+            <h3 class="sa-h">איזו מודעה?</h3>
+            <div class="chips">${FORMATS.map(([k, l]) => `<button type="button" data-sa-fmt="${k}" class="${d.format === k ? 'on' : ''}">${l}</button>`).join('')}</div>
+            <h3 class="sa-h">מבצע? <small>קוד ההנחה נוצר לבד בקופונים, ומופיע על המודעה ובטקסט</small></h3>
+            <div class="chips">${DISCOUNTS.map(v => `<button type="button" data-sa-disc="${v}" class="${Number(d.discount || 0) === v ? 'on' : ''}">${v ? v + '% הנחה' : 'בלי הנחה'}</button>`).join('')}</div>
+            ${d.discount ? `<p class="muted small">הקוד: <b>${esc(d.code)}</b>, בתוקף 30 יום מיצירת המודעה במטא.</p>` : ''}
             <textarea id="sa-notes" rows="2" maxlength="400" placeholder="משהו שחשוב לך שיופיע? (לא חובה) למשל: מבצע 10% עם הקוד WINTER10">${esc(d.notes)}</textarea>
             <button type="button" class="btn primary" data-sa-write ${picked.length ? '' : 'disabled'}>${S.busy ? 'כותב…' : hasCopy(d) ? '✨ כתוב לי גרסאות חדשות' : '✨ כתוב לי 3 גרסאות'}</button>
             ${S.versions.length ? `<div class="chips sa-vers">${S.versions.map((v, i) => `<button type="button" data-sa-ver="${i}" class="${v.headline === d.headline && v.text === d.text ? 'on' : ''}">גרסה ${i + 1}</button>`).join('')}</div>` : ''}
             ${hasCopy(d) ? `
             <div class="sa-grid">
                 <div><h3 class="sa-h">4. איך זה ייראה בפיד</h3>${preview(d, pics)}
+                    ${d.format !== 'photo' ? `<button type="button" class="btn small" data-sa-make ${S.making ? 'disabled' : ''}>${S.making ? (d.format === 'video' ? 'מכין סרטון… (כ-10 שניות)' : 'מכין…') : S.media && !S.media.saved ? '🔄 להכין מחדש' : d.format === 'video' ? '🎬 להכין את הסרטון' : '🖼️ להכין את הפלייר'}</button>` : ''}
                     ${S.imageIdea ? `<p class="muted small">💡 רעיון לתמונה: ${esc(S.imageIdea)}</p>` : ''}</div>
                 <div><h3 class="sa-h">5. אפשר לשנות</h3>
                     <label class="sa-lab">שם התבנית (רק בשבילך)<input data-sa-f="name" maxlength="40" value="${esc(d.name)}"></label>
@@ -154,7 +168,9 @@
                     ${pics.length > 1 ? `<div class="sa-lab">תמונה מהאתר</div><div class="sa-pics">${pics.map(u => `<button type="button" data-sa-pic="${esc(u)}" class="${u === d.image ? 'on' : ''}"><img src="${esc(img(u))}" alt="" loading="lazy"></button>`).join('')}</div>` : ''}
                 </div>
             </div>
-            <h3 class="sa-h">6. מעתיקים למנהל המודעות</h3>
+            <h3 class="sa-h">6. יוצרים את המודעה במטא</h3>
+            ${publishBox(d)}
+            <details class="sa-manual"><summary>או להעתיק ידנית למנהל המודעות</summary>
             <div class="sa-copy">
                 ${copyRow('הטקסט הראשי', 'text')}${copyRow('כותרת', 'headline')}${copyRow('תיאור', 'description')}
                 <div class="sa-crow"><span>קישור</span><code>${esc(linkOf(d))}</code><button type="button" class="btn small" data-sa-cp="link">העתקה</button></div>
@@ -162,6 +178,7 @@
                 ${d.image ? `<div class="sa-crow"><span>תמונה</span><code>מהאתר</code><a class="btn small" href="${esc(fullImg(d.image))}" target="_blank" rel="noopener" download>הורדה</a></div>` : ''}
             </div>
             ${d.id ? '' : '<p class="muted small">הקישור מקבל את הסימון הסופי שלו כשהמודעה נשמרת. כדאי לשמור לפני שמעתיקים אותו.</p>'}
+            </details>
             <div class="sa-actions">
                 <button type="button" class="btn primary" data-sa-save>${d.id ? 'שמירת השינויים' : 'שמירה כתבנית'}</button>
                 <button type="button" class="btn" data-sa-cp="all">📋 העתקת הכול</button>
@@ -169,16 +186,125 @@
                 <a class="btn" href="https://adsmanager.facebook.com/" target="_blank" rel="noopener">📣 מנהל המודעות של Meta ↗</a>
                 ${d.id ? '<button type="button" class="btn ghost danger" data-sa-del>מחיקת התבנית</button>' : ''}
             </div>
-            <p class="muted small">שום דבר לא מתפרסם מכאן. במנהל המודעות בוחרים יעד "תנועה" או "מכירות", מדביקים את הטקסטים ואת הקישור, ומעלים את התמונה.</p>` : ''}`;
+            ` : ''}`;
+        if (hasCopy(d) && S.targets === null) loadTargets();
+    }
+
+    // ---------- יצירה במטא ----------
+    async function loadTargets() {
+        S.targets = 'loading';
+        try {
+            const { data, error } = await A().db.functions.invoke('meta-ads', { body: { action: 'targets' } });
+            const msg = error ? (await error.context?.json?.().catch(() => null))?.error || error.message : data?.error;
+            if (msg) throw new Error(msg);
+            S.targets = data.adsets || [];
+        } catch (e) { S.targets = { error: e.message || 'לא הצלחתי לטעון את הקמפיינים ממטא' }; }
+        if (S.view === 'edit') renderEdit();
+    }
+    function publishBox(d) {
+        if (d.metaAdId) return `<div class="sa-done"><b>✓ המודעה נוצרה במטא, והיא מושהית.</b>
+            <span class="small">כדי שתתחיל לרוץ, מפעילים אותה בלשונית "המודעות שלך במטא" למעלה (לפי מודעה). מספר המודעה: ${esc(d.metaAdId)}</span></div>`;
+        const T = S.targets;
+        if (T === null || T === 'loading') return '<p class="muted small">טוען את הקמפיינים ממטא…</p>';
+        if (T.error) return `<p class="muted small">${esc(T.error)}</p><button type="button" class="btn small" data-sa-targets>לנסות שוב</button>`;
+        if (!T.length) return '<p class="muted small">אין עדיין קמפיין במטא שאפשר להכניס אליו מודעה. פותחים קמפיין אחד במנהל המודעות, ומכאן מוסיפים לו מודעות.</p>';
+        if (!d.adsetId || !T.some(x => x.id === d.adsetId)) d.adsetId = T[0].id;
+        const ready = d.format === 'photo' ? !!d.image : !!(S.media && S.media.blob || S.media && S.media.saved);
+        return `<label class="sa-lab">לאיזה קמפיין להכניס?<select data-sa-adset>${T.map(x => `<option value="${esc(x.id)}" ${x.id === d.adsetId ? 'selected' : ''}>${esc(x.campaign)} · ${esc(x.name)}${x.on ? '' : ' (מושהה)'}</option>`).join('')}</select></label>
+            <button type="button" class="btn primary" data-sa-publish ${S.publishing || !ready ? 'disabled' : ''}>${S.publishing ? esc(S.publishing) : '📣 ליצור את המודעה במטא'}</button>
+            <p class="muted small">${ready ? 'המודעה נוצרת מושהית ולא עולה כסף עד שמפעילים אותה. התמונה או הסרטון, הקישור לאתר והסימון שמראה בהזמנות מאיזו מודעה הלקוח הגיע, נכנסים לבד.' : d.format === 'video' ? 'קודם מכינים את הסרטון (למעלה, ליד התצוגה).' : 'קודם מכינים את הפלייר (למעלה, ליד התצוגה).'}</p>`;
+    }
+    const newCode = pct => 'ELYA' + pct + Array.from(crypto.getRandomValues(new Uint8Array(3)), b => 'ABCDEFGHJKMNPQRSTUVWXYZ23456789'[b % 31]).join('');
+    function studioOpts(d) {
+        const p = byId(d.productIds[0]);
+        if (!p) return null;
+        const S2 = S.settings || {};
+        const feats = (Array.isArray(p.features) ? p.features : []).map(f => String(f).split(/[,(]/)[0].trim()).filter(f => f && f.length <= 24);
+        return {
+            product: { name: p.name, price: fromPrice(p), from: p.vs.length > 1, pics: [...new Set([d.image, p.image_url, ...picsOf(p)].filter(u => u && !/-(hero|features)[-\w]*\.(jpe?g|png|webp)$/i.test(u)))] },
+            line1: p.name, line2: d.discount ? `מבצע ${d.discount}% הנחה` : (d.headline && d.headline !== p.name ? d.headline : ''),
+            tags: feats.slice(0, 3),
+            discount: d.discount ? { percent: Number(d.discount), code: d.code } : null,
+            shipLine: `משלוח חינם מ-₪${S2.freeShippingFrom ?? 250} · אחריות ${S2.warranty || 'שנה'}`,
+        };
+    }
+    async function loadSettings() {
+        if (S.settings) return;
+        try { const { data } = await A().db.from('site_config').select('value').eq('key', 'settings').maybeSingle(); S.settings = data?.value || {}; }
+        catch { S.settings = {}; }
+    }
+    async function make() {
+        const d = S.draft;
+        if (!window.ElyaAdStudio) { toast('הסטודיו לא נטען. רענן את הדף', true); return; }
+        await loadSettings();
+        const o = studioOpts(d);
+        if (!o) { toast('בוחרים קודם מוצר', true); return; }
+        S.making = true; renderEdit();
+        try {
+            S.media = d.format === 'video' ? await window.ElyaAdStudio.video(o) : await window.ElyaAdStudio.flyer(o);
+        } catch (e) { toast(e.message || 'ההכנה נכשלה', true); }
+        S.making = false;
+        if (S.view === 'edit') renderEdit();
+    }
+    async function upload(blob, ext, type) {
+        const db = A().db;
+        const path = `ads/${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}.${ext}`;
+        const { error } = await db.storage.from('product-images').upload(path, blob, { contentType: type, cacheControl: '31536000' });
+        if (error) throw new Error('העלאת הקובץ נכשלה');
+        return db.storage.from('product-images').getPublicUrl(path).data.publicUrl;
+    }
+    async function publish() {
+        const d = S.draft;
+        const T = Array.isArray(S.targets) ? S.targets : [];
+        const set = T.find(x => x.id === d.adsetId);
+        if (!set) { toast('בוחרים קמפיין', true); return; }
+        if (!confirm(`ליצור את המודעה במטא, בקמפיין "${set.campaign}"?\n\nהיא תיווצר מושהית ולא תעלה כסף עד שתפעיל אותה.${d.discount ? `\nקוד ההנחה ${d.code} (${d.discount}%) ייווצר בקופונים.` : ''}`)) return;
+        const step = t => { S.publishing = t; renderEdit(); };
+        try {
+            step('שומר…');
+            if (!d.id) await save(null, true);
+            if (d.discount && !d.couponMade) {
+                step('יוצר קוד הנחה…');
+                const end = new Date(); end.setDate(end.getDate() + 30); end.setHours(23, 59, 0, 0);
+                let { error } = await A().db.from('coupons').insert({ code: d.code, kind: 'percent', amount: Number(d.discount), min_order: 0, max_uses: null, expires_at: end.toISOString(), active: true });
+                if (error && error.code === '23505') { d.code = newCode(d.discount); throw new Error('הקוד כבר קיים. הכנתי קוד חדש, צריך להכין את המודעה מחדש.'); }
+                if (error) throw new Error('יצירת קוד ההנחה נכשלה');
+                d.couponMade = true;
+            }
+            step('מעלה את המודעה…');
+            let media = 'image', url, thumb = '';
+            if (d.format === 'photo') {
+                const r = await fetch(img(d.image)); if (!r.ok) throw new Error('לא הצלחתי לקרוא את התמונה');
+                const b = await r.blob(); url = await upload(b, 'jpg', b.type || 'image/jpeg');
+            } else if (S.media && S.media.saved) { url = d.mediaUrl; thumb = d.thumbUrl || ''; media = d.format === 'video' ? 'video' : 'image'; }
+            else {
+                url = await upload(S.media.blob, S.media.ext, S.media.type);
+                if (d.format === 'video') { media = 'video'; thumb = await upload(S.media.thumb, 'jpg', 'image/jpeg'); }
+            }
+            step(media === 'video' ? 'מטא מעבדת את הסרטון… (עד דקה וחצי)' : 'יוצר במטא…');
+            const link = new URL(linkOf(d)); ['utm_source', 'utm_medium'].forEach(k => link.searchParams.delete(k));
+            const { data, error } = await A().db.functions.invoke('meta-ads', { body: { action: 'create', adsetId: d.adsetId, name: d.name || d.headline, media, url, thumb,
+                message: d.text, headline: d.headline, description: d.description || '', link: link.toString().replace(/%3A/g, ':').replace(/%2C/g, ',') } });
+            const msg = error ? (await error.context?.json?.().catch(() => null))?.error || error.message : data?.error;
+            if (msg) throw new Error(msg);
+            d.metaAdId = data.adId; d.mediaUrl = url; d.thumbUrl = thumb; d.mediaType = media === 'video' ? 'video/mp4' : 'image/jpeg';
+            await save(null, true);
+            toast('המודעה נוצרה במטא, מושהית. מפעילים אותה בלשונית למעלה');
+            if (window.ElyaMetaAds) window.ElyaMetaAds.reload();
+        } catch (e) { toast(e.message || 'היצירה נכשלה', true); }
+        S.publishing = false;
+        if (S.view === 'edit') renderEdit();
     }
     const copyRow = (label, f) => `<div class="sa-crow"><span>${label}</span><code>${esc(S.draft[f] || '')}</code><button type="button" class="btn small" data-sa-cp="${f}">העתקה</button></div>`;
 
     function preview(d, pics) {
         const pic = d.image || pics[0] || '';
+        const m = d.format !== 'photo' && S.media;
+        const visual = m ? (String(m.type).startsWith('video') ? `<video src="${esc(m.url)}" controls playsinline muted loop autoplay></video>` : `<img src="${esc(m.url)}" alt="">`) : null;
         return `<div class="sa-prev">
             <div class="sa-ptop"><span class="sa-logo"><img src="/images/logo.jpg" alt=""></span><span><b>Elyashop</b><small>ממומן · 🌐</small></span><span class="sa-dots">···</span></div>
             <p class="sa-ptext">${esc(d.text).replace(/\n/g, '<br>')}</p>
-            <div class="sa-pimg">${pic ? `<img src="${esc(img(pic))}" alt="">` : '<span class="sa-noimg">📷</span>'}</div>
+            <div class="sa-pimg">${visual || (d.format !== 'photo' ? `<span class="sa-noimg sa-wait">${d.format === 'video' ? '🎬 הסרטון יופיע כאן' : '🖼️ הפלייר יופיע כאן'}</span>` : pic ? `<img src="${esc(img(pic))}" alt="">` : '<span class="sa-noimg">📷</span>')}</div>
             <div class="sa-pbar"><span><small>ELYASHOP.NET</small><b>${esc(d.headline)}</b>${d.description ? `<small class="sa-pdesc">${esc(d.description)}</small>` : ''}</span><span class="sa-cta">לקנייה</span></div>
         </div>`;
     }
@@ -188,7 +314,8 @@
         keepNotes();
         S.busy = true; btn.disabled = true; btn.textContent = 'כותב… (בערך 10–30 שניות)';
         try {
-            const r = await invoke({ action: 'ad_draft', kind: 'site', productIds: d.productIds, goal: d.goal, notes: d.notes, landing: d.landing });
+            const notes = d.discount ? `מבצע: ${d.discount}% הנחה עם הקוד ${d.code}. ${d.notes || ''}`.trim() : d.notes;
+            const r = await invoke({ action: 'ad_draft', kind: 'site', productIds: d.productIds, goal: d.discount ? 'sale' : d.goal, notes, landing: d.landing });
             S.versions = r.items || [];
             if (S.versions[0]) useVersion(0);
         } catch (e) { toast(e.message || 'משהו השתבש', true); }
@@ -203,19 +330,22 @@
         if (!d.id || !d.name) d.name = v.name || v.headline;
     }
 
-    async function save(btn) {
+    async function save(btn, quiet) {
         const d = S.draft;
-        if (!hasCopy(d)) { toast('חסרים כותרת או טקסט', true); return; }
-        btn.disabled = true;
+        if (!hasCopy(d)) { if (quiet) throw new Error('חסרים כותרת או טקסט'); toast('חסרים כותרת או טקסט', true); return; }
+        if (btn) btn.disabled = true;
         const now = new Date().toISOString();
         const t = { id: d.id || newId(), name: d.name || d.headline, productIds: d.productIds, goal: d.goal, notes: d.notes, landing: d.landing,
-            headline: d.headline, text: d.text, description: d.description, image: d.image, created_at: d.created_at || now, updated_at: now };
+            headline: d.headline, text: d.text, description: d.description, image: d.image, format: d.format, discount: d.discount || 0, code: d.code || '',
+            couponMade: !!d.couponMade, adsetId: d.adsetId || '', metaAdId: d.metaAdId || '', mediaUrl: d.mediaUrl || '', thumbUrl: d.thumbUrl || '', mediaType: d.mediaType || '',
+            created_at: d.created_at || now, updated_at: now };
         try {
             await saveList(list => d.id ? list.map(x => x.id === d.id ? t : x) : [t, ...list].slice(0, 60));
-            S.draft = { ...d, ...t };
-            toast(d.id ? 'נשמר' : 'התבנית נשמרה. עכשיו אפשר להעתיק את הקישור');
+            S.draft = Object.assign(d, t);
+            if (quiet) return;
+            toast(d.id ? 'נשמר' : 'התבנית נשמרה');
             renderEdit();
-        } catch { toast('השמירה נכשלה', true); btn.disabled = false; }
+        } catch (e) { if (quiet) throw new Error('השמירה נכשלה'); toast('השמירה נכשלה', true); if (btn) btn.disabled = false; }
     }
     async function del() {
         const d = S.draft;
@@ -249,10 +379,20 @@
                 else if (d.productIds.length >= MAX_PRODUCTS) { toast(`עד ${MAX_PRODUCTS} מוצרים במודעה`, true); return; }
                 else d.productIds.push(id);
                 if (d.image && !d.productIds.map(byId).filter(Boolean).flatMap(picsOf).includes(d.image)) d.image = '';
+                if (!d.metaAdId) S.media = null;
                 keepNotes(); renderEdit();
             }
             else if (ds.saGoal) { S.draft.goal = ds.saGoal; keepNotes(); renderEdit(); }
             else if (ds.saLand) { S.draft.landing = ds.saLand; keepNotes(); renderEdit(); }
+            else if (ds.saFmt) { if (S.draft.metaAdId) { toast('המודעה כבר נוצרה במטא. למודעה אחרת פותחים מודעה חדשה', true); return; } S.draft.format = ds.saFmt; S.media = null; keepNotes(); renderEdit(); }
+            else if (ds.saDisc !== undefined) {
+                const d = S.draft;
+                if (d.metaAdId) { toast('המודעה כבר נוצרה במטא. למבצע אחר פותחים מודעה חדשה', true); return; }
+                d.discount = Number(ds.saDisc); d.code = d.discount ? newCode(d.discount) : ''; d.couponMade = false; S.media = null; keepNotes(); renderEdit();
+            }
+            else if (ds.saMake !== undefined) { keepNotes(); make(); }
+            else if (ds.saTargets !== undefined) { S.targets = null; renderEdit(); }
+            else if (ds.saPublish !== undefined) { keepNotes(); publish(); }
             else if (ds.saWrite !== undefined) write(b);
             else if (ds.saVer) { useVersion(Number(ds.saVer)); keepNotes(); renderEdit(); }
             else if (ds.saPic) { S.draft.image = ds.saPic; keepNotes(); renderEdit(); }
@@ -260,6 +400,7 @@
             else if (ds.saCp) copy(ds.saCp);
             else if (ds.saDel !== undefined) del();
         });
+        root.addEventListener('change', e => { if (e.target.matches('[data-sa-adset]') && S.draft) S.draft.adsetId = e.target.value; });
         root.addEventListener('input', e => {
             const f = e.target.dataset && e.target.dataset.saF;
             if (!f || !S.draft) return;
