@@ -382,3 +382,32 @@ a.todo-item { color: inherit; text-decoration: none; }
     .subtabs button { flex-direction: column; gap: 1px; font-size: .72rem; padding: .45rem .15rem; line-height: 1.15; }
     .subtabs button span { font-size: 1rem; }
 }
+
+/* ניהול מודעות: מתגים, תקציב, קמפיינים */
+.ma-views { margin: .2rem 0 .7rem; }
+.ma-line { display: flex; align-items: center; gap: .2rem; padding-inline-start: .6rem; }
+.ma-line .ma-head { flex: 1; min-width: 0; }
+.ma-chead { grid-template-columns: minmax(0, 1fr) auto auto; }
+.ma-sw { flex: none; width: 42px; height: 24px; border-radius: 12px; border: 0; background: #CBD2D6; position: relative; cursor: pointer; padding: 0; transition: background .15s; }
+.ma-sw i { position: absolute; top: 3px; right: 3px; width: 18px; height: 18px; border-radius: 50%; background: #fff; box-shadow: 0 1px 2px rgba(0,0,0,.25); transition: right .15s; }
+.ma-sw.on { background: var(--green); }
+.ma-sw.on i { right: 21px; }
+.ma-sw:disabled { opacity: .5; cursor: wait; }
+.ma-cbud { display: flex; flex-wrap: wrap; align-items: center; gap: .3rem 1rem; padding: 0 .9rem .6rem 1rem; }
+.ma-cbud:empty { display: none; }
+.ma-budget b { margin-inline: .15rem; }
+.linkish { border: 0; background: none; padding: 0 .2rem; color: var(--green); font-weight: 700; cursor: pointer; text-decoration: underline; font-size: inherit; }
+.ma-bedit { display: flex; flex-wrap: wrap; align-items: center; gap: .4rem; }
+.ma-bedit label { display: flex; align-items: center; gap: .4rem; font-weight: 600; }
+.ma-in { display: inline-flex; align-items: center; border: 1px solid var(--line-2); border-radius: 8px; background: #fff; padding: 0 .5rem; }
+.ma-in input { width: 90px; border: 0; padding: .35rem 0; min-height: 0; outline: none; background: transparent; }
+.ma-in i { font-style: normal; color: var(--muted); }
+.ma-sub { font-weight: 700; font-size: .85rem; color: var(--muted); margin: .8rem 0 .3rem; }
+.ma-subrow { display: flex; align-items: center; gap: .6rem; padding: .45rem 0; border-bottom: 1px solid var(--line); flex-wrap: wrap; }
+.ma-subrow .ma-mid { flex: 1; min-width: 140px; }
+.ma-subrow img, .ma-subrow .sa-noimg { width: 40px; height: 40px; border-radius: 8px; object-fit: cover; background: #f3f4f6; display: grid; place-items: center; flex: none; }
+@media (max-width: 640px) {
+    .ma-chead { grid-template-columns: minmax(0, 1fr) auto; }
+    .ma-chead .ma-num:last-child { grid-column: 1 / -1; text-align: start; }
+    .ma-line { padding-inline-start: .45rem; }
+}

@@ -1,10 +1,13 @@
-// Elyashop: the ads that run in Meta (including ads made straight in Ads Manager), read only.
-// Only signed-in store admins may call it. Nothing here creates, changes or pays for an ad.
+// Elyashop: the ads that run in Meta (including ads made straight in Ads Manager).
+// Only signed-in store admins may call it. It never creates an ad and never touches billing.
 // POST { action: "ads", from: "YYYY-MM-DD", to: "YYYY-MM-DD" }
-//   -> { ok, account, totals, ads: [...], siteOrders } : spend, reach, clicks, purchases and messages per ad from Meta,
-//      next to what the store itself saw: site orders that came from each ad and WhatsApp chats opened from it.
+//   -> { ok, account, totals, ads: [...], campaigns: [...], store } : spend, reach, clicks, purchases and messages per ad
+//      and per campaign from Meta, next to what the store itself saw: site orders from each ad and WhatsApp chats opened from it.
+// POST { action: "set", kind: "campaign"|"adset"|"ad", id, status?: "ACTIVE"|"PAUSED", dailyBudget?: number }
+//   -> turns a campaign, ad set or ad on or off, or changes a daily budget (in the account's currency, 5 to 5,000).
+//      Only objects in the store's own ad account. Needs ads_management on the token. The admin asks before each change.
 // Secrets (Supabase > Edge Functions > Secrets), added by the owner:
-//   META_ADS_TOKEN   a token with ads_read for the ad account (a System User token from Business Settings is best)
+//   META_ADS_TOKEN   a token with ads_read (and ads_management to change ads) for the ad account (a System User token is best)
 //   META_AD_ACCOUNT  optional: act_1234567890. Without it the first ad account the token sees is used.
 // With no META_ADS_TOKEN it tries META_CAPI_TOKEN and then WA_ACCESS_TOKEN, in case one of them already has ads_read.
 import { createClient } from "npm:@supabase/supabase-js@2";
@@ -34,6 +37,7 @@ Deno.serve(async (req) => {
   try { body = await req.json(); } catch { return json({ error: "bad json" }, 400); }
   try {
     if (body.action === "ads") return json(await ads(body));
+    if (body.action === "set") return json(await setObj(body));
     return json({ error: "unknown action" }, 400);
   } catch (err) {
     console.log("[meta-ads] error", String(err));
@@ -49,6 +53,15 @@ async function graph(path: string, token: string, params: Record<string, string>
   const res = await fetch(u, { headers: { Authorization: `Bearer ${token}` }, signal: AbortSignal.timeout(20_000) });
   const j = await res.json().catch(() => ({}));
   if (!res.ok || j?.error) throw Object.assign(new Error(j?.error?.message || `Meta ${res.status}`), { code: j?.error?.code });
+  return j;
+}
+async function post(path: string, token: string, params: Record<string, string>) {
+  const res = await fetch(`${GRAPH}/${path}`, {
+    method: "POST", headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/x-www-form-urlencoded" },
+    body: new URLSearchParams(params), signal: AbortSignal.timeout(20_000),
+  });
+  const j = await res.json().catch(() => ({}));
+  if (!res.ok || j?.error) throw Object.assign(new Error(j?.error?.error_user_msg || j?.error?.message || `Meta ${res.status}`), { code: j?.error?.code });
   return j;
 }
 async function all(path: string, token: string, params: Record<string, string>, max = 500) {
@@ -139,33 +152,94 @@ async function ads(b: any) {
   const act = c.account.id as string;
   const time_range = JSON.stringify({ since, until });
   const fields = "spend,impressions,reach,clicks,inline_link_clicks,inline_link_click_ctr,cost_per_inline_link_click,ctr,cpc,actions,action_values";
-  const [adList, ins, tot] = await Promise.all([
+  const [adList, ins, tot, camps, sets, cins] = await Promise.all([
     all(`${act}/ads`, c.token, {
-      fields: "id,name,effective_status,created_time,campaign{name,objective},adset{name},creative{thumbnail_url,image_url,title,body}",
+      fields: "id,name,status,effective_status,created_time,campaign{id,name,objective},adset{id,name},creative{thumbnail_url,image_url,title,body}",
       limit: "100",
     }, 300),
     all(`${act}/insights`, c.token, { level: "ad", time_range, fields: "ad_id," + fields, limit: "200" }, 1000),
     graph(`${act}/insights`, c.token, { time_range, fields }),
+    all(`${act}/campaigns`, c.token, { fields: "id,name,objective,status,effective_status,daily_budget,lifetime_budget,created_time", limit: "100" }, 300),
+    all(`${act}/adsets`, c.token, { fields: "id,name,campaign_id,status,effective_status,daily_budget,lifetime_budget", limit: "200" }, 500),
+    all(`${act}/insights`, c.token, { level: "campaign", time_range, fields: "campaign_id," + fields, limit: "200" }, 500),
   ]);
+  const budget = (v: unknown) => v ? Math.round(Number(v)) / 100 : null;
   const byAd = new Map<string, any>(ins.map((r: any) => [String(r.ad_id), r]));
   const list = adList.map((a: any) => {
     const m = metrics(byAd.get(String(a.id)));
     const s = site.get(String(a.id));
     return {
-      id: String(a.id), name: String(a.name || ""), status: String(a.effective_status || ""), created: a.created_time || null,
-      campaign: a.campaign?.name || "", objective: a.campaign?.objective || "", adset: a.adset?.name || "",
+      id: String(a.id), name: String(a.name || ""), status: String(a.effective_status || ""), on: a.status === "ACTIVE", created: a.created_time || null,
+      campaign: a.campaign?.name || "", campaignId: String(a.campaign?.id || ""), objective: a.campaign?.objective || "",
+      adset: a.adset?.name || "", adsetId: String(a.adset?.id || ""),
       thumb: a.creative?.thumbnail_url || a.creative?.image_url || "", title: a.creative?.title || "", body: String(a.creative?.body || "").slice(0, 300),
       ...m, siteOrders: s?.orders ?? 0, siteRevenue: Math.round(s?.revenue ?? 0), waChats: chats.get(String(a.id))?.size ?? 0,
     };
   }).filter((a: any) => a.spend > 0 || a.impressions > 0 || a.status === "ACTIVE" || a.siteOrders || a.waChats)
     .sort((x: any, y: any) => (y.status === "ACTIVE" ? 1 : 0) - (x.status === "ACTIVE" ? 1 : 0) || y.spend - x.spend);
 
+  // by campaign: on/off, budget and results in one row, with the ad sets that hold the budget
+  const cMetrics = new Map<string, any>(cins.map((r: any) => [String(r.campaign_id), r]));
+  const campaigns = camps.map((cp: any) => {
+    const id = String(cp.id);
+    const mine = list.filter((a: any) => a.campaignId === id);
+    const adsets = sets.filter((x: any) => String(x.campaign_id) === id).map((x: any) => ({
+      id: String(x.id), name: String(x.name || ""), on: x.status === "ACTIVE", status: String(x.effective_status || ""),
+      daily: budget(x.daily_budget), lifetime: budget(x.lifetime_budget),
+    }));
+    return {
+      id, name: String(cp.name || ""), objective: cp.objective || "", on: cp.status === "ACTIVE", status: String(cp.effective_status || ""),
+      created: cp.created_time || null, daily: budget(cp.daily_budget), lifetime: budget(cp.lifetime_budget),
+      budgetOn: cp.daily_budget || cp.lifetime_budget ? "campaign" : "adset", adsets,
+      ...metrics(cMetrics.get(id)),
+      siteOrders: mine.reduce((t: number, a: any) => t + a.siteOrders, 0), siteRevenue: mine.reduce((t: number, a: any) => t + a.siteRevenue, 0),
+      waChats: mine.reduce((t: number, a: any) => t + a.waChats, 0), ads: mine.length,
+    };
+  }).filter((cp: any) => cp.spend > 0 || cp.impressions > 0 || cp.status === "ACTIVE" || cp.ads > 0)
+    .sort((x: any, y: any) => (y.status === "ACTIVE" ? 1 : 0) - (x.status === "ACTIVE" ? 1 : 0) || y.spend - x.spend);
+
   return {
     ok: true,
+    campaigns,
     account: { id: act, name: c.account.name, currency: c.account.currency, timezone: c.account.timezone_name, status: c.account.account_status },
     via: c.tokenName,
     totals: metrics((tot.data ?? [])[0]),
     ads: list,
     store,
   };
+}
+
+// Turn a campaign, ad set or ad on or off, or change a daily budget. Only in the store's own ad account.
+async function setObj(b: any) {
+  const kind = String(b.kind || "");
+  if (!["campaign", "adset", "ad"].includes(kind)) throw new Error("סוג לא מוכר");
+  const id = String(b.id || "");
+  if (!/^\d{6,25}$/.test(id)) throw new Error("מספר לא תקין");
+  const c = await connect();
+  if (!c.account) throw new Error("אין חיבור לחשבון המודעות");
+  const obj = await graph(id, c.token, { fields: kind === "ad" ? "account_id,name,status" : "account_id,name,status,daily_budget,lifetime_budget" });
+  if (`act_${obj.account_id}` !== c.account.id) throw new Error("זה לא בחשבון המודעות של החנות");
+  const params: Record<string, string> = {};
+  if (b.status !== undefined) {
+    if (!["ACTIVE", "PAUSED"].includes(b.status)) throw new Error("מצב לא תקין");
+    params.status = b.status;
+  }
+  if (b.dailyBudget !== undefined) {
+    if (kind === "ad") throw new Error("למודעה אין תקציב משלה");
+    if (!obj.daily_budget) throw new Error(obj.lifetime_budget ? "לזה יש תקציב לכל התקופה, ואותו משנים במנהל המודעות" : "התקציב נמצא ברמה אחרת");
+    const v = Math.round(Number(b.dailyBudget) * 100);
+    if (!(v >= 500 && v <= 500000)) throw new Error("תקציב יומי בין 5 ל-5,000");
+    params.daily_budget = String(v);
+  }
+  if (!Object.keys(params).length) throw new Error("אין מה לשנות");
+  try { await post(id, c.token, params); }
+  catch (e) {
+    const code = (e as any).code;
+    if ([10, 200, 294].includes(Number(code)) || /permission/i.test(String((e as Error).message))) {
+      return { ok: false, permission: true, error: "לאסימון אין הרשאה לשנות מודעות. צריך אסימון עם ads_management" };
+    }
+    throw e;
+  }
+  console.log("[meta-ads] set", kind, id, JSON.stringify(params), "was", obj.status, obj.daily_budget ?? "");
+  return { ok: true, kind, id, ...params };
 }
