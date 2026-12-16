@@ -77,6 +77,13 @@
     window.ElyaDB = db;
     window.ElyaToast = (m, e) => toast(m, e);
     window.ElyaHasChat = p => S.convs.some(c => c.phone === p);
+    // לקובץ inbox-shop.js (קטלוג, סל, התייעצות, שבת)
+    window.ElyaInbox = {
+        db, toast, fnError: (e, d) => fnError(e, d), state: S,
+        reload: async () => { await loadAll(); if (S.open) await loadChat(S.open, true); },
+        rerender: () => { if (!$('#list-view').hidden) renderList(); }
+    };
+    const shop = window.ElyaShop || null;
 
     // ---------- התחברות ----------
     async function boot() {
@@ -90,6 +97,7 @@
         $('#me').textContent = session.user.email;
         $('#login').hidden = true;
         await Promise.all([loadLabels(), loadAll(), loadBot(), loadSiteChat(), setupPush()]);
+        if (shop && !boot._shop) { boot._shop = true; shop.init(); }
         route();
         clearInterval(S.timer);
         S.timer = setInterval(() => { if (!document.hidden) refresh(); }, 8000);
@@ -140,6 +148,7 @@
         $('#bot-enabled').checked = on;
         $('#bot-pill').textContent = on ? '🤖 הבוט פעיל' : '⏸️ הבוט כבוי';
         $('#bot-pill').className = 'bot-pill' + (on ? '' : ' off');
+        if (shop) shop.settings(S.bot);
     }
     async function refresh() {
         await loadAll();
@@ -158,7 +167,8 @@
     function renderChips() {
         const pool = S.convs.filter(c => !c.archived);
         const un = pool.filter(isUnread).length;
-        const chips = [['', 'הכול'], ['unread', 'לא נקראו' + (un ? ' ' + un : '')], ['star', 'מועדפים'], ['wait', 'ממתינים לך']]
+        const sp = shop ? shop.shabPhones() : new Set();
+        const chips = [['', 'הכול'], ['unread', 'לא נקראו' + (un ? ' ' + un : '')], ['star', 'מועדפים'], ['wait', 'ממתינים לך'], ...(sp.size ? [['shab', '🕯️ כתבו בשבת ' + sp.size]] : [])]
             .map(([f, l]) => `<button data-f="${f}" class="${S.filter === f ? 'on' : ''}">${esc(l)}</button>`);
         for (const l of S.labels) chips.push(`<button data-f="L:${esc(l.id)}" class="${S.filter === 'L:' + l.id ? 'on' : ''}"><i style="background:${esc(l.color)}"></i>${esc(l.name)}</button>`);
         chips.push('<button data-f="+" class="add" aria-label="ניהול תוויות">+</button>');
@@ -177,6 +187,7 @@
                 if (S.filter === 'unread' && !isUnread(c)) return false;
                 if (S.filter === 'star' && !c.starred) return false;
                 if (S.filter === 'wait' && !waiting(c)) return false;
+                if (S.filter === 'shab' && !(shop && shop.shabPhones().has(c.phone))) return false;
                 if (S.filter.startsWith('L:') && !(c.labels || []).includes(S.filter.slice(2))) return false;
             }
             if (q && !(`${c.name || ''} ${c.phone} ${prettyPhone(c.phone)} ${labelsOf(c).map(l => l.name).join(' ')}`.toLowerCase().includes(q))) return false;
@@ -472,6 +483,7 @@
         $('#reply').disabled = !can;
         $('#reply').placeholder = isWeb(c) ? 'התשובה תופיע ללקוח בצ\'אט באתר' : can ? (p ? 'הודעה' : 'הודעה (הבוט ישתוק בשיחה הזו)') : 'עברו 24 שעות מההודעה האחרונה של הלקוח. אפשר לכתוב לו רק מוואטסאפ.';
         $('#composer .send').disabled = !can;
+        if (shop) shop.chat();
     }
     function renderChatLabels() {
         const c = S.conv; if (!c) return;
@@ -537,7 +549,8 @@
         box.innerHTML = `<h2>ביצועים <small id="range-label"></small></h2>
             <div class="chips range-chips" id="range-chips">${RANGES.map(([k, l]) => `<button type="button" data-range="${k}" class="${r.k === k ? 'on' : ''}">${l}</button>`).join('')}</div>
             <div class="range-custom" id="range-custom" ${r.k === 'custom' ? '' : 'hidden'}><label>מ-<input type="date" id="range-from" value="${esc(r.from || '')}"></label><label>עד<input type="date" id="range-to" value="${esc(r.to || '')}"></label></div>
-            <div class="stats" id="stats">${['שיחות חדשות', 'הודעות מלקוחות', 'תשובות של הבוט', 'סלים שהבוט בנה', 'הזמנות מווטסאפ', 'הכנסות מווטסאפ'].map(t => `<div class="stat"><b>…</b><span>${t}</span></div>`).join('')}</div>
+            <div class="stats" id="stats">${['שיחות חדשות', 'הודעות מלקוחות', 'תשובות של הבוט', 'סלים שנבנו', 'הזמנות מווטסאפ', 'הכנסות מווטסאפ'].map(t => `<div class="stat"><b>…</b><span>${t}</span></div>`).join('')}</div>
+            <div id="shop-slot"></div>
             <h2>העסק</h2>
             <div class="tool-list">
                 ${tool('', '🏪', 'פרופיל העסק', 'תמונה, תיאור, כתובת, אתר. מתעדכן בווטסאפ', 'data-tool="profile"')}
@@ -550,7 +563,8 @@
                 ${tool('#crm/msgs', '📨', 'רשימת תפוצה', 'הודעה לכמה לקוחות, אחד-אחד, לפי חוק הספאם')}
                 ${tool('admin#orders', '📦', 'הזמנות', 'כל ההזמנות בניהול החנות', 'target="_blank" rel="noopener"')}
             </div>
-            <p class="empty small" style="padding:1.2rem .5rem">סטטוס וקטלוג של ווטסאפ לא זמינים לבוט: Meta לא פתחה אותם לחיבור הזה. במקום הקטלוג, הבוט שולח כרטיסי מוצר מהאתר.</p>`;
+            <p class="empty small" style="padding:1.2rem .5rem">הקטלוג של ווטסאפ לא זמין לחיבור הזה, אז הקטלוג כאן בנוי מהמוצרים באתר: בצ'אט, בכפתור + .</p>`;
+        if (shop) shop.tools($('#shop-slot'));
         loadStats();
     }
     // טווח התאריכים של הביצועים (לפי השעון של הטלפון)
@@ -580,6 +594,7 @@
         const r = store.get('elya-range', { k: '7d' });
         const [from, to, label] = rangeOf(r);
         $('#range-label').textContent = label;
+        if (shop) shop.range(from, to, label);
         $$('#stats .stat b').forEach(b => { b.textContent = '…'; });
         const since = from.toISOString(), until = to.toISOString(), seq = ++statsSeq;
         const n = q => q.gte('created_at', since).lt('created_at', until);

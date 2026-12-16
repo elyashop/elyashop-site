@@ -279,3 +279,60 @@ body.tabs .tabbed .convs { padding-bottom: .5rem; }
 .pu-form summary { cursor: pointer; color: var(--accent); font-weight: 600; padding: .3rem 0; }
 .pu-form .row2 { display: grid; grid-template-columns: 1fr 1fr; gap: .5rem; }
 #crm-q { width: 100%; border: 0; background: var(--soft); border-radius: 24px; padding: .62rem 1rem; outline: none; color: var(--ink); }
+
+/* מכירה מתוך הצ'אט: + , קטלוג, סל, התייעצות */
+.attach { width: 46px; height: 46px; border-radius: 50%; border: 0; background: transparent; color: var(--muted); display: grid; place-items: center; flex: none; }
+.attach:active { background: var(--press); }
+.cart-fab { position: absolute; left: 14px; bottom: calc(76px + var(--safe-b)); width: 52px; height: 52px; border-radius: 50%; border: 0; background: var(--card); color: var(--ink); box-shadow: 0 2px 8px rgba(0,0,0,.25); display: grid; place-items: center; z-index: 3; }
+.cart-fab i { position: absolute; top: -4px; right: -4px; min-width: 22px; height: 22px; padding: 0 5px; border-radius: 99px; background: var(--badge); color: var(--badge-ink); font: 700 .8rem/22px Assistant, sans-serif; font-style: normal; }
+.att-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: .9rem .5rem; padding: .8rem 0 .6rem; }
+.att-grid button { display: grid; justify-items: center; gap: .4rem; border: 0; background: transparent; font-size: .9rem; color: var(--muted); font-weight: 600; }
+.att-grid button span { width: 58px; height: 58px; border-radius: 18px; display: grid; place-items: center; font-size: 1.6rem; background: color-mix(in srgb, var(--c) 16%, transparent); border: 1px solid color-mix(in srgb, var(--c) 30%, transparent); }
+.att-grid button:disabled { opacity: .4; }
+.shop-warn { background: var(--wait-s); color: var(--wait); border-radius: 12px; padding: .6rem .8rem; font-size: .9rem; margin: .5rem 0; }
+.shop-field { width: 100%; border: 1px solid var(--line); border-radius: 12px; background: var(--field); padding: .6rem .75rem; resize: vertical; line-height: 1.4; outline: none; margin: .3rem 0; }
+.shop-field:focus { border-color: var(--accent); }
+.shop-foot { display: flex; gap: .5rem; justify-content: flex-end; padding: .5rem 0 .2rem; }
+.sheet-card.cat .shop-foot, .sheet-card.cart .shop-foot { position: sticky; bottom: calc(-1.2rem - var(--safe-b)); background: var(--card); padding: .6rem 0 calc(.6rem + var(--safe-b)); margin-bottom: calc(-1.2rem - var(--safe-b)); border-top: 1px solid var(--line); }
+.shop-foot button, #shop-tools .wide, .teach button { border: 1px solid var(--line); background: var(--soft); border-radius: 99px; padding: .55rem 1.1rem; font-weight: 700; }
+.shop-foot button.primary, #shop-tools .primary { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); }
+.shop-foot button:disabled, #shop-tools button:disabled { opacity: .5; }
+.shop-foot .primary { flex: 1; }
+.cat-search { margin: .4rem 0; }
+.cat-chips { margin: .2rem 0 .5rem; }
+.cat-list { display: grid; gap: .1rem; }
+.cat-item, .cart-line, .ad-row { display: flex; align-items: center; gap: .7rem; padding: .55rem 0; border-bottom: 1px solid var(--line); }
+.cat-item.sel { background: color-mix(in srgb, var(--accent) 8%, transparent); }
+.cat-pick { position: relative; width: 58px; height: 58px; border: 0; padding: 0; border-radius: 10px; overflow: hidden; background: #fff; flex: none; display: grid; place-items: center; }
+.cat-pick img, .cart-line img { width: 100%; height: 100%; object-fit: cover; }
+.cat-pick i { position: absolute; top: 4px; right: 4px; width: 22px; height: 22px; border-radius: 50%; border: 2px solid #fff; background: rgba(0,0,0,.25); color: #fff; font: 700 .8rem/18px sans-serif; text-align: center; font-style: normal; }
+.cat-item.sel .cat-pick i { background: var(--accent); }
+.cart-line img, .cart-line .noimg { width: 52px; height: 52px; border-radius: 10px; flex: none; background: #fff; }
+.noimg { display: grid; place-items: center; font-size: 1.4rem; }
+.cat-mid { flex: 1; min-width: 0; display: grid; gap: .1rem; }
+.cat-mid b { font-size: .95rem; line-height: 1.25; }
+.cat-mid small { color: var(--muted); font-size: .85rem; }
+.cat-vars { display: flex; flex-wrap: wrap; gap: .35rem; margin-top: .35rem; }
+.cat-vars button { border: 1px solid var(--accent); color: var(--accent); background: transparent; border-radius: 99px; padding: .25rem .65rem; font-size: .82rem; font-weight: 600; }
+.cat-add { border: 1px solid var(--accent); color: var(--accent); background: transparent; border-radius: 99px; padding: .35rem .8rem; font-weight: 700; font-size: .85rem; flex: none; }
+.cat-add.in { background: var(--sel); color: var(--sel-ink); border-color: transparent; }
+.qty { display: flex; align-items: center; gap: .2rem; background: var(--soft); border-radius: 99px; padding: .15rem; flex: none; }
+.qty button { width: 32px; height: 32px; border-radius: 50%; border: 0; background: var(--card); font-weight: 700; font-size: 1rem; }
+.qty span { min-width: 1.6rem; text-align: center; font-weight: 700; }
+.cart-total { display: flex; justify-content: space-between; align-items: center; padding: .8rem 0 .2rem; font-weight: 600; }
+.cart-total b { font-size: 1.3rem; }
+.as-note { background: var(--hint); border: 1px solid var(--hint-line); border-radius: 12px; padding: .6rem .8rem; margin: .6rem 0; font-size: .92rem; line-height: 1.45; }
+.soft-box { background: var(--soft); border-radius: 14px; padding: .6rem .9rem; }
+.soft-box .ad-row:last-child { border-bottom: 0; }
+.ad-row a { color: var(--link); font-size: .85rem; text-decoration: none; flex: none; }
+#shop-tools .wide { width: 100%; margin: .3rem 0 .4rem; }
+#shop-tools h3 { font-size: .85rem; color: var(--muted); margin: .9rem 0 .35rem; }
+.ins-row { display: grid; grid-template-columns: 1fr 70px 1.8rem; align-items: center; gap: .5rem; padding: .25rem 0; font-size: .9rem; }
+.ins-row i { height: 8px; border-radius: 99px; background: linear-gradient(to left, var(--accent) var(--w), var(--line) var(--w)); }
+.ins-row b { text-align: end; }
+.ins-list { margin: 0; padding-inline-start: 1.1rem; font-size: .9rem; line-height: 1.5; }
+.teach { background: var(--card); border-radius: 12px; padding: .6rem .7rem; margin: .4rem 0; }
+.teach b { font-size: .92rem; }
+.teach button { font-size: .85rem; padding: .35rem .9rem; }
+.cat-search { padding-block: .55rem; }
+.cat-search input { flex: 1; border: 0; background: transparent; outline: none; min-width: 0; padding: 0; -webkit-appearance: none; appearance: none; }
