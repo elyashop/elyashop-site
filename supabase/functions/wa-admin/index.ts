@@ -2,6 +2,8 @@
 // POST { action: "send", phone, text }            -> sends a WhatsApp reply as the store and pauses the bot in that chat
 // POST { action: "simulate", messages: [{from:"customer"|"bot", text}], phone? } -> the reply the WhatsApp bot would give (nothing is sent)
 // POST { action: "marketing", goal, channels, productIds, tone, notes } -> ad / post / broadcast drafts from the store's data
+// POST { action: "profile_get" }                   -> the number's WhatsApp business profile and display name
+// POST { action: "profile_set", profile, photo? }  -> updates the business profile (photo: base64 JPEG, optional)
 import { createClient } from "npm:@supabase/supabase-js@2";
 import { buildSystemPrompt, callGemini, DEFAULT_CONFIG, parseModelJson, toGeminiContents, type BotConfig, type HistoryRow } from "./logic.ts";
 
@@ -40,6 +42,8 @@ Deno.serve(async (req) => {
     if (body.action === "send") return json(await sendReply(String(body.phone ?? ""), String(body.text ?? "")));
     if (body.action === "marketing") return json(await marketing(body));
     if (body.action === "simulate") return json(await simulate(body));
+    if (body.action === "profile_get") return json(await profileGet());
+    if (body.action === "profile_set") return json(await profileSet(body));
     return json({ error: "unknown action" }, 400);
   } catch (err) {
     console.log("[wa-admin] error", String(err));
@@ -205,4 +209,62 @@ async function simulate(b: any) {
   }
   if (cfg.handoffMessage) return { reply: cfg.handoffMessage, handoff: true, reason: /high demand|overloaded|UNAVAILABLE|503|quota|RESOURCE_EXHAUSTED|429/i.test(lastErr) ? 'ה-AI של גוגל היה עמוס גם אחרי כמה ניסיונות. זו ההודעה שהלקוח היה מקבל.' : `ה-AI לא ענה (${lastErr}). זו ההודעה שהלקוח היה מקבל.`, model: "" };
   throw new Error(lastErr);
+}
+
+// ---------- WhatsApp business profile ----------
+const PROFILE_FIELDS = "about,address,description,email,profile_picture_url,websites,vertical";
+const VERTICALS = ["UNDEFINED", "OTHER", "AUTO", "BEAUTY", "APPAREL", "EDU", "ENTERTAIN", "EVENT_PLAN", "FINANCE", "GROCERY", "GOVT", "HOTEL", "HEALTH", "NONPROFIT", "PROF_SERVICES", "RETAIL", "TRAVEL", "RESTAURANT"];
+const graphGet = async (path: string) => {
+  const r = await fetch(`${GRAPH}/${path}`, { headers: { Authorization: `Bearer ${env("WA_ACCESS_TOKEN")}` }, signal: AbortSignal.timeout(15_000) });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok || j?.error) throw new Error(j?.error?.message ?? `Meta החזירה שגיאה (${r.status})`);
+  return j;
+};
+
+async function profileGet() {
+  const id = env("WA_PHONE_NUMBER_ID");
+  const [p, n] = await Promise.all([
+    graphGet(`${id}/whatsapp_business_profile?fields=${PROFILE_FIELDS}`),
+    graphGet(`${id}?fields=verified_name,name_status,display_phone_number,quality_rating`).catch(() => ({})),
+  ]);
+  return { profile: p?.data?.[0] ?? {}, number: n };
+}
+
+async function profileSet(b: any) {
+  const p = b.profile ?? {};
+  const cut = (v: unknown, n: number) => String(v ?? "").trim().slice(0, n);
+  const out: Record<string, unknown> = { messaging_product: "whatsapp" };
+  if ("about" in p) out.about = cut(p.about, 139);
+  if ("description" in p) out.description = cut(p.description, 512);
+  if ("address" in p) out.address = cut(p.address, 256);
+  if ("email" in p) out.email = cut(p.email, 128);
+  if (Array.isArray(p.websites)) out.websites = p.websites.map((w: unknown) => cut(w, 256)).filter((w: string) => /^https?:\/\//.test(w)).slice(0, 2);
+  if ("vertical" in p && VERTICALS.includes(String(p.vertical))) out.vertical = String(p.vertical);
+  if (out.about === "") delete out.about; // WhatsApp requires at least one character in "about"
+  if (typeof b.photo === "string" && b.photo) out.profile_picture_handle = await uploadPhoto(b.photo);
+  const r = await fetch(`${GRAPH}/${env("WA_PHONE_NUMBER_ID")}/whatsapp_business_profile`, {
+    method: "POST", signal: AbortSignal.timeout(20_000),
+    headers: { Authorization: `Bearer ${env("WA_ACCESS_TOKEN")}`, "Content-Type": "application/json" },
+    body: JSON.stringify(out),
+  });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok || j?.error) throw new Error(j?.error?.error_user_msg ?? j?.error?.message ?? "העדכון נכשל");
+  return await profileGet();
+}
+
+// Meta's resumable upload: open a session on the app, send the bytes, get a handle for the profile picture.
+async function uploadPhoto(b64: string) {
+  const bytes = Uint8Array.from(atob(b64.replace(/^data:[^,]+,/, "")), (c) => c.charCodeAt(0));
+  if (bytes.length > 5 * 1024 * 1024) throw new Error("התמונה גדולה מדי (עד 5MB)");
+  const app = await graphGet("app");
+  const token = env("WA_ACCESS_TOKEN");
+  const s = await fetch(`${GRAPH}/${app.id}/uploads?file_name=profile.jpg&file_length=${bytes.length}&file_type=image/jpeg`, {
+    method: "POST", headers: { Authorization: `Bearer ${token}` }, signal: AbortSignal.timeout(15_000),
+  }).then((r) => r.json());
+  if (!s?.id) throw new Error(s?.error?.message ?? "העלאת התמונה נכשלה");
+  const u = await fetch(`${GRAPH}/${s.id}`, {
+    method: "POST", headers: { Authorization: `OAuth ${token}`, file_offset: "0" }, body: bytes, signal: AbortSignal.timeout(30_000),
+  }).then((r) => r.json());
+  if (!u?.h) throw new Error(u?.error?.message ?? "העלאת התמונה נכשלה");
+  return u.h as string;
 }

@@ -14,7 +14,7 @@
     const installed = () => window.matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
     const pushSupported = 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
 
-    const S = { convs: [], last: {}, filter: '', q: '', open: null, msgs: [], bot: {}, reg: null, sub: null, row: null, installEvt: null, timer: null, sending: false };
+    const S = { convs: [], last: {}, counts: {}, labels: [], arch: false, filter: '', q: '', open: null, msgs: [], bot: {}, reg: null, sub: null, row: null, installEvt: null, timer: null, sending: false };
 
     // ---------- כללי ----------
     function toast(msg, isErr) {
@@ -65,10 +65,13 @@
     }
     const paused = c => c.mode === 'human' && c.human_until && new Date(c.human_until) > new Date();
     const seen = () => store.get('elya-seen', {});
-    const isUnread = c => {
-        const l = S.last[c.phone];
-        return l && l.direction === 'in' && (!seen()[c.phone] || new Date(l.created_at) > new Date(seen()[c.phone]));
-    };
+    const marked = () => store.get('elya-unread', {});
+    const isUnread = c => !!(S.counts[c.phone] || marked()[c.phone]);
+    const labelsOf = c => (c.labels || []).map(id => S.labels.find(l => l.id === id)).filter(Boolean);
+    const lblHtml = l => `<span class="lbl" style="--c:${esc(l.color)}">${esc(l.name)}</span>`;
+    const PALETTE = ['#53BDEB', '#7F66FF', '#FA6533', '#8696A0', '#027EB5', '#25D366', '#F15C6D', '#FFBC38', '#A5B337', '#DE5C89', '#00A884', '#C79ECC'];
+    function setMarked(phone, on) { const m = marked(); if (on) m[phone] = true; else delete m[phone]; store.set('elya-unread', m); }
+    function markSeen(phone) { const s = seen(); s[phone] = new Date().toISOString(); store.set('elya-seen', s); setMarked(phone, false); S.counts[phone] = 0; }
     const fnError = async (error, data) => error ? ((await error.context?.json?.().catch(() => null))?.error || error.message) : data?.error;
 
     window.ElyaDB = db;
@@ -86,7 +89,7 @@
         if (isAdmin !== true) { await db.auth.signOut(); return showLogin('המשתמש הזה אינו מנהל בחנות.'); }
         $('#me').textContent = session.user.email;
         $('#login').hidden = true;
-        await Promise.all([loadAll(), loadBot(), loadSiteChat(), setupPush()]);
+        await Promise.all([loadLabels(), loadAll(), loadBot(), loadSiteChat(), setupPush()]);
         route();
         clearInterval(S.timer);
         S.timer = setInterval(() => { if (!document.hidden) refresh(); }, 8000);
@@ -114,12 +117,21 @@
             db.from('wa_messages').select('phone,direction,body,created_at,meta').order('id', { ascending: false }).limit(600)
         ]);
         if (error) { toast('טעינת השיחות נכשלה', true); return; }
-        const last = {};
-        for (const m of recent || []) if (!last[m.phone]) last[m.phone] = m;
-        S.last = last;
+        // הודעות שלא נקראו: מהלקוח, אחרי הפעם האחרונה שפתחת את השיחה ואחרי התשובה האחרונה שלך
+        const last = {}, counts = {}, sn = seen(), replied = {};
+        for (const m of recent || []) {
+            if (!last[m.phone]) last[m.phone] = m;
+            if (m.direction === 'out_owner') replied[m.phone] = true;
+            if (m.direction === 'in' && !replied[m.phone] && (!sn[m.phone] || new Date(m.created_at) > new Date(sn[m.phone]))) counts[m.phone] = (counts[m.phone] || 0) + 1;
+        }
+        S.last = last; S.counts = counts;
         S.convs = (convs || []).sort((a, b) => new Date(last[b.phone]?.created_at || b.updated_at) - new Date(last[a.phone]?.created_at || a.updated_at));
-        renderList();
+        if (!$('#list-view').hidden) renderList();
         updateBadge();
+    }
+    async function loadLabels() {
+        const { data } = await db.from('site_config').select('value').eq('key', 'wa_labels').maybeSingle();
+        S.labels = Array.isArray(data?.value) ? data.value : [];
     }
     async function loadBot() {
         const { data } = await db.from('site_config').select('value').eq('key', 'whatsapp_bot').maybeSingle();
@@ -135,66 +147,243 @@
     }
 
     function updateBadge() {
-        const n = S.convs.filter(isUnread).length;
+        const n = S.convs.filter(c => !c.archived && isUnread(c)).length;
+        const tb = $('#tab-badge'); tb.hidden = !n; tb.textContent = n > 99 ? '99+' : n;
         try { if (navigator.setAppBadge) n ? navigator.setAppBadge(n) : navigator.clearAppBadge(); } catch { /* ignore */ }
         document.title = n ? `(${n}) Elyashop צ'אטים` : "Elyashop צ'אטים";
     }
 
     // ---------- רשימה ----------
+    const waiting = c => paused(c) || (isWeb(c) && c.handoff_reason);
+    function renderChips() {
+        const pool = S.convs.filter(c => !c.archived);
+        const un = pool.filter(isUnread).length;
+        const chips = [['', 'הכול'], ['unread', 'לא נקראו' + (un ? ' ' + un : '')], ['star', 'מועדפים'], ['wait', 'ממתינים לך']]
+            .map(([f, l]) => `<button data-f="${f}" class="${S.filter === f ? 'on' : ''}">${esc(l)}</button>`);
+        for (const l of S.labels) chips.push(`<button data-f="L:${esc(l.id)}" class="${S.filter === 'L:' + l.id ? 'on' : ''}"><i style="background:${esc(l.color)}"></i>${esc(l.name)}</button>`);
+        chips.push('<button data-f="+" class="add" aria-label="ניהול תוויות">+</button>');
+        $('#filters').innerHTML = chips.join('');
+    }
     function renderList() {
+        $('#list-title').textContent = S.arch ? 'בארכיון' : "צ'אטים";
+        $('#arch-back').hidden = !S.arch;
+        $('#bot-pill').hidden = S.arch;
+        $('#filters').hidden = S.arch;
+        if (!S.arch) renderChips();
         const q = S.q.trim().toLowerCase();
         const rows = S.convs.filter(c => {
-            if (S.filter === 'wait' && !(paused(c) || (isWeb(c) && c.handoff_reason))) return false;
-            if (S.filter === 'bot' && paused(c)) return false;
-            if (q && !(`${c.name || ''} ${c.phone} ${prettyPhone(c.phone)}`.toLowerCase().includes(q))) return false;
+            if (!!c.archived !== S.arch) return false;
+            if (!S.arch) {
+                if (S.filter === 'unread' && !isUnread(c)) return false;
+                if (S.filter === 'star' && !c.starred) return false;
+                if (S.filter === 'wait' && !waiting(c)) return false;
+                if (S.filter.startsWith('L:') && !(c.labels || []).includes(S.filter.slice(2))) return false;
+            }
+            if (q && !(`${c.name || ''} ${c.phone} ${prettyPhone(c.phone)} ${labelsOf(c).map(l => l.name).join(' ')}`.toLowerCase().includes(q))) return false;
             return true;
         });
         const ul = $('#convs');
+        const archived = S.convs.filter(c => c.archived);
+        const archUn = archived.filter(isUnread).length;
+        const archRow = !S.arch && archived.length && !q && !S.filter
+            ? `<li class="arch-row"><button data-arch="1"><span class="avatar"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><rect x="3" y="4" width="18" height="5" rx="1"/><path d="M5 9v10h14V9M10 13h4"/></svg></span><span class="mid"><span class="line1"><b>בארכיון</b><span class="count">${archUn || archived.length}</span></span></span></button></li>` : '';
         if (!rows.length) {
-            ul.innerHTML = `<li class="empty">${S.convs.length ? 'אין שיחות שמתאימות' : 'עוד אין שיחות. כשלקוח יכתוב לוואטסאפ של החנות, השיחה תופיע כאן.'}</li>`;
+            const why = S.arch ? 'אין שיחות בארכיון' : !S.convs.length ? 'עוד אין שיחות. כשלקוח יכתוב לוואטסאפ של החנות, השיחה תופיע כאן.'
+                : S.filter === 'unread' ? 'אין הודעות שלא נקראו' : S.filter === 'star' ? 'עוד אין מועדפים. לחיצה ארוכה על שיחה ← מועדפים.'
+                : S.filter.startsWith('L:') ? 'אין שיחות עם התווית הזו. לחיצה ארוכה על שיחה ← תוויות.' : 'אין שיחות שמתאימות';
+            ul.innerHTML = archRow + `<li class="empty">${esc(why)}</li>`;
             return;
         }
-        ul.innerHTML = rows.map(c => {
+        ul.innerHTML = archRow + rows.map(c => {
             const l = S.last[c.phone];
-            const who = !l ? '' : l.direction === 'out_bot' ? '🤖 ' : l.direction === 'out_owner' ? 'אתה: ' : '';
+            const out = l && l.direction !== 'in';
+            const who = !l ? '' : l.direction === 'out_bot' ? '🤖 ' : '';
             const failed = l && l.meta && (l.meta.send_error || l.meta.status === 'failed');
-            const unread = isUnread(c);
+            const unread = isUnread(c), n = S.counts[c.phone] || 0;
             const tag = isWeb(c) ? (c.handoff_reason ? '<span class="tag wait">ממתין לך</span>' : '<span class="tag web">אתר</span>') : paused(c) ? (c.handoff_reason ? '<span class="tag wait">ממתין לך</span>' : '<span class="tag you">אתה עונה</span>') : '';
+            const lbls = labelsOf(c);
             return `<li><button data-phone="${esc(c.phone)}" class="${unread ? 'unread' : ''}">
                 <span class="avatar">${initials(c)}</span>
                 <span class="mid"><span class="line1"><b>${esc(nameOf(c))}</b><time>${esc(shortTime(l?.created_at || c.updated_at))}</time></span>
-                <span class="line2"><span class="prev">${failed ? '⚠️ ' : ''}${esc(who)}${esc(l?.body || '')}</span>${tag}${unread ? '<i class="dot"></i>' : ''}</span></span>
+                <span class="line2"><span class="prev">${failed ? '⚠️ ' : out ? '<span class="tick">✓✓</span> ' : ''}${esc(who)}${esc(l?.body || '')}</span>${tag}${c.starred ? '<span class="star">★</span>' : ''}${unread ? `<i class="cnt${n ? '' : ' dot'}">${n ? (n > 99 ? '99+' : n) : ''}</i>` : ''}</span>
+                ${lbls.length ? `<span class="lbls">${lbls.map(lblHtml).join('')}</span>` : ''}</span>
             </button></li>`;
         }).join('');
     }
+    // לחיצה ארוכה (או קליק ימני) על שיחה פותחת את תפריט הפעולות
+    let hold = null, heldAt = 0;
+    const justHeld = () => Date.now() - heldAt < 900;
+    $('#convs').addEventListener('pointerdown', e => {
+        heldAt = 0;
+        const b = e.target.closest('[data-phone]'); if (!b || e.button > 0) return;
+        clearTimeout(hold?.t);
+        hold = { x: e.clientX, y: e.clientY, t: setTimeout(() => { hold = null; heldAt = Date.now(); b.classList.add('held'); try { navigator.vibrate?.(15); } catch { /* ignore */ } openActions(b.dataset.phone); setTimeout(() => b.classList.remove('held'), 300); }, 480) };
+    });
+    const cancelHold = e => { if (hold && (!e || e.type !== 'pointermove' || Math.hypot(e.clientX - hold.x, e.clientY - hold.y) > 10)) { clearTimeout(hold.t); hold = null; } };
+    ['pointerup', 'pointercancel', 'pointermove'].forEach(t => $('#convs').addEventListener(t, cancelHold));
+    $('#convs').addEventListener('scroll', () => cancelHold(), { passive: true });
+    $('#convs').addEventListener('contextmenu', e => {
+        const b = e.target.closest('[data-phone]'); if (!b) return;
+        e.preventDefault();
+        cancelHold();
+        if (!justHeld()) { heldAt = Date.now(); openActions(b.dataset.phone); }
+    });
     $('#convs').addEventListener('click', e => {
+        if (justHeld()) { e.preventDefault(); return; }
+        if (e.target.closest('[data-arch]')) { location.hash = 'archive'; return; }
         const b = e.target.closest('[data-phone]');
         if (b) location.hash = encodeURIComponent(b.dataset.phone);
     });
     $('#search').addEventListener('input', e => { S.q = e.target.value; renderList(); });
     $('#filters').addEventListener('click', e => {
         const b = e.target.closest('[data-f]'); if (!b) return;
-        S.filter = b.dataset.f;
-        $$('#filters button').forEach(x => x.classList.toggle('on', x === b));
+        if (b.dataset.f === '+') { openLabelManager(); return; }
+        S.filter = S.filter === b.dataset.f && b.dataset.f ? '' : b.dataset.f;
         renderList();
+        if (S.filter) b.scrollIntoView({ inline: 'nearest', block: 'nearest' });
+    });
+    $('#arch-back').addEventListener('click', () => { location.hash = ''; });
+
+    // ---------- פעולות על שיחה ----------
+    const convOf = phone => S.convs.find(c => c.phone === phone) || (S.conv && S.conv.phone === phone ? S.conv : null);
+    let sheetAt = 0;
+    function openSheetEl(id, html) { $(id + ' .sheet-card').innerHTML = html; $(id).hidden = false; sheetAt = Date.now(); }
+    function closeSheetEl(id) { $(id).hidden = true; }
+    // אחרי לחיצה ארוכה הטלפון שולח "קליק" כשמרימים את האצבע: לא לסגור את התפריט בגללו
+    ['#act-sheet', '#profile-sheet'].forEach(id => $(id).addEventListener('click', e => { if ((e.target.id === id.slice(1) && Date.now() - sheetAt > 700) || e.target.closest('[data-close]')) closeSheetEl(id); }));
+    function openActions(phone) {
+        const c = convOf(phone); if (!c) return;
+        const unread = isUnread(c);
+        openSheetEl('#act-sheet', `<div class="act-title"><span class="avatar">${initials(c)}</span><b>${esc(nameOf(c))}</b><button class="icon" data-close aria-label="סגירה">✕</button></div>
+            <button class="act" data-act="star"><span class="ai">${c.starred ? '☆' : '⭐'}</span>${c.starred ? 'הסר מהמועדפים' : 'הוסף למועדפים'}</button>
+            <button class="act" data-act="labels"><span class="ai">🏷️</span>תוויות${labelsOf(c).length ? ` <span class="lbls">${labelsOf(c).map(lblHtml).join('')}</span>` : ''}</button>
+            <button class="act" data-act="arch"><span class="ai">🗄️</span>${c.archived ? 'הוצא מהארכיון' : 'העבר לארכיון'}</button>
+            ${S.open === phone ? '' : `<button class="act" data-act="read"><span class="ai">${unread ? '✓' : '●'}</span>${unread ? 'סמן כנקרא' : 'סמן כלא נקרא'}</button>`}`);
+        $('#act-card').dataset.phone = phone;
+    }
+    async function patchConv(phone, patch, okMsg) {
+        const c = convOf(phone);
+        const before = {}; for (const k in patch) before[k] = c[k];
+        Object.assign(c, patch);
+        renderList(); if (S.open === phone) renderChatLabels();
+        const { error } = await db.from('wa_conversations').update(patch).eq('phone', phone);
+        if (error) { Object.assign(c, before); renderList(); if (S.open === phone) renderChatLabels(); toast('השמירה נכשלה', true); return false; }
+        if (okMsg) toast(okMsg);
+        return true;
+    }
+    $('#act-sheet').addEventListener('click', async e => {
+        const b = e.target.closest('[data-act]'); if (!b) return;
+        const phone = $('#act-card').dataset.phone, c = convOf(phone); if (!c) return;
+        const act = b.dataset.act;
+        if (act === 'labels') { openLabelPicker(phone); return; }
+        if (act === 'manage') { openLabelManager(); return; }
+        closeSheetEl('#act-sheet');
+        if (act === 'star') { const st = !c.starred; await patchConv(phone, { starred: st }, st ? 'נוסף למועדפים' : 'הוסר מהמועדפים'); }
+        else if (act === 'arch') {
+            const toArch = !c.archived;
+            if (await patchConv(phone, { archived: toArch }, toArch ? 'השיחה עברה לארכיון' : 'השיחה חזרה לצ\'אטים') && toArch && S.open === phone) location.hash = '';
+        } else if (act === 'read') {
+            if (isUnread(c)) markSeen(phone); else setMarked(phone, true);
+            renderList(); updateBadge();
+        }
+    });
+    function openLabelPicker(phone) {
+        const c = convOf(phone);
+        const on = new Set(c.labels || []);
+        openSheetEl('#act-sheet', `<div class="sheet-head"><h2>תוויות</h2><button class="icon" data-close aria-label="סגירה">✕</button></div>
+            <p class="muted small" style="margin:.2rem 0 .4rem">${esc(nameOf(c))}</p>
+            ${S.labels.length ? S.labels.map(l => `<label class="lab-pick"><span class="sw" style="--c:${esc(l.color)}">🏷️</span><span>${esc(l.name)}</span><input type="checkbox" data-lab="${esc(l.id)}" ${on.has(l.id) ? 'checked' : ''}></label>`).join('') : '<p class="muted">עוד אין תוויות.</p>'}
+            <button class="act" data-act="manage"><span class="ai">＋</span>תווית חדשה / עריכת תוויות</button>`);
+        $('#act-card').dataset.phone = phone;
+    }
+    $('#act-sheet').addEventListener('change', async e => {
+        const i = e.target.closest('[data-lab]'); if (!i) return;
+        const phone = $('#act-card').dataset.phone, c = convOf(phone); if (!c) return;
+        const set = new Set(c.labels || []);
+        i.checked ? set.add(i.dataset.lab) : set.delete(i.dataset.lab);
+        if (!(await patchConv(phone, { labels: [...set] }))) i.checked = !i.checked;
+    });
+
+    // ---------- ניהול תוויות ----------
+    let draftLabels = [];
+    function openLabelManager() {
+        draftLabels = S.labels.map(l => ({ ...l }));
+        renderLabelManager();
+        $('#act-sheet').hidden = false; sheetAt = Date.now();
+    }
+    function renderLabelManager(pickFor) {
+        $('#act-card').innerHTML = `<div class="sheet-head"><h2>ניהול תוויות</h2><button class="icon" data-close aria-label="סגירה">✕</button></div>
+            <p class="muted small" style="margin:.2rem 0 .3rem">התוויות עוזרות לסדר לקוחות: לקוח חדש, הזמין, לחזור אליו. לחיצה על העיגול מחליפה צבע.</p>
+            <div id="lab-list">${draftLabels.map((l, i) => `<div class="lab-edit"><button class="sw" type="button" data-color="${i}" style="--c:${esc(l.color)}" aria-label="צבע"></button><input type="text" data-name="${i}" value="${esc(l.name)}" maxlength="24" placeholder="שם התווית"><button class="icon" type="button" data-del="${i}" aria-label="מחיקה">🗑️</button></div>
+                ${pickFor === i ? `<div class="palette">${PALETTE.map(c => `<button type="button" data-pick="${c}" style="--c:${c}" class="${c === l.color ? 'on' : ''}" aria-label="${c}"></button>`).join('')}</div>` : ''}`).join('')}</div>
+            <button class="act" type="button" data-lab-add><span class="ai">＋</span>תווית חדשה</button>
+            <div class="btns"><button class="primary" type="button" data-lab-save>שמירה</button><button class="plain" type="button" data-close>ביטול</button></div>`;
+        $('#act-card').dataset.pick = pickFor ?? '';
+    }
+    $('#act-sheet').addEventListener('input', e => { const i = e.target.closest('[data-name]'); if (i) draftLabels[+i.dataset.name].name = i.value; });
+    $('#act-sheet').addEventListener('click', async e => {
+        const t = e.target;
+        if (t.closest('[data-color]')) { const i = +t.closest('[data-color]').dataset.color; renderLabelManager(String(i) === $('#act-card').dataset.pick ? undefined : i); return; }
+        if (t.closest('[data-pick]')) { draftLabels[+$('#act-card').dataset.pick].color = t.closest('[data-pick]').dataset.pick; renderLabelManager(); return; }
+        if (t.closest('[data-del]')) {
+            const i = +t.closest('[data-del]').dataset.del, l = draftLabels[i];
+            const used = S.convs.filter(c => (c.labels || []).includes(l.id)).length;
+            if (used && !confirm(`התווית "${l.name}" מסומנת על ${used} שיחות. למחוק אותה?`)) return;
+            draftLabels.splice(i, 1); renderLabelManager(); return;
+        }
+        if (t.closest('[data-lab-add]')) {
+            draftLabels.push({ id: 'l' + Date.now().toString(36), name: '', color: PALETTE[draftLabels.length % PALETTE.length] });
+            renderLabelManager();
+            const ins = $$('#lab-list [data-name]'); ins[ins.length - 1]?.focus();
+            return;
+        }
+        if (t.closest('[data-lab-save]')) {
+            const clean = draftLabels.map(l => ({ id: l.id, name: l.name.trim().slice(0, 24), color: l.color })).filter(l => l.name);
+            t.disabled = true;
+            const { error } = await db.from('site_config').upsert({ key: 'wa_labels', value: clean, updated_at: new Date().toISOString() });
+            t.disabled = false;
+            if (error) { toast('השמירה נכשלה', true); return; }
+            S.labels = clean;
+            if (S.filter.startsWith('L:') && !clean.some(l => 'L:' + l.id === S.filter)) S.filter = '';
+            closeSheetEl('#act-sheet'); toast('התוויות נשמרו');
+            renderList(); if (S.open) renderChatLabels(); if (!$('#tools-view').hidden) renderTools();
+        }
     });
 
     // ---------- ניווט ----------
+    function setTab(tab) {
+        document.body.classList.toggle('tabs', !!tab);
+        $('#tabbar').hidden = !tab;
+        $$('#tabbar a').forEach(a => a.classList.toggle('on', a.dataset.tab === tab));
+    }
     function route() {
         const h = decodeURIComponent(location.hash.slice(1));
+        $$('.sheet').forEach(x => { if (x.id !== 'settings' && x.id !== 'contact-sheet') x.hidden = true; });
+        $('#tools-view').hidden = true;
         if (h.startsWith('crm')) {
             S.open = null;
             $('#chat-view').hidden = true; $('#list-view').hidden = true;
+            setTab('crm');
             window.ElyaCRM && window.ElyaCRM.show(h);
             return;
         }
         window.ElyaCRM && window.ElyaCRM.hide();
+        if (h === 'tools') {
+            S.open = null;
+            $('#chat-view').hidden = true; $('#list-view').hidden = true;
+            $('#tools-view').hidden = false;
+            setTab('tools');
+            renderTools();
+            return;
+        }
         const phone = h;
-        if (phone && /^[\w.:+-]+$/.test(phone)) openChat(phone);
+        if (phone && phone !== 'archive' && /^[\w.:+-]+$/.test(phone)) { setTab(null); openChat(phone); }
         else {
             S.open = null;
+            S.arch = phone === 'archive';
             $('#chat-view').hidden = true;
             $('#list-view').hidden = false;
+            setTab(S.arch ? null : 'chats');
             renderList();
         }
     }
@@ -227,7 +416,7 @@
         if (S.open !== phone) return;
         const changed = !quiet || (msgs || []).length !== S.msgs.length || JSON.stringify(c) !== JSON.stringify(S.conv);
         S.msgs = msgs || []; S.conv = c;
-        const s = seen(); s[phone] = new Date().toISOString(); store.set('elya-seen', s);
+        markSeen(phone);
         updateBadge();
         if (changed) renderChat();
     }
@@ -236,6 +425,7 @@
         $('#chat-avatar').innerHTML = initials(c);
         $('#chat-name').textContent = nameOf(c);
         $('#chat-sub').textContent = c.name ? prettyPhone(c.phone) : '';
+        renderChatLabels();
         const wa = $('#chat-wa');
         wa.hidden = !/^\d+$/.test(c.phone);
         wa.href = `https://wa.me/${c.phone}`;
@@ -283,6 +473,12 @@
         $('#reply').placeholder = isWeb(c) ? 'התשובה תופיע ללקוח בצ\'אט באתר' : can ? (p ? 'הודעה' : 'הודעה (הבוט ישתוק בשיחה הזו)') : 'עברו 24 שעות מההודעה האחרונה של הלקוח. אפשר לכתוב לו רק מוואטסאפ.';
         $('#composer .send').disabled = !can;
     }
+    function renderChatLabels() {
+        const c = S.conv; if (!c) return;
+        const l = labelsOf(c);
+        $('#chat-labels').innerHTML = (c.starred ? '<span class="lbl" style="--c:#FFBC38">★ מועדף</span>' : '') + l.map(lblHtml).join('');
+    }
+    $('#chat-menu').addEventListener('click', () => { if (S.open) openActions(S.open); });
     const linkify = s => s.replace(/(https?:\/\/[^\s<]+)/g, '<a href="$1" target="_blank" rel="noopener">$1</a>');
 
     $('#chat-mode').addEventListener('click', async e => {
@@ -330,6 +526,120 @@
         const d = store.get('elya-draft', {}); delete d[S.open]; store.set('elya-draft', d);
         await loadAll(); await loadChat(S.open);
         $('#msgs').scrollTop = $('#msgs').scrollHeight;
+    });
+
+    // ---------- כלים ----------
+    const VERTICALS = [['RETAIL', 'קמעונאות וחנויות'], ['APPAREL', 'ביגוד'], ['PROF_SERVICES', 'שירותים מקצועיים'], ['ENTERTAIN', 'בידור'], ['EDU', 'חינוך'], ['EVENT_PLAN', 'אירועים'], ['FINANCE', 'פיננסים'], ['GROCERY', 'מזון ומכולת'], ['HEALTH', 'בריאות'], ['HOTEL', 'אירוח'], ['AUTO', 'רכב'], ['BEAUTY', 'יופי וטיפוח'], ['RESTAURANT', 'מסעדות'], ['TRAVEL', 'תיירות'], ['NONPROFIT', 'ללא מטרות רווח'], ['OTHER', 'אחר']];
+    const tool = (href, icon, title, sub, attrs = '') => `<${href ? `a href="${href}"` : 'button type="button"'} class="tool" ${attrs}><span class="ti2">${icon}</span><span class="tt"><b>${title}</b>${sub ? `<small>${sub}</small>` : ''}</span><span class="chev">‹</span></${href ? 'a' : 'button'}>`;
+    async function renderTools() {
+        const box = $('#tools-body');
+        box.innerHTML = `<h2>ביצועים <small>7 ימים אחרונים</small></h2>
+            <div class="stats" id="stats">${['שיחות חדשות', 'הודעות מלקוחות', 'תשובות של הבוט', 'סלים שהבוט בנה', 'הזמנות מווטסאפ', 'הכנסות מווטסאפ'].map(t => `<div class="stat"><b>…</b><span>${t}</span></div>`).join('')}</div>
+            <h2>העסק</h2>
+            <div class="tool-list">
+                ${tool('', '🏪', 'פרופיל העסק', 'תמונה, תיאור, כתובת, אתר. מתעדכן בווטסאפ', 'data-tool="profile"')}
+                ${tool('', '🏷️', 'תוויות', S.labels.length ? S.labels.map(l => esc(l.name)).join(' · ') : 'לסדר לקוחות לפי שלב', 'data-tool="labels"')}
+                ${tool('', '🤖', 'הבוט והתראות', 'להפעיל או לכבות את הבוט, התראות בטלפון', 'data-tool="settings"')}
+            </div>
+            <h2>צמיחה</h2>
+            <div class="tool-list">
+                ${tool('https://adsmanager.facebook.com/', '📣', 'מודעות שמובילות לווטסאפ', 'נפתח במנהל המודעות של Meta. בוחרים יעד "הודעות" ← ווטסאפ', 'target="_blank" rel="noopener"')}
+                ${tool('#crm/msgs', '📨', 'רשימת תפוצה', 'הודעה לכמה לקוחות, אחד-אחד, לפי חוק הספאם')}
+                ${tool('admin#orders', '📦', 'הזמנות', 'כל ההזמנות בניהול החנות', 'target="_blank" rel="noopener"')}
+            </div>
+            <p class="empty small" style="padding:1.2rem .5rem">סטטוס וקטלוג של ווטסאפ לא זמינים לבוט: Meta לא פתחה אותם לחיבור הזה. במקום הקטלוג, הבוט שולח כרטיסי מוצר מהאתר.</p>`;
+        const since = new Date(Date.now() - 7 * 864e5).toISOString();
+        const [cv, ms, od] = await Promise.all([
+            db.from('wa_conversations').select('phone', { count: 'exact', head: true }).gte('created_at', since),
+            db.from('wa_messages').select('phone,direction,meta').gte('created_at', since).limit(10000),
+            db.from('orders').select('total,status').eq('source', 'whatsapp').gte('created_at', since).limit(1000)
+        ]);
+        const m = ms.data || [];
+        const carts = new Set(m.filter(x => Array.isArray(x.meta?.wa_cart) && x.meta.wa_cart.length).map(x => x.phone)).size;
+        const orders = (od.data || []).filter(o => o.status !== 'cancelled');
+        const money = n => '₪' + Math.round(n).toLocaleString('he-IL');
+        const vals = [cv.count ?? '–', m.filter(x => x.direction === 'in').length, m.filter(x => x.direction === 'out_bot').length, carts, od.error ? '–' : orders.length, od.error ? '–' : money(orders.reduce((a, o) => a + Number(o.total || 0), 0))];
+        $$('#stats .stat b').forEach((b, i) => { b.textContent = vals[i]; });
+    }
+    $('#tools-body').addEventListener('click', e => {
+        const t = e.target.closest('[data-tool]'); if (!t) return;
+        if (t.dataset.tool === 'profile') openProfile();
+        else if (t.dataset.tool === 'labels') openLabelManager();
+        else if (t.dataset.tool === 'settings') openSheet();
+    });
+
+    // ---------- פרופיל העסק בווטסאפ ----------
+    const P = { photo: null };
+    async function openProfile() {
+        P.photo = null;
+        openSheetEl('#profile-sheet', '<div class="sheet-head"><h2>פרופיל העסק</h2><button class="icon" data-close aria-label="סגירה">✕</button></div><p class="empty">טוען מ-WhatsApp…</p>');
+        const { data, error } = await db.functions.invoke('wa-admin', { body: { action: 'profile_get' } });
+        const msg = await fnError(error, data);
+        if ($('#profile-sheet').hidden) return;
+        if (msg) { $('#profile-card').innerHTML = `<div class="sheet-head"><h2>פרופיל העסק</h2><button class="icon" data-close aria-label="סגירה">✕</button></div><p class="empty">לא הצלחתי לקרוא את הפרופיל מ-WhatsApp.<br><small>${esc(msg)}</small></p>`; return; }
+        renderProfile(data.profile || {}, data.number || {});
+    }
+    function renderProfile(p, n) {
+        const NS = { APPROVED: 'השם אושר', PENDING_REVIEW: 'השם בבדיקה אצל Meta', DECLINED: 'השם נדחה', EXPIRED: 'פג תוקף', NONE: '' };
+        const w = p.websites || [];
+        const fld = (id, label, val, max, area) => `<label class="fld">${label}${area ? `<textarea id="${id}" rows="3" maxlength="${max}">${esc(val || '')}</textarea>` : `<input id="${id}" value="${esc(val || '')}" maxlength="${max}" ${id === 'pf-email' ? 'type="email" dir="ltr"' : id.startsWith('pf-web') ? 'type="url" dir="ltr" placeholder="https://"' : ''}>`}<span class="count-hint" data-for="${id}"></span></label>`;
+        $('#profile-card').innerHTML = `<div class="sheet-head"><h2>פרופיל העסק</h2><button class="icon" data-close aria-label="סגירה">✕</button></div>
+            <div class="pf-photo">${p.profile_picture_url ? `<img id="pf-img" src="${esc(p.profile_picture_url)}" alt="">` : '<span class="ph" id="pf-img">🏪</span>'}
+                <label>החלפת תמונה<input type="file" id="pf-file" accept="image/*" hidden></label></div>
+            <div class="pf-name">${esc(n.verified_name || '')}<small>${esc(n.display_phone_number || '')}${NS[n.name_status] ? ' · ' + esc(NS[n.name_status]) : ''}</small></div>
+            <p class="muted small" style="text-align:center;margin:.3rem 0 0">את שם העסק משנים רק דרך Meta, כי הם בודקים אותו.</p>
+            ${fld('pf-about', 'אודות (שורה קצרה)', p.about, 139)}
+            ${fld('pf-desc', 'תיאור העסק', p.description, 512, true)}
+            ${fld('pf-addr', 'כתובת', p.address, 256)}
+            ${fld('pf-email', 'אימייל', p.email, 128)}
+            ${fld('pf-web1', 'אתר', w[0], 256)}
+            ${fld('pf-web2', 'אתר נוסף (לא חובה)', w[1], 256)}
+            <label class="fld">קטגוריה<select id="pf-vert">${VERTICALS.map(([k, l]) => `<option value="${k}" ${p.vertical === k ? 'selected' : ''}>${l}</option>`).join('')}${p.vertical && !VERTICALS.some(v => v[0] === p.vertical) ? `<option value="" selected>${esc(p.vertical)}</option>` : ''}</select></label>
+            <div class="btns"><button class="primary" type="button" id="pf-save">שמירה בווטסאפ</button><button class="plain" type="button" data-close>ביטול</button></div>`;
+        $$('#profile-card [maxlength]').forEach(countHint);
+    }
+    function countHint(el) { const h = $(`[data-for="${el.id}"]`); if (h) h.textContent = el.value.length > el.maxLength * .8 ? `${el.value.length}/${el.maxLength}` : ''; }
+    $('#profile-sheet').addEventListener('input', e => { if (e.target.maxLength > 0) countHint(e.target); });
+    $('#profile-sheet').addEventListener('change', async e => {
+        if (e.target.id !== 'pf-file') return;
+        const f = e.target.files[0]; if (!f) return;
+        try {
+            P.photo = await squareJpeg(f, 640);
+            const img = $('#pf-img');
+            img.outerHTML = `<img id="pf-img" src="${P.photo}" alt="">`;
+        } catch { toast('לא הצלחתי לקרוא את התמונה', true); }
+    });
+    function squareJpeg(file, size) {
+        return new Promise((res, rej) => {
+            const url = URL.createObjectURL(file), img = new Image();
+            img.onload = () => {
+                const side = Math.min(img.width, img.height), c = document.createElement('canvas');
+                c.width = c.height = size;
+                const g = c.getContext('2d');
+                g.fillStyle = '#fff'; g.fillRect(0, 0, size, size);
+                g.drawImage(img, (img.width - side) / 2, (img.height - side) / 2, side, side, 0, 0, size, size);
+                URL.revokeObjectURL(url);
+                res(c.toDataURL('image/jpeg', .88));
+            };
+            img.onerror = () => { URL.revokeObjectURL(url); rej(new Error('bad image')); };
+            img.src = url;
+        });
+    }
+    $('#profile-sheet').addEventListener('click', async e => {
+        const b = e.target.closest('#pf-save'); if (!b) return;
+        const v = id => $('#' + id).value.trim();
+        if (!v('pf-about')) { toast('שורת "אודות" לא יכולה להיות ריקה', true); return; }
+        const webs = [v('pf-web1'), v('pf-web2')].filter(Boolean).map(u => /^https?:\/\//.test(u) ? u : 'https://' + u);
+        const profile = { about: v('pf-about'), description: v('pf-desc'), address: v('pf-addr'), email: v('pf-email'), websites: webs };
+        if (v('pf-vert')) profile.vertical = v('pf-vert');
+        b.disabled = true; b.textContent = 'שומר…';
+        const { data, error } = await db.functions.invoke('wa-admin', { body: { action: 'profile_set', profile, photo: P.photo || undefined } });
+        const msg = await fnError(error, data);
+        b.disabled = false; b.textContent = 'שמירה בווטסאפ';
+        if (msg) { toast(msg, true); return; }
+        P.photo = null;
+        closeSheetEl('#profile-sheet');
+        toast('הפרופיל עודכן בווטסאפ');
     });
 
     // ---------- הגדרות ----------
