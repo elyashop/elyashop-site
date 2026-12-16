@@ -162,6 +162,8 @@
                     ${S.imageIdea ? `<p class="muted small">💡 רעיון לתמונה: ${esc(S.imageIdea)}</p>` : ''}</div>
                 <div><h3 class="sa-h">5. אפשר לשנות</h3>
                     <label class="sa-lab">שם התבנית (רק בשבילך)<input data-sa-f="name" maxlength="40" value="${esc(d.name)}"></label>
+                    ${isStore(d) && d.format !== 'photo' ? `<label class="sa-lab">כותרת על ה${d.format === 'video' ? 'סרטון' : 'פלייר'}, שורה 1<input data-sa-f="line1" maxlength="40" value="${esc(d.line1 || storeLines(d)[0])}"></label>
+                    <label class="sa-lab">שורה 2<input data-sa-f="line2" maxlength="40" value="${esc(d.line2 || storeLines(d)[1])}"></label>` : ''}
                     <label class="sa-lab">הטקסט הראשי<textarea data-sa-f="text" rows="4" maxlength="500">${esc(d.text)}</textarea></label>
                     <label class="sa-lab">כותרת <small data-sa-n="headline">${d.headline.length}/40</small><input data-sa-f="headline" maxlength="60" value="${esc(d.headline)}"></label>
                     <label class="sa-lab">תיאור קצר מתחת לכותרת <small data-sa-n="description">${(d.description || '').length}/30</small><input data-sa-f="description" maxlength="60" value="${esc(d.description)}"></label>
@@ -219,6 +221,16 @@
         const p = byId(d.productIds[0]);
         if (!p) return null;
         const S2 = S.settings || {};
+        const shipLine = `משלוח חינם מ-₪${S2.freeShippingFrom ?? 250} · אחריות ${S2.warranty || 'שנה'}`;
+        const discount = d.discount ? { percent: Number(d.discount), code: d.code } : null;
+        // מודעה לכל האתר: מובילה לדף הבית ויש בה יותר ממוצר אחד
+        if (isStore(d)) {
+            const ps = d.productIds.map(byId).filter(Boolean).slice(0, 3);
+            const def = storeLines(d);
+            return { products: ps.map(x => ({ name: x.name, pic: picsOf(x).find(u => !/-(hero|features)[-\w]*\.(jpe?g|png|webp)$/i.test(u)) || x.image_url })),
+                product: { name: p.name, price: 0, pics: [] },
+                line1: d.line1 || def[0], line2: d.line2 || def[1], tags: [], discount, shipLine };
+        }
         const feats = (Array.isArray(p.features) ? p.features : []).map(f => String(f).split(/[,(]/)[0].trim()).filter(f => f && f.length <= 24);
         return {
             product: { name: p.name, price: fromPrice(p), from: p.vs.length > 1, pics: [...new Set([d.image, p.image_url, ...picsOf(p)].filter(u => u && !/-(hero|features)[-\w]*\.(jpe?g|png|webp)$/i.test(u)))] },
@@ -228,6 +240,8 @@
             shipLine: `משלוח חינם מ-₪${S2.freeShippingFrom ?? 250} · אחריות ${S2.warranty || 'שנה'}`,
         };
     }
+    const isStore = d => d.landing === 'home' && (d.productIds || []).length > 1;
+    const storeLines = d => [d.headline || 'הבית החכם שלך', d.discount ? `${d.discount}% הנחה על כל האתר` : 'בית חכם בקלות'];
     async function loadSettings() {
         if (S.settings) return;
         try { const { data } = await A().db.from('site_config').select('value').eq('key', 'settings').maybeSingle(); S.settings = data?.value || {}; }
@@ -336,7 +350,7 @@
         if (btn) btn.disabled = true;
         const now = new Date().toISOString();
         const t = { id: d.id || newId(), name: d.name || d.headline, productIds: d.productIds, goal: d.goal, notes: d.notes, landing: d.landing,
-            headline: d.headline, text: d.text, description: d.description, image: d.image, format: d.format, discount: d.discount || 0, code: d.code || '',
+            headline: d.headline, text: d.text, description: d.description, image: d.image, format: d.format, line1: d.line1 || '', line2: d.line2 || '', discount: d.discount || 0, code: d.code || '',
             couponMade: !!d.couponMade, adsetId: d.adsetId || '', metaAdId: d.metaAdId || '', mediaUrl: d.mediaUrl || '', thumbUrl: d.thumbUrl || '', mediaType: d.mediaType || '',
             created_at: d.created_at || now, updated_at: now };
         try {

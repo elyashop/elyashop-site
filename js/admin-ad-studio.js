@@ -104,17 +104,68 @@
         band(x, o);
     }
 
+    // ---------- פלייר לכל האתר: עד 3 מוצרים, כותרת, וקוד ההנחה בגדול ----------
+    function drawStoreFlyer(x, ims, o) {
+        const t = parts(o);
+        x.fillStyle = C.bg; x.fillRect(0, 0, W, H);
+        x.direction = 'rtl'; x.textAlign = 'right'; x.textBaseline = 'alphabetic';
+        x.fillStyle = C.ink; fit(x, t.l1, HEAD, 82, W - 120, 800); x.fillText(t.l1, W - 60, 130);
+        if (t.l2) { x.fillStyle = t.disc ? C.honey : C.green; fit(x, t.l2, HEAD, 82, W - 120, 800); x.fillText(t.l2, W - 60, 226); }
+        const ps = o.products.slice(0, 3), n = ps.length || 1, gap = 30, cw = (W - 120 - gap * (n - 1)) / n;
+        ps.forEach((p, i) => {
+            const bx = W - 60 - cw - i * (cw + gap);
+            photo(x, ims[i], bx, 270, cw, n === 1 ? 400 : 330, 1.32);
+            x.fillStyle = C.ink; x.textAlign = 'center'; fit(x, p.name, BODY, 34, cw - 10, 700); x.fillText(p.name, bx + cw / 2, (n === 1 ? 670 : 645));
+        });
+        x.textAlign = 'center';
+        if (t.disc) {
+            rr(x, 60, 690, W - 120, 160, 32); x.fillStyle = C.honey; x.fill();
+            x.fillStyle = C.dark; fit(x, `${t.disc.percent}% הנחה על כל ההזמנה`, HEAD, 64, W - 200, 800); x.fillText(`${t.disc.percent}% הנחה על כל ההזמנה`, W / 2, 762);
+            x.font = `700 40px ${BODY}`; x.fillText(`עם הקוד ${t.disc.code}`, W / 2, 822);
+        } else {
+            x.fillStyle = C.green; x.font = `800 56px ${HEAD}`; x.fillText('תאורה · תריסים · דוד · שבת', W / 2, 790);
+        }
+        band(x, o);
+    }
+
     async function flyer(o) {
         await fonts();
-        const im = await loadImg(o.product.pics[0]);
         const cv = document.createElement('canvas'); cv.width = W; cv.height = H;
-        drawFlyer(cv.getContext('2d'), im, o);
+        if (o.products) drawStoreFlyer(cv.getContext('2d'), await Promise.all(o.products.map(p => loadImg(p.pic))), o);
+        else drawFlyer(cv.getContext('2d'), await loadImg(o.product.pics[0]), o);
         return new Promise(res => cv.toBlob(b => res({ blob: b, url: URL.createObjectURL(b), type: 'image/jpeg', ext: 'jpg' }), 'image/jpeg', 0.92));
     }
 
     // ---------- סרטון ----------
     // 3 קטעים: המוצר בזום איטי עם השורה הראשונה, תמונה נוספת עם השורה השנייה והתגיות, וסיום עם המחיר וההזמנה. 9 שניות.
+    function drawStoreVideoFrame(x, ims, o, t) {
+        const p = parts(o), ps = o.products;
+        const ease = v => v < 0 ? 0 : v > 1 ? 1 : 1 - Math.pow(1 - v, 3);
+        x.fillStyle = C.bg; x.fillRect(0, 0, W, H);
+        x.direction = 'rtl'; x.textBaseline = 'alphabetic';
+        if (t < 6) {
+            const seg = 6 / ps.length, i = Math.min(ps.length - 1, Math.floor(t / seg)), local = t - i * seg;
+            photo(x, ims[i], 90, 250, W - 180, 640, 1.3 + local * 0.04);
+            const k = ease(local / 0.5); x.globalAlpha = k; x.textAlign = 'right';
+            const head = i === 0 ? p.l1 : ps[i].name;
+            x.fillStyle = i === 0 ? C.ink : C.green; fit(x, head, HEAD, 84, W - 180, 800); x.fillText(head, W - 90, 120 + (1 - k) * 30);
+            if (i === 0 && ps.length) { x.fillStyle = C.muted; fit(x, ps[0].name, BODY, 44, W - 180, 700); x.fillText(ps[0].name, W - 90, 200); }
+            x.globalAlpha = 1;
+        } else {
+            const k = ease((t - 6) / 0.7); x.globalAlpha = k; x.textAlign = 'center';
+            x.fillStyle = C.ink; fit(x, p.l1, HEAD, 84, W - 160, 800); x.fillText(p.l1, W / 2, 260);
+            if (p.l2) { x.fillStyle = p.disc ? C.honey : C.green; fit(x, p.l2, HEAD, 76, W - 160, 800); x.fillText(p.l2, W / 2, 370); }
+            if (p.disc) {
+                rr(x, 120, 480, W - 240, 220, 40); x.fillStyle = C.honey; x.fill();
+                x.fillStyle = C.dark; fit(x, `${p.disc.percent}% הנחה על כל ההזמנה`, HEAD, 64, W - 300, 800); x.fillText(`${p.disc.percent}% הנחה על כל ההזמנה`, W / 2, 575);
+                x.font = `700 46px ${BODY}`; x.fillText(`עם הקוד ${p.disc.code}`, W / 2, 650);
+            } else { x.fillStyle = C.green; x.font = `800 60px ${HEAD}`; x.fillText('תאורה · תריסים · דוד · שבת', W / 2, 600); }
+            x.globalAlpha = 1;
+        }
+        band(x, o);
+    }
     function drawVideoFrame(x, ims, o, t) {
+        if (o.products) return drawStoreVideoFrame(x, ims, o, t);
         const p = parts(o);
         const ease = v => v < 0 ? 0 : v > 1 ? 1 : 1 - Math.pow(1 - v, 3);
         x.fillStyle = C.bg; x.fillRect(0, 0, W, H);
@@ -164,7 +215,7 @@
         const vt = videoType();
         if (!vt) throw new Error('הדפדפן הזה לא יודע להכין סרטון. נסה בכרום במחשב.');
         await fonts();
-        const ims = (await Promise.all(o.product.pics.slice(0, 2).map(loadImg))).filter(Boolean);
+        const ims = o.products ? await Promise.all(o.products.map(p => loadImg(p.pic))) : (await Promise.all(o.product.pics.slice(0, 2).map(loadImg))).filter(Boolean);
         const cv = document.createElement('canvas'); cv.width = W; cv.height = H;
         const x = cv.getContext('2d');
         drawVideoFrame(x, ims, o, 0);
