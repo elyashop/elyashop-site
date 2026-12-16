@@ -203,16 +203,29 @@
         } catch (e) { S.targets = { error: e.message || 'לא הצלחתי לטעון את הקמפיינים ממטא' }; }
         if (S.view === 'edit') renderEdit();
     }
+    function newCampBox(d) {
+        const n = d.newCamp || (d.newCamp = { name: d.name || d.headline || '', goal: 'sales', budget: 20, ageMin: 25, ageMax: 65 });
+        return `<div class="sa-newcamp">
+            <label class="sa-lab">שם הקמפיין<input data-sa-nc="name" value="${esc(n.name)}" maxlength="100"></label>
+            <label class="sa-lab">מה המטרה?<select data-sa-nc="goal"><option value="sales" ${n.goal === 'sales' ? 'selected' : ''}>מכירות באתר (מטא מחפשת מי שיקנה)</option><option value="traffic" ${n.goal === 'traffic' ? 'selected' : ''}>כניסות לאתר</option></select></label>
+            <div class="sa-nc-row">
+                <label class="sa-lab">תקציב ליום ₪<input data-sa-nc="budget" type="number" min="5" max="5000" step="1" value="${esc(n.budget)}" inputmode="numeric"></label>
+                <label class="sa-lab">מגיל<input data-sa-nc="ageMin" type="number" min="18" max="65" value="${esc(n.ageMin)}" inputmode="numeric"></label>
+                <label class="sa-lab">עד גיל<input data-sa-nc="ageMax" type="number" min="18" max="65" value="${esc(n.ageMax)}" inputmode="numeric"></label>
+            </div>
+            <p class="muted small">כל ישראל. הקמפיין נוצר מושהה, וגם אחרי שמפעילים אותו הוא לא יוציא יותר מ-₪${esc(n.budget)} ביום.</p>
+        </div>`;
+    }
     function publishBox(d) {
         if (d.metaAdId) return `<div class="sa-done"><b>✓ המודעה נוצרה במטא, והיא מושהית.</b>
             <span class="small">כדי שתתחיל לרוץ, מפעילים אותה בלשונית "המודעות שלך במטא" למעלה (לפי מודעה). מספר המודעה: ${esc(d.metaAdId)}</span></div>`;
         const T = S.targets;
         if (T === null || T === 'loading') return '<p class="muted small">טוען את הקמפיינים ממטא…</p>';
         if (T.error) return `<p class="muted small">${esc(T.error)}</p><button type="button" class="btn small" data-sa-targets>לנסות שוב</button>`;
-        if (!T.length) return '<p class="muted small">אין עדיין קמפיין במטא שאפשר להכניס אליו מודעה. פותחים קמפיין אחד במנהל המודעות, ומכאן מוסיפים לו מודעות.</p>';
-        if (!d.adsetId || !T.some(x => x.id === d.adsetId)) d.adsetId = T[0].id;
+        if (!d.adsetId || (d.adsetId !== 'new' && !T.some(x => x.id === d.adsetId))) d.adsetId = T.length ? T[0].id : 'new';
         const ready = d.format === 'photo' ? !!d.image : !!(S.media && S.media.blob || S.media && S.media.saved);
-        return `<label class="sa-lab">לאיזה קמפיין להכניס?<select data-sa-adset>${T.map(x => `<option value="${esc(x.id)}" ${x.id === d.adsetId ? 'selected' : ''}>${esc(x.campaign)} · ${esc(x.name)}${x.on ? '' : ' (מושהה)'}</option>`).join('')}</select></label>
+        return `<label class="sa-lab">לאיזה קמפיין להכניס?<select data-sa-adset>${T.map(x => `<option value="${esc(x.id)}" ${x.id === d.adsetId ? 'selected' : ''}>${esc(x.campaign)} · ${esc(x.name)}${x.on ? '' : ' (מושהה)'}</option>`).join('')}<option value="new" ${d.adsetId === 'new' ? 'selected' : ''}>➕ קמפיין חדש</option></select></label>
+            ${d.adsetId === 'new' ? newCampBox(d) : ''}
             <button type="button" class="btn primary" data-sa-publish ${S.publishing || !ready ? 'disabled' : ''}>${S.publishing ? esc(S.publishing) : '📣 ליצור את המודעה במטא'}</button>
             <p class="muted small">${ready ? 'המודעה נוצרת מושהית ולא עולה כסף עד שמפעילים אותה. התמונה או הסרטון, הקישור לאתר והסימון שמראה בהזמנות מאיזו מודעה הלקוח הגיע, נכנסים לבד.' : d.format === 'video' ? 'קודם מכינים את הסרטון (למעלה, ליד התצוגה).' : 'קודם מכינים את הפלייר (למעלה, ליד התצוגה).'}</p>`;
     }
@@ -270,10 +283,19 @@
     async function publish() {
         const d = S.draft;
         const T = Array.isArray(S.targets) ? S.targets : [];
-        const set = T.find(x => x.id === d.adsetId);
+        const fresh = d.adsetId === 'new', nc = d.newCamp || {};
+        const set = fresh ? { campaign: nc.name } : T.find(x => x.id === d.adsetId);
         if (!set) { toast('בוחרים קמפיין', true); return; }
+        if (fresh) {
+            nc.name = String(nc.name || '').trim();
+            if (!nc.name) { toast('נותנים שם לקמפיין', true); return; }
+            if (!(Number(nc.budget) >= 5 && Number(nc.budget) <= 5000)) { toast('התקציב היומי צריך להיות בין 5 ל-5,000', true); return; }
+            if (!(Number(nc.ageMin) >= 18 && Number(nc.ageMax) <= 65 && Number(nc.ageMin) <= Number(nc.ageMax))) { toast('הגילים צריכים להיות בין 18 ל-65', true); return; }
+        }
         if (d.discount && !/^[A-Z0-9]{4,20}$/.test(d.code || '')) { toast('קוד ההנחה צריך 4 עד 20 אותיות באנגלית או מספרים', true); return; }
-        if (!confirm(`ליצור את המודעה במטא, בקמפיין "${set.campaign}"?\n\nהיא תיווצר מושהית ולא תעלה כסף עד שתפעיל אותה.${d.discount ? `\nקוד ההנחה ${d.code} (${d.discount}%) ייווצר בקופונים.` : ''}`)) return;
+        if (!confirm(fresh
+            ? `ליצור קמפיין חדש "${nc.name}" (${nc.goal === 'traffic' ? 'כניסות לאתר' : 'מכירות באתר'}, ₪${nc.budget} ליום, גילאי ${nc.ageMin}-${nc.ageMax}) ואת המודעה בתוכו?\n\nהכול ייווצר מושהה ולא יעלה כסף עד שתפעיל.${d.discount ? `\nקוד ההנחה ${d.code} (${d.discount}%) ייווצר בקופונים.` : ''}`
+            : `ליצור את המודעה במטא, בקמפיין "${set.campaign}"?\n\nהיא תיווצר מושהית ולא תעלה כסף עד שתפעיל אותה.${d.discount ? `\nקוד ההנחה ${d.code} (${d.discount}%) ייווצר בקופונים.` : ''}`)) return;
         const step = t => { S.publishing = t; renderEdit(); };
         try {
             step('שומר…');
@@ -286,6 +308,15 @@
                 if (error) throw new Error('יצירת קוד ההנחה נכשלה');
                 d.couponMade = true;
                 await save(null, true);
+            }
+            if (fresh) {
+                step('יוצר קמפיין חדש…');
+                const r = await A().db.functions.invoke('meta-ads', { body: { action: 'campaign', name: nc.name, goal: nc.goal, budget: Number(nc.budget), ageMin: Number(nc.ageMin), ageMax: Number(nc.ageMax) } });
+                const m = r.error ? (await r.error.context?.json?.().catch(() => null))?.error || r.error.message : r.data?.error;
+                if (m) throw new Error(m);
+                d.adsetId = r.data.adsetId; delete d.newCamp;
+                await save(null, true);
+                S.targets = null;
             }
             step('מעלה את המודעה…');
             let media = 'image', url, thumb = '';
@@ -416,7 +447,7 @@
             else if (ds.saCp) copy(ds.saCp);
             else if (ds.saDel !== undefined) del();
         });
-        root.addEventListener('change', e => { if (e.target.matches('[data-sa-adset]') && S.draft) S.draft.adsetId = e.target.value; if (e.target.matches('[data-sa-code]') && S.draft) { keepNotes(); renderEdit(); } });
+        root.addEventListener('change', e => { if (e.target.matches('[data-sa-adset]') && S.draft) { S.draft.adsetId = e.target.value; renderEdit(); } if (e.target.matches('[data-sa-nc]') && S.draft) { const n = S.draft.newCamp || (S.draft.newCamp = {}); n[e.target.dataset.saNc] = e.target.type === 'number' ? Number(e.target.value) : e.target.value; if (e.target.dataset.saNc !== 'name') renderEdit(); } if (e.target.matches('[data-sa-code]') && S.draft) { keepNotes(); renderEdit(); } });
         root.addEventListener('input', e => {
             if (e.target.matches('[data-sa-code]') && S.draft && !S.draft.couponMade) {
                 const v = e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, '');

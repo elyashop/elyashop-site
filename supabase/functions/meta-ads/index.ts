@@ -7,6 +7,9 @@
 //   -> turns a campaign, ad set or ad on or off, or changes a daily budget (in the account's currency, 5 to 5,000).
 //      Only objects in the store's own ad account. Needs ads_management on the token. The admin asks before each change.
 // POST { action: "targets" } -> { ok, adsets: [...] } : ad sets an ad made in the admin can go into
+// POST { action: "campaign", name, goal: "sales"|"traffic", budget, ageMin?, ageMax? }
+//   -> { ok, campaignId, adsetId } : a new campaign with one ad set (Israel, daily budget in the account's currency),
+//      both PAUSED. It spends nothing until the owner turns it on in the admin.
 // POST { action: "create", adsetId, name, media: "image"|"video", url, thumb?, message, headline, description, link }
 //   -> makes an ad from a flyer or video made in the admin: uploads it, builds the creative with the link marked
 //      (utm_content={{ad.id}}, so orders show which ad brought them) and adds it to the ad set PAUSED. It never turns it on.
@@ -44,6 +47,7 @@ Deno.serve(async (req) => {
     if (body.action === "set") return json(await setObj(body));
     if (body.action === "targets") return json(await targets());
     if (body.action === "create") return json(await createAd(body));
+    if (body.action === "campaign") return json(await newCampaign(body));
     return json({ error: "unknown action" }, 400);
   } catch (err) {
     console.log("[meta-ads] error", String(err));
@@ -290,6 +294,53 @@ async function targets() {
       campaign: String(x.campaign?.name || ""), campaignId: String(x.campaign?.id || ""), objective: String(x.campaign?.objective || ""),
     })).sort((a: any, b: any) => Number(b.on) - Number(a.on)),
   };
+}
+
+// A new campaign with one ad set, both paused. Sales campaigns optimise for purchases on the site's pixel.
+async function newCampaign(b: any) {
+  const name = String(b.name || "").trim().slice(0, 100) || `Elyashop · ${new Date().toISOString().slice(0, 10)}`;
+  const goal = b.goal === "traffic" ? "traffic" : "sales";
+  const budget = Math.round(Number(b.budget) * 100) / 100;
+  if (!(budget >= 5 && budget <= 5000)) throw new Error("התקציב היומי צריך להיות בין 5 ל-5,000");
+  const ageMin = Math.min(65, Math.max(18, Math.round(Number(b.ageMin) || 18)));
+  const ageMax = Math.min(65, Math.max(ageMin, Math.round(Number(b.ageMax) || 65)));
+
+  const c = await connect();
+  if (!c.account) throw new Error("אין חיבור לחשבון המודעות");
+  const act = c.account.id as string;
+  let pixel = env("META_PIXEL_ID").replace(/\D/g, "");
+  if (goal === "sales" && !pixel) {
+    const px = await graph(`${act}/adspixels`, c.token, { fields: "id,name", limit: "5" }).catch(() => null);
+    pixel = String(px?.data?.[0]?.id || "");
+    if (!pixel) throw new Error("לא מצאתי פיקסל בחשבון המודעות, אז אי אפשר קמפיין מכירות. אפשר לבחור קמפיין כניסות לאתר.");
+  }
+
+  const camp = await post(`${act}/campaigns`, c.token, {
+    name, objective: goal === "sales" ? "OUTCOME_SALES" : "OUTCOME_TRAFFIC", status: "PAUSED",
+    buying_type: "AUCTION", special_ad_categories: "[]", is_adset_budget_sharing_enabled: "false",
+  });
+  try {
+    const set: Record<string, string> = {
+      name: `${name} · ישראל ${ageMin}-${ageMax}`, campaign_id: String(camp.id), status: "PAUSED",
+      daily_budget: String(Math.round(budget * 100)), billing_event: "IMPRESSIONS", bid_strategy: "LOWEST_COST_WITHOUT_CAP",
+      targeting: JSON.stringify({ geo_locations: { countries: ["IL"] }, age_min: ageMin, age_max: ageMax, targeting_automation: { advantage_audience: 0 } }),
+    };
+    if (goal === "sales") {
+      set.optimization_goal = "OFFSITE_CONVERSIONS";
+      set.promoted_object = JSON.stringify({ pixel_id: pixel, custom_event_type: "PURCHASE" });
+    } else {
+      set.optimization_goal = "LANDING_PAGE_VIEWS";
+      set.destination_type = "WEBSITE";
+    }
+    const adset = await post(`${act}/adsets`, c.token, set);
+    console.log("[meta-ads] campaign created", camp.id, "adset", adset.id, goal, budget);
+    return { ok: true, campaignId: String(camp.id), adsetId: String(adset.id) };
+  } catch (e) {
+    // the empty campaign made a moment ago is removed, so nothing half-made stays in the account
+    await post(String(camp.id), c.token, { status: "DELETED" }).catch(() => null);
+    console.log("[meta-ads] campaign failed", (e as any)?.code, (e as any)?.subcode ?? "", String((e as Error)?.message || e));
+    throw e;
+  }
 }
 
 // The Facebook page (and Instagram account) the ads run as: from the settings, or from an ad that already runs
