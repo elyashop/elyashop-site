@@ -98,6 +98,7 @@
         $('#login').hidden = true;
         await Promise.all([loadLabels(), loadAll(), loadBot(), loadSiteChat(), setupPush()]);
         if (shop && !boot._shop) { boot._shop = true; shop.init(); }
+        if (window.ElyaOrders && !boot._orders) { boot._orders = true; window.ElyaOrders.init(); }
         route();
         clearInterval(S.timer);
         S.timer = setInterval(() => { if (!document.hidden) refresh(); }, 8000);
@@ -371,6 +372,7 @@
         const h = decodeURIComponent(location.hash.slice(1));
         $$('.sheet').forEach(x => { if (x.id !== 'settings' && x.id !== 'contact-sheet') x.hidden = true; });
         $('#tools-view').hidden = true;
+        window.ElyaOrders && window.ElyaOrders.hide();
         if (h.startsWith('crm')) {
             S.open = null;
             $('#chat-view').hidden = true; $('#list-view').hidden = true;
@@ -379,6 +381,14 @@
             return;
         }
         window.ElyaCRM && window.ElyaCRM.hide();
+        if (h === 'orders') {
+            S.open = null;
+            $('#chat-view').hidden = true; $('#list-view').hidden = true;
+            setTab('orders');
+            window.ElyaOrders && window.ElyaOrders.show();
+            return;
+        }
+        if (h === 'wait') { S.filter = 'wait'; history.replaceState(null, '', location.pathname); }
         if (h === 'tools') {
             S.open = null;
             $('#chat-view').hidden = true; $('#list-view').hidden = true;
@@ -388,7 +398,7 @@
             return;
         }
         const phone = h;
-        if (phone && phone !== 'archive' && /^[\w.:+-]+$/.test(phone)) { setTab(null); openChat(phone); }
+        if (phone && phone !== 'archive' && phone !== 'wait' && /^[\w.:+-]+$/.test(phone)) { setTab(null); openChat(phone); }
         else {
             S.open = null;
             S.arch = phone === 'archive';
@@ -484,6 +494,7 @@
         $('#reply').placeholder = isWeb(c) ? 'התשובה תופיע ללקוח בצ\'אט באתר' : can ? (p ? 'הודעה' : 'הודעה (הבוט ישתוק בשיחה הזו)') : 'עברו 24 שעות מההודעה האחרונה של הלקוח. אפשר לכתוב לו רק מוואטסאפ.';
         $('#composer .send').disabled = !can;
         if (shop) shop.chat();
+        if (window.ElyaOrders) window.ElyaOrders.chat();
     }
     function renderChatLabels() {
         const c = S.conv; if (!c) return;
@@ -555,13 +566,13 @@
             <div class="tool-list">
                 ${tool('', '🏪', 'פרופיל העסק', 'תמונה, תיאור, כתובת, אתר. מתעדכן בווטסאפ', 'data-tool="profile"')}
                 ${tool('', '🏷️', 'תוויות', S.labels.length ? S.labels.map(l => esc(l.name)).join(' · ') : 'לסדר לקוחות לפי שלב', 'data-tool="labels"')}
-                ${tool('', '🤖', 'הבוט והתראות', 'להפעיל או לכבות את הבוט, התראות בטלפון', 'data-tool="settings"')}
+                ${tool('', '🤖', 'הבוט', 'מכסה חודשית, הודעות קבועות, מה הבוט יודע, ולנסות אותו', 'data-tool="bot"')}
+                ${tool('', '⚙️', 'הגדרות והתראות', 'להפעיל או לכבות את הבוט, שבת, התראות בטלפון', 'data-tool="settings"')}
             </div>
             <h2>צמיחה</h2>
             <div class="tool-list">
                 ${tool('', '📣', 'מודעות לווטסאפ', 'בוחרים מוצר, ה-AI כותב, רואים איך זה ייראה. הבוט מזהה מאיזו מודעה הגיעו', 'data-tool="ads"')}
                 ${tool('#crm/msgs', '📨', 'רשימת תפוצה', 'הודעה לכמה לקוחות, אחד-אחד, לפי חוק הספאם')}
-                ${tool('admin#orders', '📦', 'הזמנות', 'כל ההזמנות בניהול החנות', 'target="_blank" rel="noopener"')}
             </div>
             <p class="empty small" style="padding:1.2rem .5rem">הקטלוג של ווטסאפ לא זמין לחיבור הזה, אז הקטלוג כאן בנוי מהמוצרים באתר: בצ'אט, בכפתור + .</p>`;
         if (shop) shop.tools($('#shop-slot'));
@@ -636,6 +647,7 @@
         if (t.dataset.tool === 'profile') openProfile();
         else if (t.dataset.tool === 'labels') openLabelManager();
         else if (t.dataset.tool === 'settings') openSheet();
+        else if (t.dataset.tool === 'bot' && window.ElyaBot) window.ElyaBot.open();
         else if (t.dataset.tool === 'ads' && window.ElyaAds) window.ElyaAds.open();
     });
 

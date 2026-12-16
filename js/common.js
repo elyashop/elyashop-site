@@ -23,7 +23,10 @@
         const camp = (q.get('utm_campaign') || '').toLowerCase();
         if (q.get('fbclid') || /^(meta|facebook|fb|instagram|ig)$/.test(u)) src = 'meta';
         // מודעה שנבנתה בניהול: הקישור שלה נושא את מזהה המודעה, כדי לדעת כמה הזמנות הביאה
+        // מודעה שהופעלה ישר במנהל המודעות: בפרמטרים של הקישור utm_content={{ad.id}} נותן את מספר המודעה במטא
+        const content = (q.get('utm_content') || '').trim();
         if (src === 'meta' && /^ad_[a-z0-9]{4,16}$/.test(camp)) src = 'meta.' + camp;
+        else if (src === 'meta' && /^\d{6,25}$/.test(content)) src = 'meta.' + content;
         else if (u) src = u.replace(/[^a-z0-9_.-]/g, '').slice(0, 40) || null;
         if (src) localStorage.setItem(SRC_KEY, JSON.stringify({ src, at: Date.now() }));
         // גיבוי לעוגיית _fbc של הפיקסל: מזהה הלחיצה על המודעה, לשליחת הרכישה מהשרת

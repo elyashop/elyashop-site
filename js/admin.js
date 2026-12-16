@@ -22,7 +22,7 @@
     const CATS = { lighting: 'מתגי תאורה', shutters: 'תריסים', boiler: 'דוד ושקעים', shabbat: 'שבת וחיישנים', other: 'אחר' };
 
     let state = { orders: [], products: [], content: {}, faq: [], testimonials: [], settings: {}, policies: [] };
-    // לשימוש עמוד הוואטסאפ והשיווק (js/admin-wa.js)
+    // לשימוש המודעות וההוצאות (js/admin-ads.js, js/expenses.js)
     window.ELYA_ADMIN = { db, $, $$, esc, fmtDate, toast, fail, busy, state: () => state, goTab: t => goTab(t) };
 
     function toast(msg, isErr) {
@@ -57,10 +57,9 @@
         $('#me-email-side').textContent = session.user.email;
         $('#login-view').hidden = true;
         $('#app-view').hidden = false;
-        await Promise.all([loadOrders(), loadProducts(), loadConfig(), loadCoupons(), loadAdNames()]);
+        await Promise.all([loadOrders(), loadProducts(), loadConfig(), loadCoupons(), loadAdNames(), loadWaiting()]);
         await loadReviews();
         renderDashboard();
-        renderCustomers();
         updateBadges();
         document.dispatchEvent(new CustomEvent('elya:ready'));
         renderMfa();
@@ -134,14 +133,16 @@
     });
 
     // ---------- לשוניות ----------
+    // לשוניות שעברו: וואטסאפ ולקוחות לאפליקציה, תבניות להגדרות
+    const MOVED = { whatsapp: 'inbox', customers: 'inbox#crm', messages: 'settings' };
     function goTab(tab) {
+        if (MOVED[tab]) { if (MOVED[tab].startsWith('inbox')) { location.href = MOVED[tab]; return; } tab = MOVED[tab]; }
         const b = $(`#tabs button[data-tab="${tab}"]`);
         if (!b) return;
         $$('#tabs button').forEach(x => x.classList.toggle('active', x === b));
         $$('[data-panel]').forEach(p => { p.hidden = p.dataset.panel !== tab; });
         $('#page-title').textContent = $('span', b).textContent;
         if (tab === 'dashboard') renderDashboard();
-        if (tab === 'customers') renderCustomers();
         document.dispatchEvent(new CustomEvent('elya:tab', { detail: tab }));
         closeMenu();
         window.scrollTo(0, 0);
@@ -166,6 +167,7 @@
         set('orders', state.orders.filter(o => o.status === 'new').length);
         set('reviews', state.pendingReviews || 0);
         set('products', lowStock().length);
+        set('chats', state.waitingChats || 0);
     }
     function lowStock() {
         const th = Number((state.settings || {}).lowStockThreshold ?? 2);
@@ -174,6 +176,14 @@
     }
 
     // ---------- הזמנות ----------
+    // צ'אטים שממתינים לתשובה שלך (כמו "ממתינים לך" באפליקציה)
+    async function loadWaiting() {
+        const { data, error } = await db.from('wa_conversations').select('phone, mode, human_until, handoff_reason, archived').neq('archived', true).limit(500);
+        if (error) { state.waitingChats = 0; return; }
+        const now = new Date();
+        state.waitingChats = (data || []).filter(c => (c.mode === 'human' && c.human_until && new Date(c.human_until) > now)
+            || (String(c.phone).startsWith('web:') && c.handoff_reason)).length;
+    }
     async function loadOrders() {
         const { data, error } = await db.from('orders').select('*').order('created_at', { ascending: false }).limit(500);
         if (error) return fail(error, 'טעינת הזמנות');
@@ -187,7 +197,7 @@
     }
     // שם המודעה מתוך התבניות שנבנו בניהול (meta.<מזהה>)
     let adNames = {};
-    function adName(src) { const id = String(src).slice(5); return adNames[id] || 'מודעה'; }
+    function adName(src) { const id = String(src).slice(5); return adNames[id] || (/^\d+$/.test(id) ? 'מודעה במנהל המודעות' : 'מודעה'); }
     async function loadAdNames() {
         try {
             const { data } = await db.from('site_config').select('value').eq('key', 'site_ad_templates').maybeSingle();
@@ -198,7 +208,7 @@
     function srcPill(o) {
         if (!o.source) return '';
         if (o.source === 'meta') return '<span class="pill src-meta" title="הלקוח הגיע מלחיצה על מודעה בפייסבוק או באינסטגרם">📣 מטא</span>';
-        if (String(o.source).startsWith('meta.')) return `<span class="pill src-meta" title="הלקוח הגיע ממודעה שנבנתה בניהול">📣 מטא · ${esc(adName(o.source))}</span>`;
+        if (String(o.source).startsWith('meta.')) return `<span class="pill src-meta" title="הלקוח הגיע ממודעה מסוימת במטא">📣 מטא · ${esc(adName(o.source))}</span>`;
         if (o.source === 'whatsapp') return '<span class="pill src-meta" title="הלקוח הזמין דרך הסל שהבוט בווטסאפ הכין לו">💬 ווטסאפ</span>';
         return `<span class="badge" title="מקור הגעה">${esc(o.source)}</span>`;
     }
@@ -774,7 +784,9 @@
             [short, 'הזמנות עם מוצר שחסר במלאי', 'red', 'orders', ''],
             [state.pendingReviews || 0, 'ביקורות לאישור', 'purple', 'reviews', null]
         ];
-        $('#todo').innerHTML = todo.map(([n, t, c, tab, f]) => `<button type="button" class="todo-item${n ? '' : ' zero'}" data-goto="${tab}"${f !== null ? ` data-filter="${f}"` : ''}><b class="n ${c}">${n}</b><span>${t}</span>←</button>`).join('');
+        const chats = state.waitingChats || 0;
+        $('#todo').innerHTML = `<a class="todo-item${chats ? '' : ' zero'}" href="inbox#wait" target="_blank" rel="noopener"><b class="n teal">${chats}</b><span>צ'אטים שמחכים לתשובה שלך</span>↗</a>`
+            + todo.map(([n, t, c, tab, f]) => `<button type="button" class="todo-item${n ? '' : ' zero'}" data-goto="${tab}"${f !== null ? ` data-filter="${f}"` : ''}><b class="n ${c}">${n}</b><span>${t}</span>←</button>`).join('');
 
         // מוצרים מובילים בתקופה
         const agg = new Map();
@@ -798,40 +810,6 @@
         const rv = (state.reviews || []).slice(0, 4);
         $('#recent-reviews').innerHTML = rv.length ? rv.map(r => `<div class="mini-row"><span>${'★'.repeat(r.rating)} ${esc(r.display_name)}<br><span class="muted small">${esc(String(r.text).slice(0, 60))}${String(r.text).length > 60 ? '…' : ''}</span></span>${r.approved ? '' : '<span class="pill new">לאישור</span>'}</div>`).join('') : '<p class="muted">עדיין אין ביקורות</p>';
     }
-
-    // ---------- לקוחות ----------
-    function renderCustomers() {
-        const map = new Map();
-        state.orders.forEach(o => {
-            const key = String(o.phone).replace(/\D/g, '').slice(-9);
-            const c = map.get(key) || { name: o.customer_name, phone: o.phone, email: o.email, city: o.city, orders: 0, spent: 0, last: o.created_at, first: o.created_at };
-            c.orders++;
-            if (o.status !== 'cancelled') c.spent += Number(o.total);
-            if (o.created_at > c.last) { c.last = o.created_at; c.name = o.customer_name; c.email = o.email || c.email; c.city = o.city || c.city; }
-            if (o.created_at < c.first) c.first = o.created_at;
-            map.set(key, c);
-        });
-        const q = ($('#customers-search').value || '').trim().toLowerCase();
-        const sort = $('#customers-sort').value;
-        const list = [...map.values()].filter(c => !q || [c.name, c.phone, c.email || ''].some(x => String(x).toLowerCase().includes(q)))
-            .sort((a, b) => sort === 'last' ? (b.last > a.last ? 1 : -1) : sort === 'count' ? b.orders - a.orders : b.spent - a.spent);
-        $('#customers-list').innerHTML = list.length ? `
-            <table>
-                <thead><tr><th>לקוח</th><th>טלפון</th><th>אימייל</th><th>עיר</th><th>הזמנות</th><th>סך קניות</th><th>הזמנה אחרונה</th><th></th></tr></thead>
-                <tbody>${list.map(c => `<tr>
-                    <td><b>${esc(c.name)}</b>${c.orders > 1 ? ' <span class="pill paid">חוזר</span>' : ''}</td>
-                    <td dir="ltr" style="text-align:right">${esc(c.phone)}</td>
-                    <td>${c.email ? `<a href="mailto:${esc(c.email)}">${esc(c.email)}</a>` : '<span class="muted">—</span>'}</td>
-                    <td>${esc(c.city || '')}</td>
-                    <td>${c.orders}</td>
-                    <td><b>${money(c.spent)}</b></td>
-                    <td>${esc(new Date(c.last).toLocaleDateString('he-IL'))}</td>
-                    <td><a class="btn small" target="_blank" rel="noopener" href="${esc(waLink(c.phone, `היי ${String(c.name).split(' ')[0]}, `))}">💬</a></td>
-                </tr>`).join('')}</tbody>
-            </table>` : '<p class="muted" style="padding:1.2rem">עדיין אין לקוחות</p>';
-    }
-    $('#customers-search').addEventListener('input', renderCustomers);
-    $('#customers-sort').addEventListener('change', renderCustomers);
 
     // ---------- מוצרים ----------
     async function loadProducts() {
@@ -1450,7 +1428,7 @@
     // פתיחה בלשונית מהכתובת (#orders וכו')
     window.addEventListener('load', () => {
         const tab = location.hash.slice(1);
-        if (tab && $(`#tabs button[data-tab="${tab}"]`)) goTab(tab);
+        if (tab && ($(`#tabs button[data-tab="${tab}"]`) || MOVED[tab])) goTab(tab);
     });
 
     boot().catch(err => { console.error(err); showLogin('לא הצלחנו להתחבר לשרת. בדקו את הגדרות החיבור.'); });

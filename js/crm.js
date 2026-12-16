@@ -14,7 +14,7 @@
     const NOTICE_DAYS = 3;
     const DAY = 86400000;
 
-    const C = { contacts: [], campaigns: [], sends: {}, settings: {}, products: [], filter: 'all', q: '', loaded: false, edit: null };
+    const C = { contacts: [], campaigns: [], sends: {}, settings: {}, products: [], filter: 'all', sort: 'last', q: '', loaded: false, edit: null };
 
     const pretty = p => /^972\d{8,9}$/.test(p) ? '0' + p.slice(3).replace(/(\d{2})(\d{3})(\d+)/, '$1-$2-$3') : p;
     const first = n => String(n || '').trim().split(/\s+/)[0] || '';
@@ -115,11 +115,16 @@
             promo: ['אפשר לשלוח פרסומת', promoOk], notice: ['מחכים להודעת יידוע', noticeOk], optout: ['ביקשו לא לפנות', c => c.consent === 'optout']
         };
         const q = C.q.trim().toLowerCase();
+        const spent = c => purchasesOf(c).reduce((s, x) => s + (Number(x.price) || 0), 0);
         const rows = all.filter(F[C.filter][1]).filter(c => !q || `${c.name || ''} ${c.phone} ${pretty(c.phone)} ${c.topics || ''} ${c.notes || ''} ${purchasesOf(c).map(x => x.item).join(' ')}`.toLowerCase().includes(q));
+        if (C.sort === 'spent') rows.sort((a, b) => spent(b) - spent(a));
+        else if (C.sort === 'count') rows.sort((a, b) => purchasesOf(b).length - purchasesOf(a).length || spent(b) - spent(a));
+        const SORTS = [['last', 'קשר אחרון'], ['spent', 'סכום קניות'], ['count', 'מספר קניות']];
         $('#crm-body').innerHTML = `
             <div class="tools">
                 <input type="search" id="crm-q" placeholder="חיפוש: שם, מספר, נושא (למשל דוד)" value="${esc(C.q)}">
                 <div class="chips" id="crm-f">${Object.entries(F).map(([k, [l, f]]) => `<button data-f="${k}" class="${C.filter === k ? 'on' : ''}">${l} <small>${cnt(f)}</small></button>`).join('')}</div>
+                <div class="chips sort-chips" id="crm-sort"><small>מיון:</small>${SORTS.map(([k, l]) => `<button data-s="${k}" class="${C.sort === k ? 'on' : ''}">${l}</button>`).join('')}</div>
             </div>
             <div class="crm-actions">
                 <a class="pill-btn" href="#crm/new/notice">📨 תודה + ביקורת <small>${cnt(noticeOk)}</small></a>
@@ -130,11 +135,12 @@
             </div>
             <ul class="convs crm-list">${rows.length ? rows.map(c => `<li><button data-c="${esc(c.phone)}">
                 <span class="avatar">${c.status === 'buyer' ? '🛍️' : '👤'}</span>
-                <span class="mid"><span class="line1"><b>${esc(c.name || pretty(c.phone))}</b><time>${esc(fmtDate(c.last_contact))}</time></span>
+                <span class="mid"><span class="line1"><b>${esc(c.name || pretty(c.phone))}</b><time>${C.sort === 'last' ? esc(fmtDate(c.last_contact)) : (() => { const n = purchasesOf(c).length; return n ? `${nis(spent(c))} · ${n === 1 ? 'קנייה אחת' : n + ' קניות'}` : ''; })()}</time></span>
                 <span class="line2"><span class="prev">${(() => { const l = purchasesOf(c)[0]; return l ? '🛒 ' + esc(l.item || 'רכישה') + ' · ' + esc(fmtDate(l.date)) : esc(c.topics || (c.name ? pretty(c.phone) : '')); })()}</span><span class="tag c-${CONSENT[c.consent][1]}">${CONSENT[c.consent][0]}</span></span></span>
             </button></li>`).join('') : '<li class="empty">אין אנשי קשר שמתאימים</li>'}</ul>`;
         $('#crm-q').addEventListener('input', e => { C.q = e.target.value; const pos = e.target.selectionStart; renderContacts(); const i = $('#crm-q'); i.focus(); i.setSelectionRange(pos, pos); });
         $('#crm-f').addEventListener('click', e => { const b = e.target.closest('[data-f]'); if (b) { C.filter = b.dataset.f; renderContacts(); } });
+        $('#crm-sort').addEventListener('click', e => { const b = e.target.closest('[data-s]'); if (b) { C.sort = b.dataset.s; renderContacts(); } });
         $('#crm-add').addEventListener('click', () => openContact(null));
         $('#crm-csv').addEventListener('click', () => exportCsv(rows));
         $('.crm-list').addEventListener('click', e => { const b = e.target.closest('[data-c]'); if (b) openContact(b.dataset.c); });
