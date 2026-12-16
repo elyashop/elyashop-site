@@ -47,9 +47,64 @@
     const count = items => items.reduce((a, x) => a + (Number(x.qty) || 0), 0);
     const total = items => items.reduce((a, x) => { const f = P.byVar.get(String(x.variant_id)); return a + (f ? Number(f.v.price) * x.qty : 0); }, 0);
 
+    // מבקר מהאתר: מה יש לו בסל, מאיזה עמוד כתב ומתי
+    function ago(t) {
+        const m = Math.round((Date.now() - new Date(t)) / 60000);
+        if (m < 1) return 'עכשיו';
+        if (m < 60) return `לפני ${m} דק׳`;
+        const h = Math.round(m / 60);
+        if (h < 24) return h === 1 ? 'לפני שעה' : `לפני ${h} שעות`;
+        const d = Math.round(h / 24);
+        return d === 1 ? 'אתמול' : `לפני ${d} ימים`;
+    }
+    function pageName(path) {
+        const p = String(path || '').replace(/\/+$/, '') || '/';
+        if (p === '/' || p === '/index.html') return 'דף הבית';
+        const prod = p.match(/\/products?\/([^/?#]+)/);
+        if (prod) { const x = P.byId.get(decodeURIComponent(prod[1])); return x ? x.name : 'עמוד מוצר'; }
+        if (/checkout/.test(p)) return 'עמוד הסל והתשלום';
+        if (/shop/.test(p)) return 'החנות';
+        if (/track/.test(p)) return 'מעקב הזמנה';
+        return p;
+    }
+    async function webVisitor(c) {
+        const phone = c.phone;
+        const msgs = I().state.msgs || [];
+        let last = null, withCart = null;
+        for (let i = msgs.length - 1; i >= 0; i--) {
+            const m = msgs[i];
+            if (m.direction !== 'in') continue;
+            if (!last) last = m;
+            if (m.meta && Array.isArray(m.meta.site_cart)) { withCart = m; break; }
+        }
+        if (!last) return;
+        try { await loadProducts(); } catch { /* בלי שמות מוצרים */ }
+        const box = $('#chat-mode .web-info');
+        if (!box || (conv() && conv().phone) !== phone) return;
+        $('.web-visitor', box)?.remove();
+        let cartHtml = '';
+        if (withCart) {
+            const items = withCart.meta.site_cart.filter(x => P.byVar.has(String(x.variant_id)));
+            cartHtml = items.length
+                ? `<b>🛒 בסל: ${count(items)} ${count(items) === 1 ? 'פריט' : 'פריטים'} · ${money(total(items))}</b><ul>${items.map(x => {
+                    const { p, v } = P.byVar.get(String(x.variant_id));
+                    return `<li>${esc(p.name)}${p.vs.length > 1 ? ` · ${esc(v.option)}` : ''}${x.qty > 1 ? ` × ${x.qty}` : ''}</li>`;
+                }).join('')}</ul>`
+                : '<b>🛒 הסל ריק</b>';
+            if (withCart !== last) cartHtml += `<small>כך היה בסל ${ago(withCart.created_at)}</small>`;
+        }
+        const page = last.meta && last.meta.page;
+        box.insertAdjacentHTML('beforeend', `<div class="web-visitor">
+            ${c.contact_phone ? '' : '<div class="wv-row">📵 עוד לא השאיר מספר</div>'}
+            ${cartHtml ? `<div class="wv-cart">${cartHtml}</div>` : ''}
+            <div class="wv-row muted">${page ? `📄 כתב מהעמוד: ${esc(pageName(page))} · ` : ''}🕒 ${esc(ago(last.created_at))}</div>
+        </div>`);
+    }
+
     // נקרא בכל פעם שהשיחה מצוירת
     function chat() {
         const c = conv(), web = !c || String(c.phone).startsWith('web:');
+        if (c && web) webVisitor(c);
         $('#attach').hidden = web;
         const items = web ? [] : customerCart();
         const fab = $('#cart-fab');

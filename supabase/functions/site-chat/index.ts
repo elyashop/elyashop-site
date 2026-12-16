@@ -68,7 +68,11 @@ Deno.serve(async (req) => {
   const useName = curName || given;
   if (conv) await db.from("wa_conversations").update({ last_customer_at: now, updated_at: now, ...(!curName && given ? { name: given } : {}) }).eq("phone", phone);
   else await db.from("wa_conversations").insert({ phone, name: given || DEFAULT_NAME, last_customer_at: now, updated_at: now });
-  const { data: inMsg } = await db.from("wa_messages").insert({ phone, direction: "in", body: text, meta: { via: "site", page } }).select("id,direction,body").single();
+  // A copy of the visitor's cart as it was when they wrote, so the owner sees it in the chats app.
+  const sentCart = Array.isArray(b.cart)
+    ? b.cart.slice(0, 30).map((c: any) => ({ variant_id: String(c?.variant_id ?? "").slice(0, 64), qty: Math.max(1, Math.min(99, Math.floor(Number(c?.qty) || 1))) })).filter((c: any) => c.variant_id)
+    : undefined;
+  const { data: inMsg } = await db.from("wa_messages").insert({ phone, direction: "in", body: text, meta: { via: "site", page, ...(sentCart ? { site_cart: sentCart } : {}) } }).select("id,direction,body").single();
   const msgs: any[] = inMsg ? [out(inMsg)] : [];
 
   // The owner took over this chat: no AI, the owner answers from the chats app.
