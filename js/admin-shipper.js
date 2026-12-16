@@ -18,8 +18,8 @@
     window.ElyaShipper = {
         buttons(o) {
             if (o.delivery === 'pickup') return '';
-            return `<button type="button" class="btn small" data-shipper-quote title="מחיר מכל חברות השליחויות. לא מזמין כלום">💲 מחיר משלוח</button>
-                <a class="btn small" href="${SITE}" target="_blank" rel="noopener" data-shipper-open title="ההזמנה עצמה נעשית באתר של Shipper">📦 להזמין ב-Shipper</a>
+            // בלי בדיקת מחיר מראש (הוא שולח תמיד בדואר ישראל). הכפתור מעתיק את פרטי הלקוח ופותח את Shipper.
+            return `<a class="btn small" href="${SITE}" target="_blank" rel="noopener" data-shipper-open title="מעתיק את פרטי הלקוח ופותח את Shipper. ההזמנה עצמה נעשית שם">📦 להזמין ב-Shipper</a>
                 <button type="button" class="btn small" data-shipper-track title="מושך מ-Shipper את מספר המעקב ואיפה החבילה">🔄 מעקב</button>`;
         },
         box(o) { return o.delivery === 'pickup' ? '' : '<div class="shipper-box" hidden></div>'; }
@@ -42,17 +42,25 @@
         return [o.customer_name, o.phone, o.street ? [o.street, o.city].filter(Boolean).join(', ') : [o.address, o.city].filter(Boolean).join(', '), o.email || '', `הזמנה ${o.order_number}`].filter(Boolean).join('\n');
     }
 
-    async function quote(btn) {
+    // box: גודל החבילה להזמנה הזאת (מהשדות בתיבה). בלי box, Shipper מקבל את ברירת המחדל מההגדרות.
+    async function quote(btn, box) {
         const { card, id, o } = orderOf(btn);
-        show(card, '<p class="muted small">מבקש מחיר מ-Shipper…</p>');
+        if (!box) show(card, '<p class="muted small">מבקש מחיר מ-Shipper…</p>');
         await A().busy(btn, async () => {
             try {
-                const r = await invoke({ action: 'quote', orderId: id });
+                const r = await invoke({ action: 'quote', orderId: id, ...(box ? { box } : {}) });
                 const rows = (r.rates || []).slice(0, 6).map((x, i) => `
                     <li class="${i === 0 ? 'best' : ''}"><b>${A().esc(money(x.amount))}</b> · ${A().esc(x.carrier)}${x.service ? ' · ' + A().esc(x.service) : ''}${x.days ? ` · ${Number(x.days) === 1 ? 'יום אחד' : A().esc(x.days) + ' ימים'}` : ''}${i === 0 ? ' <span class="pill paid">הכי זול</span>' : ''}</li>`).join('');
                 const charged = o && Number(o.shipping) > 0 ? `הלקוח שילם ${money(o.shipping)} על המשלוח.` : 'המשלוח היה חינם ללקוח.';
                 show(card, `
-                    <div class="shp-head">💲 מחירי משלוח ל${A().esc(o?.city || 'הלקוח')} <span class="muted small">חבילה ${A().esc(r.box.length)}×${A().esc(r.box.width)}×${A().esc(r.box.height)} ס"מ, ${A().esc(r.box.weight)} ק"ג</span></div>
+                    <div class="shp-head">💲 מחירי משלוח ל${A().esc(o?.city || 'הלקוח')}</div>
+                    <div class="shp-size small">חבילה:
+                        <label>אורך <input type="number" min="1" step="1" data-box="length" value="${A().esc(r.box.length)}"></label>
+                        <label>רוחב <input type="number" min="1" step="1" data-box="width" value="${A().esc(r.box.width)}"></label>
+                        <label>גובה <input type="number" min="1" step="1" data-box="height" value="${A().esc(r.box.height)}"></label> ס"מ
+                        <label>משקל <input type="number" min="0.1" step="0.1" data-box="weight" value="${A().esc(r.box.weight)}"></label> ק"ג
+                        <button type="button" class="btn small" data-shipper-requote>🔄 מחיר לגודל הזה</button>
+                    </div>
                     ${rows ? `<ul class="shp-rates">${rows}</ul>` : '<p class="muted small">Shipper לא החזיר מחירים לכתובת הזאת. כדאי לבדוק שהעיר והרחוב כתובים נכון.</p>'}
                     <p class="small muted">${A().esc(charged)} זה רק מחיר: כלום לא הוזמן ולא חויב.</p>
                     <div class="order-actions">
@@ -91,7 +99,19 @@
 
     document.addEventListener('click', async e => {
         const q = e.target.closest('[data-shipper-quote]'); if (q) { e.preventDefault(); quote(q); return; }
+        const rq = e.target.closest('[data-shipper-requote]');
+        if (rq) {
+            e.preventDefault();
+            const box = {}; rq.closest('.shp-size').querySelectorAll('[data-box]').forEach(i => { const v = Number(i.value); if (v > 0) box[i.dataset.box] = v; });
+            quote(rq, box); return;
+        }
         const t = e.target.closest('[data-shipper-track]'); if (t) { e.preventDefault(); track(t); return; }
+        const op = e.target.closest('[data-shipper-open]');
+        if (op && op.closest('.order')) {
+            const { o } = orderOf(op);
+            try { await navigator.clipboard.writeText(copyText(o || {})); A().toast('פרטי הלקוח הועתקו. מדביקים אותם ב-Shipper'); } catch { /* the link still opens */ }
+            return;
+        }
         const c = e.target.closest('[data-shipper-copy]');
         if (c) {
             const { o } = orderOf(c);

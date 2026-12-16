@@ -2,7 +2,7 @@
 // Only signed-in store admins may call it. It NEVER books a courier and NEVER charges:
 // it does not call POST /transactions. Booking is done by the owner on Shipper's own site.
 // POST { action: "status" }            -> { ok, configured, from } : is SHIPPER_TOKEN set, and is the pickup address filled in
-// POST { action: "quote", orderId }    -> { ok, rates: [...] } : prices from the carriers for this order (Israel to Israel).
+// POST { action: "quote", orderId, box? } -> { ok, rates: [...] } (box: {length,width,height,weight} for this parcel) : prices from the carriers for this order (Israel to Israel).
 //      Shipper keeps the request as a draft shipment in the account; nothing is booked or paid.
 // POST { action: "track", orderId }    -> { ok, found, carrier, tracking_number, tracking_url, status, events: [...] }
 //      finds the shipment booked on Shipper's site for this order (by its tracking number, or by the customer's phone),
@@ -39,7 +39,7 @@ Deno.serve(async (req) => {
     const token = env("SHIPPER_TOKEN");
     if (body.action === "status") return json({ ok: true, configured: !!token, from: !!(cfg.city && cfg.street) });
     if (!token) return json({ ok: false, setup: true, error: "Shipper עוד לא מחובר: צריך ליצור אפליקציה באתר של Shipper ולשים את המפתח ב-Supabase בשם SHIPPER_TOKEN." });
-    if (body.action === "quote") return json(await quote(token, cfg, body.orderId));
+    if (body.action === "quote") return json(await quote(token, cfg, body.orderId, body.box));
     if (body.action === "track") return json(await track(token, body.orderId));
     return json({ error: "unknown action" }, 400);
   } catch (err) {
@@ -55,7 +55,7 @@ async function config() {
 async function order(id: unknown) {
   const n = Number(id);
   if (!Number.isFinite(n)) throw new Error("הזמנה לא תקינה");
-  const { data, error } = await admin.from("orders").select("id,order_number,phone,city,street,delivery,items,items_total,tracking_number,tracking_url").eq("id", n).maybeSingle();
+  const { data, error } = await admin.from("orders").select("id,order_number,customer_name,phone,city,street,delivery,items,items_total,tracking_number,tracking_url").eq("id", n).maybeSingle();
   if (error || !data) throw new Error("ההזמנה לא נמצאה");
   return data as Record<string, any>;
 }
@@ -72,26 +72,42 @@ async function call(method: "GET" | "POST", path: string, token: string, body?: 
   const j = await res.json().catch(() => ({}));
   if (res.status === 401) throw new Error("Shipper לא מכיר את המפתח. צריך לבדוק את SHIPPER_TOKEN ב-Supabase.");
   if (!res.ok) {
-    const errs = j?.errors && typeof j.errors === "object" ? Object.values(j.errors).flat().join(" · ") : "";
-    throw Object.assign(new Error(errs || j?.message || `Shipper ${res.status}`), { status: res.status });
+    const errs = j?.errors && typeof j.errors === "object" ? Object.entries(j.errors).map(([k, v]) => `${k}: ${[v].flat().join(", ")}`).join(" · ") : "";
+    const det = j?.error?.details && typeof j.error.details === "object" ? Object.values(j.error.details).flat().join(" · ") : "";
+    const raw = errs || det || j?.error?.message || j?.message || (typeof j?.error === "string" ? j.error : "") || JSON.stringify(j).slice(0, 400);
+    console.log("[shipper]", method, path.split("?")[0], res.status, JSON.stringify(j).slice(0, 800));
+    throw Object.assign(new Error(`Shipper ${res.status}: ${raw}`), { status: res.status, body: j });
   }
   return j?.data ?? j;
 }
 
 const cut = (s: unknown, n: number) => String(s ?? "").trim().slice(0, n);
+// Israeli phone to international format: 0521234567 -> +972521234567
+const intl = (p: unknown) => { const d = String(p ?? "").replace(/\D/g, ""); if (!d) return ""; return "+" + (d.startsWith("972") ? d : d.startsWith("0") ? "972" + d.slice(1) : d); };
+const names = (full: unknown) => { const parts = String(full ?? "").trim().split(/\s+/).filter(Boolean); return { first_name: cut(parts[0] || "לקוח", 35), last_name: cut(parts.slice(1).join(" ") || parts[0] || "לקוח", 35) }; };
+async function settings() {
+  const { data } = await admin.from("site_config").select("value").eq("key", "settings").maybeSingle();
+  return (data?.value ?? {}) as Record<string, any>;
+}
 const num = (v: unknown, d: number) => { const x = Number(v); return Number.isFinite(x) && x > 0 ? Math.round(x * 1000) / 1000 : d; };
 
-async function quote(token: string, cfg: Record<string, any>, orderId: unknown) {
+async function quote(token: string, cfg: Record<string, any>, orderId: unknown, box?: Record<string, unknown>) {
   if (!cfg.city || !cfg.street) return { ok: false, needsFrom: true, error: "חסרה כתובת האיסוף שלך ל-Shipper. ממלאים אותה בהגדרות, בחלק של המשלוח." };
   const o = await order(orderId);
   if (o.delivery === "pickup") return { ok: false, error: "זו הזמנה לאיסוף עצמי" };
   if (!o.city || !o.street) return { ok: false, error: "בהזמנה חסרים עיר או רחוב, אז אי אפשר לבקש מחיר" };
-  const weight = num(cfg.weight, 1), length = num(cfg.length, 25), width = num(cfg.width, 20), height = num(cfg.height, 10);
+  // The box can change per order: a size sent with the request wins, then the saved default, then 25x20x10 cm, 1 kg.
+  const b = box ?? {};
+  const weight = num(b.weight, num(cfg.weight, 1)), length = num(b.length, num(cfg.length, 25)), width = num(b.width, num(cfg.width, 20)), height = num(b.height, num(cfg.height, 10));
   const qty = Array.isArray(o.items) ? o.items.reduce((s: number, i: any) => s + (Number(i.qty) || 1), 0) : 1;
-  const addr = (city: unknown, street: unknown) => ({ country_code: "IL", city_name: cut(city, 30), street_1: cut(street, 35) });
+  const st = await settings();
+  // Shipper needs a name and phone on both addresses. Sender: the store. Recipient: the customer on the order.
+  const from = { ...names(cfg.senderName || st.businessName || st.storeName || "Elyashop"), phone: intl(cfg.senderPhone || st.whatsapp) };
+  const to = { ...names(o.customer_name), phone: intl(o.phone) };
+  const addr = (city: unknown, street: unknown, who: Record<string, string>) => ({ country_code: "IL", city_name: cut(city, 30), street_1: cut(street, 35), ...who });
   const req: Record<string, any> = {
-    address_from: addr(cfg.city, cfg.street),
-    address_to: addr(o.city, o.street),
+    address_from: addr(cfg.city, cfg.street, from),
+    address_to: addr(o.city, o.street, to),
     parcels: [{ weight, length, width, height }],
     customs_declaration: { currency: "ILS", items: [{ description: "Smart home products", quantity: Math.max(1, qty), item_weight: weight, item_value: Math.max(1, Number(o.items_total) || 1), origin_country_code: "IL" }] },
     unit_of_measurement: "metric", parcels_type: "COMMODITY", currency: "ILS", has_insurance: false,

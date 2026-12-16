@@ -458,3 +458,7 @@ a.todo-item { color: inherit; text-decoration: none; }
 .shipper-box .shp-ev li { font-size: .88rem; }
 .shipper-settings { border-top: 1px dashed #EDE4D6; padding-top: .4rem; }
 .shipper-settings .grid-form { margin: .4rem 0 .6rem; }
+
+.shp-size{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin:6px 0}
+.shp-size label{display:inline-flex;align-items:center;gap:4px;margin:0}
+.shp-size input{width:64px;padding:4px 6px}
