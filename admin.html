@@ -7,7 +7,7 @@
     <link rel="icon" href="favicon.ico" sizes="any">
     <title>ניהול — Elyashop</title>
     <link href="https://fonts.googleapis.com/css2?family=Rubik:wght@500;600;700&family=Assistant:wght@400;600;700&display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="css/admin.css?v=202612172200">
+    <link rel="stylesheet" href="css/admin.css?v=202612172300">
 </head>
 <body>
     <!-- התחברות -->
@@ -203,6 +203,19 @@
                         <label style="flex-direction:row;align-items:center;gap:.5rem"><input id="s-pickupEnabled" type="checkbox" style="width:auto"> לאפשר איסוף עצמי</label>
                         <label class="wide">איסוף עצמי — מה שמוצג באתר (בלי כתובת מלאה)<input id="s-pickupAddress" placeholder="שעלבים · הכתובת המדויקת נשלחת אחרי ההזמנה"></label>
                         <label class="wide">כתובת מלאה לאיסוף (נשלחת רק ללקוח שהזמין, בהודעת "מוכנה לאיסוף")<input id="s-pickupAddressPrivate"></label>
+                        <div class="wide shipper-settings" id="shipper-settings">
+                            <h3 class="form-sec">📦 Shipper: מאיפה החבילה יוצאת (רק לך, לא מוצג באתר)</h3>
+                            <p class="small muted" id="sh-status"></p>
+                            <div class="grid-form">
+                                <label>עיר<input id="sh-city" placeholder="כמו ברשימה של דואר ישראל"></label>
+                                <label>רחוב ומספר בית<input id="sh-street" placeholder="הרצל 12"></label>
+                                <label>אורך החבילה (ס"מ)<input id="sh-length" type="number" min="1" step="1" placeholder="25"></label>
+                                <label>רוחב (ס"מ)<input id="sh-width" type="number" min="1" step="1" placeholder="20"></label>
+                                <label>גובה (ס"מ)<input id="sh-height" type="number" min="1" step="1" placeholder="10"></label>
+                                <label>משקל (ק"ג)<input id="sh-weight" type="number" min="0.1" step="0.1" placeholder="1"></label>
+                            </div>
+                            <button type="button" class="btn" id="sh-save">💾 שמור פרטי Shipper</button>
+                        </div>
                         <h3 class="wide form-sec">💳 תשלום</h3>
                         <label style="flex-direction:row;align-items:center;gap:.5rem" title="להדליק רק אחרי שהסליקה ב-Upay אושרה והמפתחות של SUMIT הוכנסו ל-Supabase"><input id="s-cardPayments" type="checkbox" style="width:auto"> תשלום באשראי באתר (SUMIT)</label>
                         <label>מקסימום תשלומים באשראי<input id="s-maxPayments" type="number" min="1" max="12" step="1"></label>
@@ -319,7 +332,8 @@
     <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.min.js"></script>
     <script src="js/config.js?v=202612071500"></script>
     <script src="js/mfa.js?v=202612082330"></script>
-    <script src="js/admin.js?v=202612171800"></script>
+    <script src="js/admin-shipper.js?v=202612172300"></script>
+    <script src="js/admin.js?v=202612172300"></script>
     <script src="js/admin-ad-studio.js?v=202612172200"></script>
     <script src="js/admin-ads.js?v=202612172200"></script>
     <script src="js/admin-meta-ads.js?v=202612172200"></script>
