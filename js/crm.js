@@ -141,9 +141,88 @@
             img.src = url;
         });
     }
+    // ---------- הצ'אט עם הלקוח (כמו בוואטסאפ) ----------
+    // ההיסטוריה יובאה מגיבוי הוואטסאפ (source=backup). הודעות חדשות מוסיפים ידנית כאן.
+    async function addMsg(phone, me, body) {
+        body = String(body || '').trim(); if (!body) return null;
+        const { data, error } = await db().from('contact_messages').insert({ phone, me, body, source: 'manual' }).select().single();
+        if (error) { toast('לא נשמר', true); return null; }
+        return data;
+    }
+    const dayLabel = d => {
+        const t = new Date(); t.setHours(0, 0, 0, 0);
+        const x = new Date(d); x.setHours(0, 0, 0, 0);
+        const diff = Math.round((t - x) / DAY);
+        return diff === 0 ? 'היום' : diff === 1 ? 'אתמול' : x.toLocaleDateString('he-IL', { day: 'numeric', month: 'long', year: x.getFullYear() === t.getFullYear() ? undefined : 'numeric' });
+    };
+    const hhmm = d => new Date(d).toLocaleTimeString('he-IL', { hour: '2-digit', minute: '2-digit' });
+    const linkify = s => esc(s).replace(/https?:\/\/[^\s<]+/g, u => `<a href="${u}" target="_blank" rel="noopener">${u}</a>`);
+    function bubbles(list) {
+        let last = '', out = '';
+        for (const m of list) {
+            const day = new Date(m.at).toDateString();
+            if (day !== last) { out += `<div class="chat-day"><span>${esc(dayLabel(m.at))}</span></div>`; last = day; }
+            out += `<div class="msg ${m.me ? 'out' : 'in'}${m.source === 'manual' ? ' manual' : ''}" data-id="${m.id}"><span class="text">${linkify(m.body)}</span><span class="meta">${hhmm(m.at)}${m.source === 'manual' ? ' · ✎' : ''}</span></div>`;
+        }
+        return out || '<p class="muted small" style="text-align:center;margin:2rem 0">אין עדיין הודעות. אפשר להוסיף מה הוא כתב למטה.</p>';
+    }
+    async function openChat(phone) {
+        const c = byPhone(phone); if (!c) return;
+        C.edit = c;
+        const card = $('#contact-card');
+        card.classList.add('ct-chat');
+        card.innerHTML = `
+            <div class="sheet-head"><button class="icon" id="ch-back" aria-label="חזרה">→</button><h2>${esc(c.name || pretty(c.phone))}</h2><a class="icon" href="https://wa.me/${c.phone}" target="_blank" rel="noopener" aria-label="פתח בוואטסאפ">↗</a><button class="icon" data-close aria-label="סגירה">✕</button></div>
+            <div class="msgs" id="ch-msgs"><p class="muted small" style="text-align:center">טוען…</p></div>
+            <div class="ch-compose">
+                <textarea id="ch-text" rows="2" placeholder="להדביק מה הוא כתב, או לכתוב תשובה"></textarea>
+                <div class="ch-btns">
+                    <button class="pill-btn" id="ch-in">⬅ הוא כתב</button>
+                    <button class="pill-btn" id="ch-out">אני כתבתי ➡</button>
+                    ${c.consent === 'optout' ? '' : '<a class="pill-btn primary" id="ch-send" href="#" target="_blank" rel="noopener">שלח בוואטסאפ</a>'}
+                </div>
+            </div>`;
+        $('#contact-sheet').hidden = false;
+        let list = [];
+        const box = $('#ch-msgs');
+        const draw = () => { box.innerHTML = bubbles(list); box.scrollTop = box.scrollHeight; };
+        const { data, error } = await db().from('contact_messages').select('id,me,body,at,source').eq('phone', phone).order('at').order('id').limit(3000);
+        if (C.edit !== c) return;
+        if (error) { box.innerHTML = '<p class="warn">לא הצלחתי לטעון את הצ\'אט</p>'; return; }
+        list = data || []; draw();
+        const push = async me => {
+            const ta = $('#ch-text'), m = await addMsg(c.phone, me, ta.value);
+            if (!m) return false;
+            list.push(m); ta.value = ''; draw();
+            const now = new Date().toISOString();
+            const patch = { last_contact: now.slice(0, 10) };
+            if (me) patch.followup_sent_at = now;
+            await saveFollow(c.phone, patch);
+            return true;
+        };
+        $('#ch-in').addEventListener('click', () => { if (!$('#ch-text').value.trim()) return toast('אין מה לשמור', true); push(false); });
+        $('#ch-out').addEventListener('click', () => { if (!$('#ch-text').value.trim()) return toast('אין מה לשמור', true); push(true); });
+        $('#ch-send')?.addEventListener('click', e => {
+            const t = $('#ch-text').value.trim();
+            if (!t) { e.preventDefault(); return toast('כתוב קודם את ההודעה', true); }
+            e.currentTarget.href = `https://wa.me/${c.phone}?text=${encodeURIComponent(t)}`;
+            setTimeout(() => push(true), 300);
+        });
+        $('#ch-back').addEventListener('click', () => openContact(c.phone));
+        box.addEventListener('click', async e => {
+            const b = e.target.closest('.msg.manual'); if (!b || e.target.closest('a')) return;
+            if (!confirm('למחוק את ההודעה הזאת?')) return;
+            const id = Number(b.dataset.id);
+            const { error } = await db().from('contact_messages').delete().eq('id', id);
+            if (error) return toast('המחיקה נכשלה', true);
+            list = list.filter(m => m.id !== id); draw();
+        });
+    }
+
     function openReply(phone) {
         const c = byPhone(phone); if (!c) return;
         C.edit = c;
+        $('#contact-card').classList.remove('ct-chat');
         $('#contact-card').innerHTML = `
             <div class="sheet-head"><h2>💬 ${esc(c.name || pretty(c.phone))} ענה</h2><button class="icon" data-close aria-label="סגירה">✕</button></div>
             ${c.followup_note ? `<p class="fu-note">${esc(c.followup_note)}</p>` : ''}
@@ -183,6 +262,8 @@
                 log: [...(c.log || []), { at: today.toISOString(), consent: c.consent, note: `הלקוח ענה${sent ? ' ונשלחה תשובה' : ''}: ${note}`.slice(0, 300) }]
             };
             if (sent) Object.assign(patch, { followup_msg: reply, followup_sent_at: today.toISOString() });
+            if (d.customer_said) await addMsg(c.phone, false, d.customer_said);
+            if (sent) await addMsg(c.phone, true, reply);
             if (await saveFollow(c.phone, patch)) toast(sent ? 'נשלח ועודכן' : 'עודכן');
             closeContact(); if (!$('#crm-view').hidden) renderContacts();
         };
@@ -246,10 +327,11 @@
         const wa = phone ? `https://wa.me/${c.phone}` : '';
         const hasChat = phone && window.ElyaHasChat && window.ElyaHasChat(c.phone);
         const pf = promoFrom(c);
+        $('#contact-card').classList.remove('ct-chat');
         $('#contact-card').innerHTML = `
             <div class="sheet-head"><h2>${phone ? esc(c.name || pretty(c.phone)) : 'איש קשר חדש'}</h2><button class="icon" data-close aria-label="סגירה">✕</button></div>
             ${phone ? `${c.name ? `<p class="muted small" dir="ltr" style="text-align:right">${esc(pretty(c.phone))}</p>` : ''}
-            <div class="btns">${hasChat ? `<a class="pill-btn" href="#${encodeURIComponent(c.phone)}">💬 השיחה באפליקציה</a>` : ''}<a class="pill-btn" href="${wa}" target="_blank" rel="noopener">פתח בוואטסאפ ↗</a></div>` :
+            <div class="btns"><button class="pill-btn primary" id="ct-chat">💬 הצ'אט</button>${hasChat ? `<a class="pill-btn" href="#${encodeURIComponent(c.phone)}">שיחת הבוט</a>` : ''}<a class="pill-btn" href="${wa}" target="_blank" rel="noopener">פתח בוואטסאפ ↗</a></div>` :
             `<label class="fld">טלפון<input id="ct-phone" inputmode="tel" placeholder="050-1234567" dir="ltr"></label>`}
             ${phone ? `<div class="ct-now">
             <label class="fld">איפה הוא עומד<select id="ct-stage"><option value="">—</option>${STAGE_ORDER.map(k => `<option value="${k}" ${c.followup_stage === k ? 'selected' : ''}>${STAGES[k][0]}</option>`).join('')}</select></label>
@@ -276,8 +358,10 @@
         $('#contact-sheet').hidden = false;
         $('#ct-save').addEventListener('click', saveContact);
         $('#ct-freply')?.addEventListener('click', () => openReply(c.phone));
+        $('#ct-chat')?.addEventListener('click', () => openChat(c.phone));
         $('#ct-fsend')?.addEventListener('click', () => setTimeout(async () => {
             const now = new Date().toISOString();
+            await addMsg(c.phone, true, c.followup_msg);
             const log = [...(c.log || []), { at: now, consent: c.consent, note: 'נשלחה הודעת מעקב אישית' }];
             if (await saveFollow(c.phone, { followup_sent_at: now, last_contact: now.slice(0, 10), log })) { toast('סומן כנשלח'); closeContact(); if (!$('#crm-view').hidden) renderContacts(); }
         }, 300));
@@ -348,7 +432,7 @@
         a.download = `לקוחות-Elyashop-${new Date().toISOString().slice(0, 10)}.csv`;
         a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 1000);
     }
-    function closeContact() { $('#contact-sheet').hidden = true; C.edit = null; }
+    function closeContact() { $('#contact-sheet').hidden = true; $('#contact-card').classList.remove('ct-chat'); C.edit = null; }
     async function saveContact() {
         const c = C.edit;
         const row = { name: $('#ct-name').value.trim() || null, status: $('#ct-status').value, notes: $('#ct-notes').value.trim() || null, updated_at: new Date().toISOString() };

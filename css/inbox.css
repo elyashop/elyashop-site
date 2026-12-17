@@ -484,3 +484,18 @@ body.tabs .tabbed .convs { padding-bottom: .5rem; }
 .ct-now { margin: .4rem 0 .8rem; }
 .ct-more { margin: .6rem 0; border-top: 1px solid var(--line); padding-top: .5rem; }
 .ct-more > summary { cursor: pointer; font-weight: 600; color: var(--ink); padding: .3rem 0; }
+
+/* צ'אט עם לקוח בתוך כרטיס איש הקשר */
+.sheet-card.ct-chat { height: 92vh; max-height: 92vh; display: flex; flex-direction: column; padding: .5rem 0 0; overflow: hidden; }
+.sheet-card.ct-chat::before { margin-bottom: .3rem; }
+.sheet-card.ct-chat .sheet-head { padding: 0 .7rem .45rem; border-bottom: 1px solid var(--line); }
+.sheet-card.ct-chat .sheet-head h2 { font-size: 1.05rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sheet-card.ct-chat a.icon { text-decoration: none; color: inherit; display: inline-grid; place-items: center; }
+.sheet-card.ct-chat .msgs { flex: 1; min-height: 0; }
+.chat-day { align-self: center; margin: .5rem 0 .25rem; }
+.chat-day span { background: var(--card); color: var(--muted); font-size: .74rem; padding: .2rem .65rem; border-radius: 8px; box-shadow: var(--shadow); }
+.msg.manual { cursor: pointer; }
+.ch-compose { flex: none; background: var(--chat); border-top: 1px solid var(--line); padding: .5rem .6rem calc(.6rem + var(--safe-b)); display: flex; flex-direction: column; gap: .45rem; }
+.ch-compose textarea { resize: none; border: 0; border-radius: 16px; padding: .6rem .9rem; background: var(--field); outline: none; line-height: 1.35; box-shadow: var(--shadow); font: inherit; color: inherit; }
+.ch-btns { display: flex; gap: .4rem; flex-wrap: wrap; }
+.ch-btns > * { flex: 1; justify-content: center; text-align: center; white-space: nowrap; }
