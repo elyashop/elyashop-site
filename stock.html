@@ -1,0 +1,92 @@
+<!DOCTYPE html>
+<html lang="he" dir="rtl">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+    <meta name="robots" content="noindex, nofollow">
+    <title>Elyashop מלאי</title>
+    <link rel="icon" href="favicon.ico" sizes="any">
+    <link rel="manifest" href="stock.webmanifest">
+    <link rel="apple-touch-icon" href="images/apple-touch-icon.png">
+    <meta name="theme-color" content="#FFFFFF" media="(prefers-color-scheme: light)">
+    <meta name="theme-color" content="#0F1A16" media="(prefers-color-scheme: dark)">
+    <meta name="color-scheme" content="light dark">
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-title" content="מלאי">
+    <link href="https://fonts.googleapis.com/css2?family=Assistant:wght@400;600;700&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="css/stock.css?v=202612180100">
+</head>
+<body>
+    <!-- התחברות -->
+    <div id="login" class="login" hidden>
+        <form id="login-form">
+            <img src="images/favicon-96.png" alt="">
+            <h1>Elyashop מלאי</h1>
+            <label>אימייל<input type="email" id="login-email" required autocomplete="username"></label>
+            <label>סיסמה<input type="password" id="login-password" required autocomplete="current-password"></label>
+            <p class="err" id="login-error"></p>
+            <button class="primary">כניסה</button>
+        </form>
+    </div>
+
+    <div id="app" hidden>
+        <header class="top">
+            <a class="back" href="admin" aria-label="חזרה לניהול" title="חזרה לניהול"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18l6-6-6-6"/></svg></a>
+            <h1>מלאי</h1>
+            <button class="icon" id="open-settings" aria-label="הגדרות המלאי" title="הגדרות"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg></button>
+        </header>
+
+        <nav class="tabs" id="tabs" aria-label="חלקי המלאי">
+            <button data-tab="order" class="on"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="9" cy="20" r="1.5"/><circle cx="18" cy="20" r="1.5"/><path d="M2 3h3l2.6 12.4a2 2 0 0 0 2 1.6h8.6a2 2 0 0 0 2-1.6L22 7H6"/></svg><span>להזמין</span><b class="badge" data-badge="order" hidden></b></button>
+            <button data-tab="coming"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M1 4h13v12H1z"/><path d="M14 9h4l4 4v3h-8z"/><circle cx="5.5" cy="18.5" r="2"/><circle cx="17.5" cy="18.5" r="2"/></svg><span>בדרך</span><b class="badge muted" data-badge="coming" hidden></b></button>
+            <button data-tab="items"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 8l-9-5-9 5 9 5 9-5z"/><path d="M3 8v8l9 5 9-5V8"/><path d="M12 13v8"/></svg><span>מוצרים</span></button>
+        </nav>
+
+        <main>
+            <section data-panel="order"></section>
+            <section data-panel="coming" hidden></section>
+            <section data-panel="items" hidden></section>
+        </main>
+    </div>
+
+    <!-- הגדרות -->
+    <div class="sheet" id="settings" hidden>
+        <form class="sheet-box" id="settings-form">
+            <div class="sheet-head"><h2>הגדרות המלאי</h2><button type="button" class="icon" data-close aria-label="סגירה">✕</button></div>
+            <label>כמה ימים לוקח למשלוח מהספק להגיע
+                <input type="number" id="s-leadDays" min="1" max="120" step="1">
+                <small id="s-lead-measured"></small>
+            </label>
+            <label>יום קבוע להזמנה המרוכזת
+                <select id="s-orderDay">
+                    <option value="0">ראשון</option><option value="1">שני</option><option value="2">שלישי</option><option value="3">רביעי</option><option value="4">חמישי</option><option value="5">שישי</option><option value="6">שבת</option>
+                </select>
+            </label>
+            <label>מוצר נכנס אוטומטית למלאי קבוע אם נמכרו ממנו לפחות
+                <span class="inline"><input type="number" id="s-autoKeepMin" min="1" max="99" step="1"> יחידות בשנתיים האחרונות</span>
+            </label>
+            <label>שער הדולר לחישוב
+                <input type="number" id="s-usdRate" min="1" max="10" step="0.01">
+            </label>
+            <details class="how">
+                <summary>איך המערכת מחליטה</summary>
+                <ul>
+                    <li><b>מחזיקים במלאי:</b> מוצרים שנמכרים הרבה. כשהמלאי יורד למינימום, הם נכנסים לרשימת ההזמנה עד הכמות שבחרת.</li>
+                    <li><b>הזמנה מראש:</b> לא מחזיקים מהם. כשלקוח מזמין, המוצר נכנס להזמנה הבאה לספק.</li>
+                    <li><b>מינימום ויעד:</b> מחושבים מקצב המכירות וזמן ההגעה. אפשר לשנות לכל מוצר.</li>
+                    <li><b>זמן הגעה:</b> אחרי שתסמן הזמנות שהגיעו, המערכת לומדת כמה זמן זה לוקח באמת.</li>
+                </ul>
+            </details>
+            <button class="primary">שמירה</button>
+        </form>
+    </div>
+
+    <div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.min.js"></script>
+    <script src="js/config.js?v=202612071500"></script>
+    <script src="js/mfa.js?v=202612082330"></script>
+    <script src="js/stock.js?v=202612180100"></script>
+</body>
+</html>

@@ -150,7 +150,7 @@
         const low = O.stock.length - out;
         const title = [out ? `${out} אזלו מהמלאי` : '', low ? `${low} עומדים להיגמר` : ''].filter(Boolean).join(' · ');
         const names = O.stock.slice(0, 3).map(v => `${v.products.name}${v.option ? ' · ' + v.option : ''} (${v.stock})`).join(', ');
-        return `<a class="low-stock${out ? ' out' : ''}" href="admin#products" target="_blank" rel="noopener">
+        return `<a class="low-stock${out ? ' out' : ''}" href="stock" target="_blank" rel="noopener">
             <span class="ls-ic">⚠️</span><span class="ls-tx"><b>${title}</b><small>${esc(names)}${O.stock.length > 3 ? ` ועוד ${O.stock.length - 3}` : ''}</small></span><i>‹</i></a>`;
     }
     function paintStock() { const h = stockHtml(); $$('.stock-slot').forEach(el => { el.innerHTML = h; el.hidden = !h; }); }
