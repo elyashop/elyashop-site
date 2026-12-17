@@ -464,3 +464,17 @@ body.tabs .tabbed .convs { padding-bottom: .5rem; }
 .cp-in input { flex: 1; min-width: 0; width: 100%; border: 0; background: transparent; padding: .6rem 0; font-size: 1rem; outline: none; color: inherit; }
 .cp-in i { font-style: normal; color: var(--muted); font-size: .85rem; flex: none; }
 @media (max-width: 380px) { .cp-grid { grid-template-columns: 1fr 1fr; } }
+
+/* מעקב אישי */
+.tag.c-orange { background: var(--wait-s); color: var(--wait); }
+.tag.c-yellow { background: #FEF3C7; color: #92400E; }
+.fu-sec { margin: .9rem 0 .2rem; }
+.fu-sec h3, .fu-sec summary { font-size: .95rem; color: var(--ink); margin: 0 0 .2rem; cursor: pointer; display: flex; gap: .4rem; align-items: center; flex-wrap: wrap; }
+.fu-list li.fu { display: block; }
+.fu-top { display: flex; align-items: center; gap: .5rem; }
+.fu-top .who2 { border: 0; background: transparent; text-align: right; padding: 0; color: var(--ink); cursor: pointer; }
+.fu-stage { border: 1px solid var(--line); border-radius: 99px; padding: .25rem .5rem; background: var(--field); font-size: .85rem; color: var(--ink); }
+.fu-note { font-size: .88rem; line-height: 1.45; margin: .35rem 0; color: var(--muted); }
+.fu-msg summary { cursor: pointer; color: var(--accent); font-weight: 600; font-size: .88rem; padding: .2rem 0; }
+.fu-msg .preview { margin: .4rem 0; white-space: pre-wrap; }
+.fu-list .btns { margin-top: .3rem; }

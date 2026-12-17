@@ -34,6 +34,26 @@
     const audOk = aud => aud === 'leads' ? leadNoticeOk : aud === 'promo' ? promoOk : noticeOk;
     const promoFrom = c => c.consent === 'notice' && c.consent_at ? new Date(new Date(c.consent_at).getTime() + NOTICE_DAYS * DAY) : null;
 
+    // ---------- מעקב אישי (followup) ----------
+    // שלב לכל איש קשר + הודעה אישית מוכנה. נבנה ממעבר על כל צ'אטי הוואטסאפ (12/2026).
+    const STAGES = {
+        urgent: ['בעיה פתוחה', 'red', 'לטפל לפני כל דבר אחר.'],
+        hot: ['ליד חם', 'orange', 'שווה לשלוח עכשיו.'],
+        one: ['הודעה אחת', 'yellow', 'הודעה קצרה אחת, ואם אין תשובה – לעזוב.'],
+        wait: ['לחכות', 'blue', 'לא לשלוח עכשיו.'],
+        done: ['טופל', 'green', 'נסגר, אין צורך בהודעה.'],
+        skip: ['לא לפנות', 'gray', 'לא לשלוח הודעות.']
+    };
+    const STAGE_ORDER = ['urgent', 'hot', 'one', 'wait', 'done', 'skip'];
+    const toSend = c => (c.followup_stage === 'hot' || c.followup_stage === 'one') && c.followup_msg && !c.followup_sent_at && c.consent !== 'optout';
+    const waLink = c => `https://wa.me/${c.phone}?text=${encodeURIComponent(c.followup_msg || '')}`;
+    async function saveFollow(phone, patch) {
+        const { error } = await db().from('contacts').update({ ...patch, updated_at: new Date().toISOString() }).eq('phone', phone);
+        if (error) { toast('השמירה נכשלה', true); return false; }
+        const c = byPhone(phone); if (c) Object.assign(c, patch);
+        return true;
+    }
+
     // ---------- טקסט ההודעה ----------
     const unsubUrl = c => `${SITE}/u?t=${c.unsub_token}`;
     function footer(c) {
@@ -97,13 +117,82 @@
             if (a === 'new') renderCompose(b === 'notice' ? 'notice' : b === 'leads' ? 'leads' : 'promo');
             else if (a === 'c') renderCampaign(Number(b));
             else if (a === 'msgs') renderCampaigns();
+            else if (a === 'follow') renderFollow();
             else renderContacts();
         };
         if (!C.loaded) { $('#crm-body').innerHTML = '<p class="empty">טוען...</p>'; load().then(ok => { if (ok !== false) go(); }); } else go();
     }
     function hide() { $('#crm-view').hidden = true; closeContact(); }
     function tabs(on) {
-        $('#crm-tabs').innerHTML = `<a href="#crm" class="${on === 'contacts' ? 'on' : ''}">אנשי קשר</a><a href="#crm/msgs" class="${on === 'msgs' ? 'on' : ''}">הודעות</a>`;
+        const n = C.contacts.filter(toSend).length + C.contacts.filter(c => c.followup_stage === 'urgent').length;
+        $('#crm-tabs').innerHTML = `<a href="#crm/follow" class="${on === 'follow' ? 'on' : ''}">מעקב${n ? ` <small>${n}</small>` : ''}</a><a href="#crm" class="${on === 'contacts' ? 'on' : ''}">אנשי קשר</a><a href="#crm/msgs" class="${on === 'msgs' ? 'on' : ''}">הודעות</a>`;
+    }
+
+    // ---------- מעקב: מה לעשות עם כל אחד ----------
+    function followItem(c, opened) {
+        const st = c.followup_stage;
+        const sent = c.followup_sent_at;
+        const canSend = c.followup_msg && c.consent !== 'optout' && (st === 'hot' || st === 'one' || st === 'urgent');
+        let action = '';
+        if (canSend) {
+            action = !sent && opened ? `<span class="confirm">שלחת? <button class="pill-btn primary" data-fyes="${esc(c.phone)}">✓ כן</button><button class="pill-btn" data-fno="${esc(c.phone)}">לא</button></span>`
+                : `<a class="pill-btn ${sent ? '' : 'primary'}" data-fsend="${esc(c.phone)}" href="${waLink(c)}" target="_blank" rel="noopener">${sent ? 'שוב' : 'שלח בוואטסאפ'}</a>`;
+        } else if (c.followup_msg && c.consent === 'optout') action = '<small class="warn">ביקש לא לפנות</small>';
+        return `<li class="fu ${sent ? 'sent' : ''}">
+            <div class="fu-top">
+                <button class="who2 linkish" data-c="${esc(c.phone)}"><b>${esc(c.name || pretty(c.phone))}</b><small dir="ltr" style="text-align:right">${esc(c.name ? pretty(c.phone) : '')}</small></button>
+                ${sent ? `<span class="ok">✓ נשלח ${esc(fmtDate(sent))}</span>` : ''}
+                <select class="fu-stage" data-stage="${esc(c.phone)}" aria-label="שלב">${STAGE_ORDER.map(k => `<option value="${k}" ${st === k ? 'selected' : ''}>${STAGES[k][0]}</option>`).join('')}</select>
+            </div>
+            ${c.followup_note ? `<p class="fu-note">${esc(c.followup_note)}</p>` : ''}
+            ${c.followup_msg ? `<details class="fu-msg"><summary>ההודעה המוכנה</summary><div class="msg out preview"><span class="text">${esc(c.followup_msg)}</span></div><button class="pill-btn" data-fedit="${esc(c.phone)}">✏️ עריכה</button></details>` : ''}
+            ${action ? `<div class="btns">${action}</div>` : ''}
+        </li>`;
+    }
+    function renderFollow() {
+        tabs('follow');
+        const opened = C.fOpened ||= {};
+        const by = k => C.contacts.filter(c => c.followup_stage === k).sort((a, b) => (a.followup_sent_at ? 1 : 0) - (b.followup_sent_at ? 1 : 0));
+        const sec = (k, open) => {
+            const list = by(k);
+            if (!list.length) return '';
+            const [label, color, expl] = STAGES[k];
+            const left = list.filter(c => !c.followup_sent_at && c.followup_msg).length;
+            const head = `<span class="tag c-${color}">${label}</span> <b>${list.length}</b>${left && (k === 'hot' || k === 'one') ? ` · נשארו לשלוח ${left}` : ''} <small class="muted">${expl}</small>`;
+            const body = `<ul class="send-list fu-list">${list.map(c => followItem(c, opened[c.phone])).join('')}</ul>`;
+            return open ? `<section class="fu-sec"><h3>${head}</h3>${body}</section>` : `<details class="fu-sec"><summary>${head}</summary>${body}</details>`;
+        };
+        $('#crm-body').innerHTML = `<div class="compose" id="fu-root">
+            <p class="small muted">לוחצים "שלח בוואטסאפ", ההודעה נפתחת מוכנה, שולחים משם וחוזרים לאשר "✓ כן". כדאי לקרוא כל הודעה לפני השליחה ולעדכן אם משהו השתנה. אם מישהו כותב "הסר" – לסמן אצלו "ביקש להסיר".</p>
+            ${sec('urgent', true)}${sec('hot', true)}${sec('one', true)}${sec('wait', false)}${sec('done', false)}${sec('skip', false)}
+        </div>`;
+        const root = $('#fu-root');
+        root.onclick = async e => {
+            const s = e.target.closest('[data-fsend]');
+            if (s) { const c = byPhone(s.dataset.fsend); if (c && !c.followup_sent_at) { opened[c.phone] = true; setTimeout(renderFollow, 400); } return; }
+            const no = e.target.closest('[data-fno]'); if (no) { delete opened[no.dataset.fno]; renderFollow(); return; }
+            const yes = e.target.closest('[data-fyes]');
+            if (yes) {
+                const phone = yes.dataset.fyes; yes.disabled = true;
+                const c = byPhone(phone);
+                const log = [...(c.log || []), { at: new Date().toISOString(), consent: c.consent, note: 'נשלחה הודעת מעקב אישית' }];
+                if (await saveFollow(phone, { followup_sent_at: new Date().toISOString(), last_contact: new Date().toISOString().slice(0, 10), log })) { delete opened[phone]; toast('סומן כנשלח'); }
+                renderFollow(); return;
+            }
+            const ed = e.target.closest('[data-fedit]');
+            if (ed) {
+                const c = byPhone(ed.dataset.fedit);
+                const t = prompt('עריכת ההודעה:', c.followup_msg || '');
+                if (t !== null && t.trim()) { if (await saveFollow(c.phone, { followup_msg: t.trim() })) toast('נשמר'); renderFollow(); }
+                return;
+            }
+            const who = e.target.closest('[data-c]'); if (who) openContact(who.dataset.c);
+        };
+        root.onchange = async e => {
+            const sel = e.target.closest('[data-stage]'); if (!sel) return;
+            if (await saveFollow(sel.dataset.stage, { followup_stage: sel.value })) toast('הועבר ל"' + STAGES[sel.value][0] + '"');
+            renderFollow();
+        };
     }
 
     function renderContacts() {
@@ -111,7 +200,7 @@
         const all = C.contacts;
         const cnt = f => all.filter(f).length;
         const F = {
-            all: ['הכול', () => true], buyer: ['קנו', c => c.status === 'buyer'], lead: ['מתעניינים', c => c.status === 'lead'],
+            all: ['הכול', () => true], tosend: ['לשלוח עכשיו', toSend], buyer: ['קנו', c => c.status === 'buyer'], lead: ['מתעניינים', c => c.status === 'lead'],
             promo: ['אפשר לשלוח פרסומת', promoOk], notice: ['מחכים להודעת יידוע', noticeOk], optout: ['ביקשו לא לפנות', c => c.consent === 'optout']
         };
         const q = C.q.trim().toLowerCase();
@@ -136,7 +225,7 @@
             <ul class="convs crm-list">${rows.length ? rows.map(c => `<li><button data-c="${esc(c.phone)}">
                 <span class="avatar">${c.status === 'buyer' ? '🛍️' : '👤'}</span>
                 <span class="mid"><span class="line1"><b>${esc(c.name || pretty(c.phone))}</b><time>${C.sort === 'last' ? esc(fmtDate(c.last_contact)) : (() => { const n = purchasesOf(c).length; return n ? `${nis(spent(c))} · ${n === 1 ? 'קנייה אחת' : n + ' קניות'}` : ''; })()}</time></span>
-                <span class="line2"><span class="prev">${(() => { const l = purchasesOf(c)[0]; return l ? '🛒 ' + esc(l.item || 'רכישה') + ' · ' + esc(fmtDate(l.date)) : esc(c.topics || (c.name ? pretty(c.phone) : '')); })()}</span><span class="tag c-${CONSENT[c.consent][1]}">${CONSENT[c.consent][0]}</span></span></span>
+                <span class="line2"><span class="prev">${(() => { const l = purchasesOf(c)[0]; return l ? '🛒 ' + esc(l.item || 'רכישה') + ' · ' + esc(fmtDate(l.date)) : esc(c.topics || (c.name ? pretty(c.phone) : '')); })()}</span>${['urgent', 'hot', 'one'].includes(c.followup_stage) && !c.followup_sent_at ? `<span class="tag c-${STAGES[c.followup_stage][1]}">${STAGES[c.followup_stage][0]}</span>` : ''}<span class="tag c-${CONSENT[c.consent][1]}">${CONSENT[c.consent][0]}</span></span></span>
             </button></li>`).join('') : '<li class="empty">אין אנשי קשר שמתאימים</li>'}</ul>`;
         $('#crm-q').addEventListener('input', e => { C.q = e.target.value; const pos = e.target.selectionStart; renderContacts(); const i = $('#crm-q'); i.focus(); i.setSelectionRange(pos, pos); });
         $('#crm-f').addEventListener('click', e => { const b = e.target.closest('[data-f]'); if (b) { C.filter = b.dataset.f; renderContacts(); } });
@@ -164,6 +253,12 @@
             <label class="fld">הערות<textarea id="ct-notes" rows="2">${esc(c.notes || '')}</textarea></label>
             ${c.topics ? `<p class="small"><b>שאל על:</b> ${esc(c.topics)}</p>` : ''}
             <div class="btns"><button class="primary" id="ct-save">שמירה</button></div>
+            ${phone ? `<h3>מעקב</h3>
+            <label class="fld">שלב<select id="ct-stage"><option value="">—</option>${STAGE_ORDER.map(k => `<option value="${k}" ${c.followup_stage === k ? 'selected' : ''}>${STAGES[k][0]}</option>`).join('')}</select></label>
+            ${c.followup_note ? `<p class="fu-note">${esc(c.followup_note)}</p>` : ''}
+            <label class="fld">הודעה מוכנה<textarea id="ct-fmsg" rows="4">${esc(c.followup_msg || '')}</textarea></label>
+            <div class="btns"><button id="ct-fsave">שמירת מעקב</button>${c.followup_msg && c.consent !== 'optout' ? `<a class="pill-btn primary" href="${waLink(c)}" target="_blank" rel="noopener">שלח בוואטסאפ</a>` : ''}</div>
+            ${c.followup_sent_at ? `<p class="ok">✓ הודעת מעקב נשלחה ${esc(fmtDate(c.followup_sent_at))}</p>` : ''}` : ''}
             ${phone ? purchasesHtml(c) : ''}
             ${phone ? `<h3>הסכמה לקבל פרסומת</h3>
             <div class="consent c-${color}"><b>${label}</b><span>${expl}</span>${pf && pf > new Date() ? `<span>אפשר לשלוח לו פרסומת מ-${fmtDate(pf)}.</span>` : ''}</div>
@@ -174,6 +269,10 @@
             ${(c.log || []).length ? `<details class="log"><summary>היסטוריה (${c.log.length})</summary>${c.log.slice().reverse().map(l => `<div><time>${esc(fmtDate(l.at))}</time> ${esc(CONSENT[l.consent]?.[0] || l.consent)} – ${esc(l.note || '')}</div>`).join('')}</details>` : ''}` : ''}`;
         $('#contact-sheet').hidden = false;
         $('#ct-save').addEventListener('click', saveContact);
+        $('#ct-fsave')?.addEventListener('click', async () => {
+            const patch = { followup_stage: $('#ct-stage').value || null, followup_msg: $('#ct-fmsg').value.trim() || null };
+            if (await saveFollow(c.phone, patch)) { toast('נשמר'); openContact(c.phone); if (location.hash === '#crm/follow') renderFollow(); }
+        });
         $('#pu-add')?.addEventListener('click', addPurchase);
         $('#pu-list')?.addEventListener('click', e => { const b = e.target.closest('[data-del]'); if (b) delPurchase(Number(b.dataset.del)); });
         $('#ct-optout')?.addEventListener('click', () => setConsent('optout', prompt('איך הלקוח ביקש? (למשל: כתב "הסר" בוואטסאפ)', 'כתב "הסר" בוואטסאפ')));
