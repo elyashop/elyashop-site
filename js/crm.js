@@ -146,9 +146,76 @@
             </div>
             ${c.followup_note ? `<p class="fu-note">${esc(c.followup_note)}</p>` : ''}
             ${c.followup_msg ? `<details class="fu-msg"><summary>ההודעה המוכנה</summary><div class="msg out preview"><span class="text">${esc(c.followup_msg)}</span></div><button class="pill-btn" data-fedit="${esc(c.phone)}">✏️ עריכה</button></details>` : ''}
-            ${action ? `<div class="btns">${action}</div>` : ''}
+            <div class="btns">${action}${st !== 'skip' ? `<button class="pill-btn" data-freply="${esc(c.phone)}">💬 הלקוח ענה</button>` : ''}</div>
         </li>`;
     }
+    // ---------- "הלקוח ענה": צילום מסך / טקסט -> הצעת תשובה + שלב ----------
+    function shrinkImage(file) {
+        return new Promise((res, rej) => {
+            const img = new Image(), url = URL.createObjectURL(file);
+            img.onload = () => {
+                const k = Math.min(1, 1400 / Math.max(img.width, img.height));
+                const cv = document.createElement('canvas'); cv.width = Math.round(img.width * k); cv.height = Math.round(img.height * k);
+                cv.getContext('2d').drawImage(img, 0, 0, cv.width, cv.height); URL.revokeObjectURL(url);
+                res(cv.toDataURL('image/jpeg', 0.85).split(',')[1]);
+            };
+            img.onerror = () => { URL.revokeObjectURL(url); rej(new Error('img')); };
+            img.src = url;
+        });
+    }
+    function openReply(phone) {
+        const c = byPhone(phone); if (!c) return;
+        C.edit = c;
+        $('#contact-card').innerHTML = `
+            <div class="sheet-head"><h2>💬 ${esc(c.name || pretty(c.phone))} ענה</h2><button class="icon" data-close aria-label="סגירה">✕</button></div>
+            ${c.followup_note ? `<p class="fu-note">${esc(c.followup_note)}</p>` : ''}
+            <label class="fld">מה הוא כתב <small class="muted">להדביק, או לצרף צילום מסך של הצ'אט</small><textarea id="rp-text" rows="3" placeholder="למשל: כן, עדיין רלוונטי"></textarea></label>
+            <label class="fld">צילום מסך<input id="rp-img" type="file" accept="image/*"></label>
+            <div class="btns"><button class="primary" id="rp-go">הצע תשובה</button></div>
+            <div id="rp-out"></div>`;
+        $('#contact-sheet').hidden = false;
+        $('#rp-go').addEventListener('click', async () => {
+            const text = $('#rp-text').value.trim(), f = $('#rp-img').files[0];
+            if (!text && !f) return toast('צריך להדביק מה הוא כתב או לצרף צילום מסך', true);
+            const btn = $('#rp-go'); btn.disabled = true; btn.textContent = 'חושב…';
+            try {
+                const body = { phone: c.phone, text };
+                if (f) body.image = { data: await shrinkImage(f), mime: 'image/jpeg' };
+                const { data, error } = await db().functions.invoke('followup-reply', { body });
+                if (error || !data || data.error) throw new Error(data?.error || 'לא הצלחתי להציע תשובה');
+                showSuggestion(c, data);
+            } catch (e) { toast(e.message || 'משהו השתבש', true); }
+            btn.disabled = false; btn.textContent = 'הצע תשובה שוב';
+        });
+    }
+    function showSuggestion(c, d) {
+        $('#rp-out').innerHTML = `
+            ${d.customer_said ? `<h3>הוא כתב</h3><p class="fu-note">${esc(d.customer_said)}</p>` : ''}
+            <label class="fld">התשובה שלך <small class="muted">אפשר לערוך לפני השליחה</small><textarea id="rp-reply" rows="5">${esc(d.reply)}</textarea></label>
+            <label class="fld">להעביר ל<select id="rp-stage">${STAGE_ORDER.map(k => `<option value="${k}" ${d.stage === k ? 'selected' : ''}>${STAGES[k][0]}</option>`).join('')}</select></label>
+            <label class="fld">הערה למעקב<input id="rp-note" value="${esc(d.note || '')}"></label>
+            <div class="btns">${c.consent === 'optout' ? '<small class="warn">ביקש לא לפנות – לא לשלוח</small>' : `<a class="pill-btn primary" id="rp-send" href="#" target="_blank" rel="noopener">שלח בוואטסאפ</a>`}<button id="rp-save">שמור בלי לשלוח</button></div>`;
+        const save = async sent => {
+            const today = new Date(), stamp = `${today.getDate()}.${today.getMonth() + 1}`;
+            const note = $('#rp-note').value.trim(), reply = $('#rp-reply').value.trim();
+            const patch = {
+                followup_stage: $('#rp-stage').value,
+                followup_note: [c.followup_note, note ? `${stamp}: ${note}` : ''].filter(Boolean).join(' | ').slice(-1500),
+                last_contact: today.toISOString().slice(0, 10),
+                log: [...(c.log || []), { at: today.toISOString(), consent: c.consent, note: `הלקוח ענה${sent ? ' ונשלחה תשובה' : ''}: ${note}`.slice(0, 300) }]
+            };
+            if (sent) Object.assign(patch, { followup_msg: reply, followup_sent_at: today.toISOString() });
+            if (await saveFollow(c.phone, patch)) toast(sent ? 'נשלח ועודכן' : 'עודכן');
+            closeContact(); if (location.hash === '#crm/follow') renderFollow();
+        };
+        $('#rp-send')?.addEventListener('click', e => {
+            const t = $('#rp-reply').value.trim(); if (!t) { e.preventDefault(); return toast('התשובה ריקה', true); }
+            e.currentTarget.href = `https://wa.me/${c.phone}?text=${encodeURIComponent(t)}`;
+            setTimeout(() => save(true), 300);
+        });
+        $('#rp-save').addEventListener('click', () => save(false));
+    }
+
     function renderFollow() {
         tabs('follow');
         const opened = C.fOpened ||= {};
@@ -186,6 +253,7 @@
                 if (t !== null && t.trim()) { if (await saveFollow(c.phone, { followup_msg: t.trim() })) toast('נשמר'); renderFollow(); }
                 return;
             }
+            const rp = e.target.closest('[data-freply]'); if (rp) { openReply(rp.dataset.freply); return; }
             const who = e.target.closest('[data-c]'); if (who) openContact(who.dataset.c);
         };
         root.onchange = async e => {
@@ -257,7 +325,7 @@
             <label class="fld">שלב<select id="ct-stage"><option value="">—</option>${STAGE_ORDER.map(k => `<option value="${k}" ${c.followup_stage === k ? 'selected' : ''}>${STAGES[k][0]}</option>`).join('')}</select></label>
             ${c.followup_note ? `<p class="fu-note">${esc(c.followup_note)}</p>` : ''}
             <label class="fld">הודעה מוכנה<textarea id="ct-fmsg" rows="4">${esc(c.followup_msg || '')}</textarea></label>
-            <div class="btns"><button id="ct-fsave">שמירת מעקב</button>${c.followup_msg && c.consent !== 'optout' ? `<a class="pill-btn primary" href="${waLink(c)}" target="_blank" rel="noopener">שלח בוואטסאפ</a>` : ''}</div>
+            <div class="btns"><button id="ct-fsave">שמירת מעקב</button><button class="pill-btn" id="ct-freply">💬 הלקוח ענה</button>${c.followup_msg && c.consent !== 'optout' ? `<a class="pill-btn primary" href="${waLink(c)}" target="_blank" rel="noopener">שלח בוואטסאפ</a>` : ''}</div>
             ${c.followup_sent_at ? `<p class="ok">✓ הודעת מעקב נשלחה ${esc(fmtDate(c.followup_sent_at))}</p>` : ''}` : ''}
             ${phone ? purchasesHtml(c) : ''}
             ${phone ? `<h3>הסכמה לקבל פרסומת</h3>
@@ -269,6 +337,7 @@
             ${(c.log || []).length ? `<details class="log"><summary>היסטוריה (${c.log.length})</summary>${c.log.slice().reverse().map(l => `<div><time>${esc(fmtDate(l.at))}</time> ${esc(CONSENT[l.consent]?.[0] || l.consent)} – ${esc(l.note || '')}</div>`).join('')}</details>` : ''}` : ''}`;
         $('#contact-sheet').hidden = false;
         $('#ct-save').addEventListener('click', saveContact);
+        $('#ct-freply')?.addEventListener('click', () => openReply(c.phone));
         $('#ct-fsave')?.addEventListener('click', async () => {
             const patch = { followup_stage: $('#ct-stage').value || null, followup_msg: $('#ct-fmsg').value.trim() || null };
             if (await saveFollow(c.phone, patch)) { toast('נשמר'); openContact(c.phone); if (location.hash === '#crm/follow') renderFollow(); }
