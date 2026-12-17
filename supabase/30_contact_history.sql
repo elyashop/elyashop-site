@@ -13,3 +13,6 @@ create index if not exists contact_messages_phone_at on public.contact_messages 
 alter table public.contact_messages enable row level security;
 drop policy if exists contact_messages_admin on public.contact_messages;
 create policy contact_messages_admin on public.contact_messages for all using (is_admin()) with check (is_admin());
+
+grant select, insert, update, delete on public.contact_messages to authenticated;
+grant usage, select on sequence public.contact_messages_id_seq to authenticated;
