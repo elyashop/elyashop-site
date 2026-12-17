@@ -14,7 +14,7 @@
     const NOTICE_DAYS = 3;
     const DAY = 86400000;
 
-    const C = { contacts: [], campaigns: [], sends: {}, settings: {}, products: [], filter: 'all', sort: 'last', q: '', loaded: false, edit: null };
+    const C = { contacts: [], campaigns: [], sends: {}, settings: {}, products: [], filter: 'todo', sort: 'last', q: '', loaded: false, edit: null };
 
     const pretty = p => /^972\d{8,9}$/.test(p) ? '0' + p.slice(3).replace(/(\d{2})(\d{3})(\d+)/, '$1-$2-$3') : p;
     const first = n => String(n || '').trim().split(/\s+/)[0] || '';
@@ -117,38 +117,16 @@
             if (a === 'new') renderCompose(b === 'notice' ? 'notice' : b === 'leads' ? 'leads' : 'promo');
             else if (a === 'c') renderCampaign(Number(b));
             else if (a === 'msgs') renderCampaigns();
-            else if (a === 'follow') renderFollow();
+            else if (a === 'follow') { C.filter = 'todo'; renderContacts(); }
             else renderContacts();
         };
         if (!C.loaded) { $('#crm-body').innerHTML = '<p class="empty">טוען...</p>'; load().then(ok => { if (ok !== false) go(); }); } else go();
     }
     function hide() { $('#crm-view').hidden = true; closeContact(); }
     function tabs(on) {
-        const n = C.contacts.filter(toSend).length + C.contacts.filter(c => c.followup_stage === 'urgent').length;
-        $('#crm-tabs').innerHTML = `<a href="#crm/follow" class="${on === 'follow' ? 'on' : ''}">מעקב${n ? ` <small>${n}</small>` : ''}</a><a href="#crm" class="${on === 'contacts' ? 'on' : ''}">אנשי קשר</a><a href="#crm/msgs" class="${on === 'msgs' ? 'on' : ''}">הודעות</a>`;
+        $('#crm-tabs').innerHTML = `<a href="#crm" class="${on === 'contacts' ? 'on' : ''}">לקוחות</a><a href="#crm/msgs" class="${on === 'msgs' ? 'on' : ''}">הודעות</a>`;
     }
 
-    // ---------- מעקב: מה לעשות עם כל אחד ----------
-    function followItem(c, opened) {
-        const st = c.followup_stage;
-        const sent = c.followup_sent_at;
-        const canSend = c.followup_msg && c.consent !== 'optout' && (st === 'hot' || st === 'one' || st === 'urgent');
-        let action = '';
-        if (canSend) {
-            action = !sent && opened ? `<span class="confirm">שלחת? <button class="pill-btn primary" data-fyes="${esc(c.phone)}">✓ כן</button><button class="pill-btn" data-fno="${esc(c.phone)}">לא</button></span>`
-                : `<a class="pill-btn ${sent ? '' : 'primary'}" data-fsend="${esc(c.phone)}" href="${waLink(c)}" target="_blank" rel="noopener">${sent ? 'שוב' : 'שלח בוואטסאפ'}</a>`;
-        } else if (c.followup_msg && c.consent === 'optout') action = '<small class="warn">ביקש לא לפנות</small>';
-        return `<li class="fu ${sent ? 'sent' : ''}">
-            <div class="fu-top">
-                <button class="who2 linkish" data-c="${esc(c.phone)}"><b>${esc(c.name || pretty(c.phone))}</b><small dir="ltr" style="text-align:right">${esc(c.name ? pretty(c.phone) : '')}</small></button>
-                ${sent ? `<span class="ok">✓ נשלח ${esc(fmtDate(sent))}</span>` : ''}
-                <select class="fu-stage" data-stage="${esc(c.phone)}" aria-label="שלב">${STAGE_ORDER.map(k => `<option value="${k}" ${st === k ? 'selected' : ''}>${STAGES[k][0]}</option>`).join('')}</select>
-            </div>
-            ${c.followup_note ? `<p class="fu-note">${esc(c.followup_note)}</p>` : ''}
-            ${c.followup_msg ? `<details class="fu-msg"><summary>ההודעה המוכנה</summary><div class="msg out preview"><span class="text">${esc(c.followup_msg)}</span></div><button class="pill-btn" data-fedit="${esc(c.phone)}">✏️ עריכה</button></details>` : ''}
-            <div class="btns">${action}${st !== 'skip' ? `<button class="pill-btn" data-freply="${esc(c.phone)}">💬 הלקוח ענה</button>` : ''}</div>
-        </li>`;
-    }
     // ---------- "הלקוח ענה": צילום מסך / טקסט -> הצעת תשובה + שלב ----------
     function shrinkImage(file) {
         return new Promise((res, rej) => {
@@ -206,7 +184,7 @@
             };
             if (sent) Object.assign(patch, { followup_msg: reply, followup_sent_at: today.toISOString() });
             if (await saveFollow(c.phone, patch)) toast(sent ? 'נשלח ועודכן' : 'עודכן');
-            closeContact(); if (location.hash === '#crm/follow') renderFollow();
+            closeContact(); if (!$('#crm-view').hidden) renderContacts();
         };
         $('#rp-send')?.addEventListener('click', e => {
             const t = $('#rp-reply').value.trim(); if (!t) { e.preventDefault(); return toast('התשובה ריקה', true); }
@@ -216,88 +194,45 @@
         $('#rp-save').addEventListener('click', () => save(false));
     }
 
-    function renderFollow() {
-        tabs('follow');
-        const opened = C.fOpened ||= {};
-        const by = k => C.contacts.filter(c => c.followup_stage === k).sort((a, b) => (a.followup_sent_at ? 1 : 0) - (b.followup_sent_at ? 1 : 0));
-        const sec = (k, open) => {
-            const list = by(k);
-            if (!list.length) return '';
-            const [label, color, expl] = STAGES[k];
-            const left = list.filter(c => !c.followup_sent_at && c.followup_msg).length;
-            const head = `<span class="tag c-${color}">${label}</span> <b>${list.length}</b>${left && (k === 'hot' || k === 'one') ? ` · נשארו לשלוח ${left}` : ''} <small class="muted">${expl}</small>`;
-            const body = `<ul class="send-list fu-list">${list.map(c => followItem(c, opened[c.phone])).join('')}</ul>`;
-            return open ? `<section class="fu-sec"><h3>${head}</h3>${body}</section>` : `<details class="fu-sec"><summary>${head}</summary>${body}</details>`;
-        };
-        $('#crm-body').innerHTML = `<div class="compose" id="fu-root">
-            <p class="small muted">לוחצים "שלח בוואטסאפ", ההודעה נפתחת מוכנה, שולחים משם וחוזרים לאשר "✓ כן". כדאי לקרוא כל הודעה לפני השליחה ולעדכן אם משהו השתנה. אם מישהו כותב "הסר" – לסמן אצלו "ביקש להסיר".</p>
-            ${sec('urgent', true)}${sec('hot', true)}${sec('one', true)}${sec('wait', false)}${sec('done', false)}${sec('skip', false)}
-        </div>`;
-        const root = $('#fu-root');
-        root.onclick = async e => {
-            const s = e.target.closest('[data-fsend]');
-            if (s) { const c = byPhone(s.dataset.fsend); if (c && !c.followup_sent_at) { opened[c.phone] = true; setTimeout(renderFollow, 400); } return; }
-            const no = e.target.closest('[data-fno]'); if (no) { delete opened[no.dataset.fno]; renderFollow(); return; }
-            const yes = e.target.closest('[data-fyes]');
-            if (yes) {
-                const phone = yes.dataset.fyes; yes.disabled = true;
-                const c = byPhone(phone);
-                const log = [...(c.log || []), { at: new Date().toISOString(), consent: c.consent, note: 'נשלחה הודעת מעקב אישית' }];
-                if (await saveFollow(phone, { followup_sent_at: new Date().toISOString(), last_contact: new Date().toISOString().slice(0, 10), log })) { delete opened[phone]; toast('סומן כנשלח'); }
-                renderFollow(); return;
-            }
-            const ed = e.target.closest('[data-fedit]');
-            if (ed) {
-                const c = byPhone(ed.dataset.fedit);
-                const t = prompt('עריכת ההודעה:', c.followup_msg || '');
-                if (t !== null && t.trim()) { if (await saveFollow(c.phone, { followup_msg: t.trim() })) toast('נשמר'); renderFollow(); }
-                return;
-            }
-            const rp = e.target.closest('[data-freply]'); if (rp) { openReply(rp.dataset.freply); return; }
-            const who = e.target.closest('[data-c]'); if (who) openContact(who.dataset.c);
-        };
-        root.onchange = async e => {
-            const sel = e.target.closest('[data-stage]'); if (!sel) return;
-            if (await saveFollow(sel.dataset.stage, { followup_stage: sel.value })) toast('הועבר ל"' + STAGES[sel.value][0] + '"');
-            renderFollow();
-        };
-    }
-
     function renderContacts() {
         tabs('contacts');
         const all = C.contacts;
-        const cnt = f => all.filter(f).length;
+        const ORDER = { urgent: 0, hot: 1, one: 2, wait: 3 };
         const F = {
-            all: ['הכול', () => true], tosend: ['לשלוח עכשיו', toSend], buyer: ['קנו', c => c.status === 'buyer'], lead: ['מתעניינים', c => c.status === 'lead'],
-            promo: ['אפשר לשלוח פרסומת', promoOk], notice: ['מחכים להודעת יידוע', noticeOk], optout: ['ביקשו לא לפנות', c => c.consent === 'optout']
+            todo: ['לטפל', c => c.followup_stage in { urgent: 1, hot: 1, one: 1 }],
+            wait: ['ממתינים', c => c.followup_stage === 'wait'],
+            buyer: ['קנו', c => c.status === 'buyer'],
+            all: ['הכול', () => true]
         };
+        if (!F[C.filter]) C.filter = 'todo';
         const q = C.q.trim().toLowerCase();
-        const spent = c => purchasesOf(c).reduce((s, x) => s + (Number(x.price) || 0), 0);
-        const rows = all.filter(F[C.filter][1]).filter(c => !q || `${c.name || ''} ${c.phone} ${pretty(c.phone)} ${c.topics || ''} ${c.notes || ''} ${purchasesOf(c).map(x => x.item).join(' ')}`.toLowerCase().includes(q));
-        if (C.sort === 'spent') rows.sort((a, b) => spent(b) - spent(a));
-        else if (C.sort === 'count') rows.sort((a, b) => purchasesOf(b).length - purchasesOf(a).length || spent(b) - spent(a));
-        const SORTS = [['last', 'קשר אחרון'], ['spent', 'סכום קניות'], ['count', 'מספר קניות']];
+        const rows = (q ? all : all.filter(F[C.filter][1])).filter(c => !q || `${c.name || ''} ${c.phone} ${pretty(c.phone)} ${c.topics || ''} ${c.notes || ''} ${c.followup_note || ''} ${purchasesOf(c).map(x => x.item).join(' ')}`.toLowerCase().includes(q));
+        if (C.filter === 'todo' && !q) rows.sort((a, b) => (ORDER[a.followup_stage] - ORDER[b.followup_stage]) || ((a.followup_sent_at ? 1 : 0) - (b.followup_sent_at ? 1 : 0)));
+        const line2 = c => {
+            if (c.followup_note) return esc(c.followup_note.split(' | ').pop());
+            const l = purchasesOf(c)[0];
+            return l ? '🛒 ' + esc(l.item || 'רכישה') : esc(c.topics || '');
+        };
+        const tag = c => {
+            if (c.consent === 'optout') return '<span class="tag c-red">ביקש להסיר</span>';
+            const st = STAGES[c.followup_stage];
+            if (!st || c.followup_stage === 'skip') return '';
+            if (c.followup_sent_at && (c.followup_stage === 'hot' || c.followup_stage === 'one')) return '<span class="tag c-green">✓ נשלח</span>';
+            return `<span class="tag c-${st[1]}">${st[0]}</span>`;
+        };
         $('#crm-body').innerHTML = `
             <div class="tools">
-                <input type="search" id="crm-q" placeholder="חיפוש: שם, מספר, נושא (למשל דוד)" value="${esc(C.q)}">
-                <div class="chips" id="crm-f">${Object.entries(F).map(([k, [l, f]]) => `<button data-f="${k}" class="${C.filter === k ? 'on' : ''}">${l} <small>${cnt(f)}</small></button>`).join('')}</div>
-                <div class="chips sort-chips" id="crm-sort"><small>מיון:</small>${SORTS.map(([k, l]) => `<button data-s="${k}" class="${C.sort === k ? 'on' : ''}">${l}</button>`).join('')}</div>
-            </div>
-            <div class="crm-actions">
-                <a class="pill-btn" href="#crm/new/notice">📨 תודה + ביקורת <small>${cnt(noticeOk)}</small></a>
-                <a class="pill-btn" href="#crm/new/leads">📨 יידוע למתעניינים <small>${cnt(leadNoticeOk)}</small></a>
-                <a class="pill-btn primary" href="#crm/new/promo">📣 מבצע / עדכון <small>${cnt(promoOk)}</small></a>
-                <button class="pill-btn" id="crm-add">➕ איש קשר</button>
-                <button class="pill-btn" id="crm-csv">⬇️ ייצוא לאקסל</button>
+                <input type="search" id="crm-q" placeholder="חיפוש לפי שם, מספר או מוצר" value="${esc(C.q)}">
+                <div class="chips" id="crm-f">${Object.entries(F).map(([k, [l, f]]) => `<button data-f="${k}" class="${C.filter === k && !q ? 'on' : ''}">${l} <small>${all.filter(f).length}</small></button>`).join('')}</div>
             </div>
             <ul class="convs crm-list">${rows.length ? rows.map(c => `<li><button data-c="${esc(c.phone)}">
                 <span class="avatar">${c.status === 'buyer' ? '🛍️' : '👤'}</span>
-                <span class="mid"><span class="line1"><b>${esc(c.name || pretty(c.phone))}</b><time>${C.sort === 'last' ? esc(fmtDate(c.last_contact)) : (() => { const n = purchasesOf(c).length; return n ? `${nis(spent(c))} · ${n === 1 ? 'קנייה אחת' : n + ' קניות'}` : ''; })()}</time></span>
-                <span class="line2"><span class="prev">${(() => { const l = purchasesOf(c)[0]; return l ? '🛒 ' + esc(l.item || 'רכישה') + ' · ' + esc(fmtDate(l.date)) : esc(c.topics || (c.name ? pretty(c.phone) : '')); })()}</span>${['urgent', 'hot', 'one'].includes(c.followup_stage) && !c.followup_sent_at ? `<span class="tag c-${STAGES[c.followup_stage][1]}">${STAGES[c.followup_stage][0]}</span>` : ''}<span class="tag c-${CONSENT[c.consent][1]}">${CONSENT[c.consent][0]}</span></span></span>
-            </button></li>`).join('') : '<li class="empty">אין אנשי קשר שמתאימים</li>'}</ul>`;
+                <span class="mid"><span class="line1"><b>${esc(c.name || pretty(c.phone))}</b><time>${esc(fmtDate(c.last_contact))}</time></span>
+                <span class="line2"><span class="prev">${line2(c)}</span>${tag(c)}</span></span>
+            </button></li>`).join('') : `<li class="empty">${C.filter === 'todo' ? 'אין כרגע אף אחד לטפל בו 👌' : 'אין אנשי קשר שמתאימים'}</li>`}</ul>
+            <p class="crm-more"><button class="linkish" id="crm-add">➕ איש קשר חדש</button> · <button class="linkish" id="crm-csv">ייצוא לאקסל</button></p>`;
         $('#crm-q').addEventListener('input', e => { C.q = e.target.value; const pos = e.target.selectionStart; renderContacts(); const i = $('#crm-q'); i.focus(); i.setSelectionRange(pos, pos); });
-        $('#crm-f').addEventListener('click', e => { const b = e.target.closest('[data-f]'); if (b) { C.filter = b.dataset.f; renderContacts(); } });
-        $('#crm-sort').addEventListener('click', e => { const b = e.target.closest('[data-s]'); if (b) { C.sort = b.dataset.s; renderContacts(); } });
+        $('#crm-f').addEventListener('click', e => { const b = e.target.closest('[data-f]'); if (b) { C.filter = b.dataset.f; C.q = ''; renderContacts(); } });
         $('#crm-add').addEventListener('click', () => openContact(null));
         $('#crm-csv').addEventListener('click', () => exportCsv(rows));
         $('.crm-list').addEventListener('click', e => { const b = e.target.closest('[data-c]'); if (b) openContact(b.dataset.c); });
@@ -316,31 +251,42 @@
             ${phone ? `${c.name ? `<p class="muted small" dir="ltr" style="text-align:right">${esc(pretty(c.phone))}</p>` : ''}
             <div class="btns">${hasChat ? `<a class="pill-btn" href="#${encodeURIComponent(c.phone)}">💬 השיחה באפליקציה</a>` : ''}<a class="pill-btn" href="${wa}" target="_blank" rel="noopener">פתח בוואטסאפ ↗</a></div>` :
             `<label class="fld">טלפון<input id="ct-phone" inputmode="tel" placeholder="050-1234567" dir="ltr"></label>`}
+            ${phone ? `<div class="ct-now">
+            <label class="fld">איפה הוא עומד<select id="ct-stage"><option value="">—</option>${STAGE_ORDER.map(k => `<option value="${k}" ${c.followup_stage === k ? 'selected' : ''}>${STAGES[k][0]}</option>`).join('')}</select></label>
+            ${c.followup_note ? `<p class="fu-note">${esc(c.followup_note)}</p>` : ''}
+            ${c.followup_sent_at ? `<p class="ok">✓ נשלחה הודעה ${esc(fmtDate(c.followup_sent_at))}</p>` : ''}
+            <label class="fld">הודעה מוכנה<textarea id="ct-fmsg" rows="4">${esc(c.followup_msg || '')}</textarea></label>
+            <div class="btns">${c.followup_msg && c.consent !== 'optout' ? `<a class="pill-btn primary" id="ct-fsend" href="${waLink(c)}" target="_blank" rel="noopener">${c.followup_sent_at ? 'שלח שוב' : 'שלח בוואטסאפ'}</a>` : ''}<button class="pill-btn" id="ct-freply">💬 הלקוח ענה</button></div>
+            </div>` : ''}
+            ${phone ? '<details class="ct-more"><summary>פרטים והערות</summary>' : ''}
             <label class="fld">שם<input id="ct-name" value="${esc(c.name || '')}"></label>
             <label class="fld">סטטוס<select id="ct-status"><option value="lead" ${c.status === 'lead' ? 'selected' : ''}>מתעניין</option><option value="buyer" ${c.status === 'buyer' ? 'selected' : ''}>קנה</option></select></label>
             <label class="fld">הערות<textarea id="ct-notes" rows="2">${esc(c.notes || '')}</textarea></label>
             ${c.topics ? `<p class="small"><b>שאל על:</b> ${esc(c.topics)}</p>` : ''}
             <div class="btns"><button class="primary" id="ct-save">שמירה</button></div>
-            ${phone ? `<h3>מעקב</h3>
-            <label class="fld">שלב<select id="ct-stage"><option value="">—</option>${STAGE_ORDER.map(k => `<option value="${k}" ${c.followup_stage === k ? 'selected' : ''}>${STAGES[k][0]}</option>`).join('')}</select></label>
-            ${c.followup_note ? `<p class="fu-note">${esc(c.followup_note)}</p>` : ''}
-            <label class="fld">הודעה מוכנה<textarea id="ct-fmsg" rows="4">${esc(c.followup_msg || '')}</textarea></label>
-            <div class="btns"><button id="ct-fsave">שמירת מעקב</button><button class="pill-btn" id="ct-freply">💬 הלקוח ענה</button>${c.followup_msg && c.consent !== 'optout' ? `<a class="pill-btn primary" href="${waLink(c)}" target="_blank" rel="noopener">שלח בוואטסאפ</a>` : ''}</div>
-            ${c.followup_sent_at ? `<p class="ok">✓ הודעת מעקב נשלחה ${esc(fmtDate(c.followup_sent_at))}</p>` : ''}` : ''}
+            ${phone ? '</details>' : ''}
             ${phone ? purchasesHtml(c) : ''}
-            ${phone ? `<h3>הסכמה לקבל פרסומת</h3>
+            ${phone ? `<details class="ct-more"><summary>הסכמה לפרסומת: ${label}</summary>
             <div class="consent c-${color}"><b>${label}</b><span>${expl}</span>${pf && pf > new Date() ? `<span>אפשר לשלוח לו פרסומת מ-${fmtDate(pf)}.</span>` : ''}</div>
             <div class="btns">
                 ${c.consent !== 'optout' ? '<button id="ct-optout" class="danger-btn">ביקש להסיר / לא לפנות</button>' : ''}
                 ${c.consent !== 'granted' ? '<button id="ct-grant">הלקוח הסכים לקבל עדכונים</button>' : ''}
             </div>
-            ${(c.log || []).length ? `<details class="log"><summary>היסטוריה (${c.log.length})</summary>${c.log.slice().reverse().map(l => `<div><time>${esc(fmtDate(l.at))}</time> ${esc(CONSENT[l.consent]?.[0] || l.consent)} – ${esc(l.note || '')}</div>`).join('')}</details>` : ''}` : ''}`;
+            ${(c.log || []).length ? `<details class="log"><summary>היסטוריה (${c.log.length})</summary>${c.log.slice().reverse().map(l => `<div><time>${esc(fmtDate(l.at))}</time> ${esc(CONSENT[l.consent]?.[0] || l.consent)} – ${esc(l.note || '')}</div>`).join('')}</details>` : ''}</details>` : ''}`;
         $('#contact-sheet').hidden = false;
         $('#ct-save').addEventListener('click', saveContact);
         $('#ct-freply')?.addEventListener('click', () => openReply(c.phone));
-        $('#ct-fsave')?.addEventListener('click', async () => {
-            const patch = { followup_stage: $('#ct-stage').value || null, followup_msg: $('#ct-fmsg').value.trim() || null };
-            if (await saveFollow(c.phone, patch)) { toast('נשמר'); openContact(c.phone); if (location.hash === '#crm/follow') renderFollow(); }
+        $('#ct-fsend')?.addEventListener('click', () => setTimeout(async () => {
+            const now = new Date().toISOString();
+            const log = [...(c.log || []), { at: now, consent: c.consent, note: 'נשלחה הודעת מעקב אישית' }];
+            if (await saveFollow(c.phone, { followup_sent_at: now, last_contact: now.slice(0, 10), log })) { toast('סומן כנשלח'); closeContact(); if (!$('#crm-view').hidden) renderContacts(); }
+        }, 300));
+        $('#ct-stage')?.addEventListener('change', async e => {
+            if (await saveFollow(c.phone, { followup_stage: e.target.value || null })) { toast('עודכן'); if (!$('#crm-view').hidden) renderContacts(); }
+        });
+        $('#ct-fmsg')?.addEventListener('change', async e => {
+            const t = e.target.value.trim() || null;
+            if (await saveFollow(c.phone, { followup_msg: t })) { toast('ההודעה נשמרה'); openContact(c.phone); }
         });
         $('#pu-add')?.addEventListener('click', addPurchase);
         $('#pu-list')?.addEventListener('click', e => { const b = e.target.closest('[data-del]'); if (b) delPurchase(Number(b.dataset.del)); });

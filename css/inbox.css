@@ -478,3 +478,9 @@ body.tabs .tabbed .convs { padding-bottom: .5rem; }
 .fu-msg summary { cursor: pointer; color: var(--accent); font-weight: 600; font-size: .88rem; padding: .2rem 0; }
 .fu-msg .preview { margin: .4rem 0; white-space: pre-wrap; }
 .fu-list .btns { margin-top: .3rem; }
+
+.crm-more { text-align: center; padding: .8rem 1rem 1.4rem; color: var(--muted); font-size: .88rem; }
+.crm-more .linkish, .ct-now .linkish { border: 0; background: none; padding: 0 .2rem; color: var(--accent); font-weight: 600; cursor: pointer; font-size: inherit; }
+.ct-now { margin: .4rem 0 .8rem; }
+.ct-more { margin: .6rem 0; border-top: 1px solid var(--line); padding-top: .5rem; }
+.ct-more > summary { cursor: pointer; font-weight: 600; color: var(--ink); padding: .3rem 0; }
