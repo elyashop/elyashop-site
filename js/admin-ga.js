@@ -1,6 +1,6 @@
 /* Elyashop ניהול — מבקרים באתר מ-Google Analytics, בדשבורד.
    כמה אנשים נכנסו, מאיפה הגיעו, אילו עמודים ראו, מטלפון או ממחשב, וכמה מהם הזמינו.
-   התקופה הולכת לפי הכפתורים של הדשבורד. קריאה בלבד: לא משנה כלום ב-GA. */
+   התקופה הולכת לפי בחירת התקופה של הדשבורד (admin-range.js). קריאה בלבד: לא משנה כלום ב-GA. */
 (function () {
     'use strict';
     const A = () => window.ELYA_ADMIN;
@@ -9,7 +9,7 @@
     const n0 = v => Math.round(Number(v) || 0).toLocaleString('he-IL');
     const ymd = d => d.toLocaleDateString('en-CA', { timeZone: 'Asia/Jerusalem' });
     const box = () => document.getElementById('ga-body');
-    const S = { days: 30, cache: new Map(), loading: false, setup: false };
+    const S = { cache: new Map(), loading: false, setup: false, want: '' };
 
     const PAGES = { '/': 'דף הבית', '/shop': 'החנות', '/checkout': 'קופה', '/paid': 'אחרי תשלום', '/track': 'מעקב הזמנה', '/page': 'עמוד מידע', '/review': 'כתיבת ביקורת' };
     const DEV = { mobile: '📱 טלפון', desktop: '💻 מחשב', tablet: 'טאבלט' };
@@ -40,8 +40,8 @@
     const dur = s => { s = Math.round(Number(s) || 0); return s >= 60 ? `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')} דק'` : `${s} שנ'`; };
 
     function period() {
-        const today = new Date();
-        return { from: ymd(new Date(today.getTime() - (S.days - 1) * 864e5)), to: ymd(today) };
+        const r = window.ElyaRange.get('dash', '30');
+        return { from: r.from, to: r.to };
     }
     function ordersIn(from, to) {
         const f = new Date(from + 'T00:00:00'), t = new Date(Date.parse(to + 'T00:00:00') + 864e5);
@@ -52,6 +52,7 @@
         if (!box()) return;
         const p = period(), key = p.from + p.to;
         if (!force && S.cache.has(key)) return render(S.cache.get(key));
+        S.want = key;
         if (S.loading) return;
         S.loading = true;
         box().innerHTML = '<p class="muted">טוען מ-Google Analytics…</p>';
@@ -65,7 +66,11 @@
             render(data);
         } catch (e) {
             box().innerHTML = `<p class="muted">לא הצלחתי לטעון מ-Google Analytics. ${esc(e.message || '')}</p><button type="button" class="btn small" data-ga-reload>לנסות שוב</button>`;
-        } finally { S.loading = false; }
+        } finally {
+            S.loading = false;
+            const p2 = period();
+            if (S.want && S.want !== p2.from + p2.to) load();
+        }
     }
 
     function renderSetup(missing) {
@@ -79,17 +84,22 @@
         document.getElementById('ga-live').textContent = '';
     }
 
-    function chart(daily) {
-        if (!daily.length) return '';
-        const max = Math.max(1, ...daily.map(d => d.users)), W = 640, H = 150, pad = 36, n = daily.length, bw = (W - pad) / n;
-        const every = Math.ceil(n / 8);
-        const lbl = s => { const [y, m, d] = s.split('-'); return `${Number(d)}.${Number(m)}`; };
-        return `<div class="chart"><svg viewBox="0 0 ${W} ${H + 20}" role="img" aria-label="מבקרים לפי יום">
-            ${[0, .5, 1].map(f => `<line class="grid" x1="${pad}" x2="${W}" y1="${H - f * (H - 10)}" y2="${H - f * (H - 10)}"/><text class="axis" x="${pad - 4}" y="${H - f * (H - 10) + 4}" text-anchor="end">${f ? Math.round(max * f) : 0}</text>`).join('')}
-            ${daily.map((d, i) => { const h = d.users / max * (H - 10); const x = W - (i + 1) * bw + 2;
-                return `<rect class="bar" x="${x}" y="${H - h}" width="${Math.max(2, bw - 4)}" height="${Math.max(0, h)}" rx="3"><title>${lbl(d.date)}: ${n0(d.users)} מבקרים · ${n0(d.sessions)} כניסות</title></rect>
-                ${i % every === 0 ? `<text class="axis" x="${x + bw / 2}" y="${H + 15}" text-anchor="middle">${lbl(d.date)}</text>` : ''}`; }).join('')}
-        </svg></div>`;
+    // מבקרים, כניסות והזמנות לפי שעה, יום, שבוע או חודש. ההזמנות מהאתר עצמו, כדי לראות באילו ימים מבקרים גם קנו
+    function chart(d) {
+        const hourly = d.from === d.to;
+        const f = new Date(d.from + 'T00:00:00'), t = new Date(Date.parse(d.to + 'T00:00:00') + 864e5);
+        const orders = (A().state().orders || []).filter(o => o.status !== 'cancelled' && new Date(o.created_at) >= f && new Date(o.created_at) < t).map(o => {
+            const c = new Date(o.created_at);
+            return { date: ymd(c), hour: Number(c.toLocaleString('en-US', { timeZone: 'Asia/Jerusalem', hour: 'numeric', hour12: false })) % 24, orders: 1 };
+        });
+        const pts = (d.daily || []).map(x => ({ date: x.date, hour: x.hour, users: x.users, sessions: x.sessions })).concat(orders);
+        // לפני שהפונקציה בשרת עודכנה לשעות: ביום אחד יש רק סך יומי, אז מציגים בלי פילוח לשעות
+        const hasHours = (d.daily || []).some(x => x.hour !== undefined && x.hour !== null);
+        window.ElyaChart.mount(document.getElementById('ga-chart'), {
+            from: d.from, to: d.to, hourly: hourly && hasHours, points: pts,
+            metrics: [{ key: 'users', label: 'מבקרים' }, { key: 'sessions', label: 'כניסות' }],
+            extra: [{ key: 'orders', label: 'הזמנות באתר' }]
+        });
     }
     const ranks = (list, name, val, sub) => {
         if (!list.length) return '<p class="muted">אין נתונים בתקופה</p>';
@@ -110,21 +120,22 @@
             ['הזמינו', conv ? (Math.round(conv * 10) / 10).toLocaleString('he-IL') + '%' : '0%', `<span class="delta flat">${n0(orders)} הזמנות מ-${n0(t.users)} מבקרים</span>`],
         ];
         box().innerHTML = `
+            <p class="muted small ga-range">${esc(window.ElyaRange.get('dash').label)}</p>
             <div class="kpis ga-kpis">${kpis.map(([l, v, dl]) => `<div class="kpi"><div class="lbl">${l}</div><div class="val">${v}</div>${dl}</div>`).join('')}</div>
-            ${chart(d.daily || [])}
+            <div id="ga-chart"></div>
             <div class="ga-grid">
                 <div><h3>מאיפה הגיעו</h3>${ranks(d.sources || [], x => sourceName(x.source, x.medium), x => x.sessions, 'כניסות')}</div>
                 <div><h3>מה ראו</h3>${ranks(d.pages || [], x => pageName(x.path), x => x.views, 'צפיות')}</div>
                 <div><h3>מאיזה מכשיר</h3>${ranks(d.devices || [], x => DEV[x.device] || x.device, x => x.users, 'מבקרים')}</div>
             </div>
-            <p class="muted small">מ-Google Analytics. חוסמי פרסומות וגולשים שלא אישרו עוגיות לא נספרים, אז המספר האמיתי קצת גבוה יותר. ${prevConv ? `בתקופה הקודמת הזמינו ${(Math.round(prevConv * 10) / 10).toLocaleString('he-IL')}%.` : ''}</p>`;
+            <p class="muted small">מבקר נספר פעם אחת בתקופה גם אם נכנס כמה פעמים; כניסות סופרות כל ביקור. מ-Google Analytics. חוסמי פרסומות וגולשים שלא אישרו עוגיות לא נספרים, אז המספר האמיתי קצת גבוה יותר. ${prevConv ? `בתקופה הקודמת הזמינו ${(Math.round(prevConv * 10) / 10).toLocaleString('he-IL')}%.` : ''}</p>`;
+        chart(d);
     }
 
     document.addEventListener('click', e => {
-        if (e.target.closest('[data-ga-reload]')) { S.cache.clear(); load(true); return; }
-        const b = e.target.closest('#period button[data-days]');
-        if (b) { S.days = Number(b.dataset.days) || 30; load(); }
+        if (e.target.closest('[data-ga-reload]')) { S.cache.clear(); load(true); }
     });
+    document.addEventListener('elya:range', e => { if (e.detail.scope === 'dash') load(); });
     document.addEventListener('elya:tab', e => { if (e.detail === 'dashboard') load(); });
     // הדשבורד נפתח ראשון: מחכים שההזמנות ייטענו כדי לחשב כמה הזמינו
     let tries = 0;

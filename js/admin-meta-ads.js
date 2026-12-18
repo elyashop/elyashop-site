@@ -4,12 +4,11 @@
    ולשנות תקציב יומי. כל שינוי מבקש אישור לפני שהוא נשלח למטא. */
 (function () {
     'use strict';
-    const RANGES = [['7', '7 ימים'], ['30', '30 יום'], ['90', '90 יום'], ['month', 'החודש']];
     const STATUS = { ACTIVE: ['פעילה', 'on'], PAUSED: ['מושהית', ''], CAMPAIGN_PAUSED: ['הקמפיין מושהה', ''], ADSET_PAUSED: ['הקבוצה מושהית', ''],
         IN_PROCESS: ['בבדיקה', 'wait'], PENDING_REVIEW: ['בבדיקה', 'wait'], DISAPPROVED: ['נדחתה', 'bad'], WITH_ISSUES: ['יש בעיה', 'bad'],
         ARCHIVED: ['בארכיון', ''], DELETED: ['נמחקה', ''], PREAPPROVED: ['אושרה', 'wait'], PENDING_BILLING_INFO: ['חסר אמצעי תשלום', 'bad'] };
     const OBJ = { OUTCOME_SALES: 'מכירות', OUTCOME_TRAFFIC: 'כניסות לאתר', OUTCOME_ENGAGEMENT: 'מעורבות והודעות', OUTCOME_LEADS: 'לידים', OUTCOME_AWARENESS: 'חשיפה', OUTCOME_APP_PROMOTION: 'אפליקציה', MESSAGES: 'הודעות', CONVERSIONS: 'המרות', LINK_CLICKS: 'כניסות לאתר' };
-    const S = { range: '30', view: 'campaigns', funnel: false, data: null, loading: false, loaded: false, open: null, copen: null, edit: null, busy: false };
+    const S = { view: 'campaigns', funnel: false, data: null, loading: false, loaded: false, open: null, copen: null, edit: null, busy: false };
 
     const A = () => window.ELYA_ADMIN;
     const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -21,16 +20,15 @@
     const ymd = d => d.toLocaleDateString('en-CA', { timeZone: 'Asia/Jerusalem' });
     const actDigits = () => String(S.data?.account?.id || '').replace(/\D/g, '');
 
+    // התקופה נבחרת בכפתורים שמעל המודעות (admin-range.js) ונשמרת בנפרד מהדשבורד
     function period() {
-        const today = new Date();
-        if (S.range === 'month') return { from: ymd(new Date(today.getFullYear(), today.getMonth(), 1, 12)), to: ymd(today) };
-        const from = new Date(today.getTime() - (Number(S.range) - 1) * 864e5);
-        return { from: ymd(from), to: ymd(today) };
+        const r = window.ElyaRange.get('ads', '30');
+        return { from: r.from, to: r.to };
     }
 
     async function load() {
-        if (S.loading) return;
-        S.loading = true;
+        if (S.loading) { S.again = true; return; }
+        S.loading = true; S.again = false;
         box().innerHTML = '<p class="muted">טוען את המודעות ממטא…</p>';
         try {
             const { data, error } = await A().db.functions.invoke('meta-ads', { body: { action: 'ads', ...period() } });
@@ -43,9 +41,10 @@
                 <button type="button" class="btn small" data-ma-reload>לנסות שוב</button>`;
         }
         S.loading = false;
+        if (S.again) load();
     }
 
-    const chips = () => `<div class="chips">${RANGES.map(([k, l]) => `<button type="button" data-ma-range="${k}" class="${S.range === k ? 'on' : ''}">${l}</button>`).join('')}</div>`;
+    const chips = () => window.ElyaRange.html('ads', '30');
     const views = () => `<div class="seg ma-views"><button type="button" data-ma-view="campaigns" class="${S.view === 'campaigns' ? 'on' : ''}">לפי קמפיין</button><button type="button" data-ma-view="ads" class="${S.view === 'ads' ? 'on' : ''}">לפי מודעה</button></div>`;
     const sw = (kind, id, on, name) => `<button type="button" class="ma-sw${on ? ' on' : ''}" role="switch" aria-checked="${on}" aria-label="${on ? 'לעצור' : 'להפעיל'} את ${esc(name)}" data-ma-sw="${kind}" data-id="${esc(id)}" data-on="${on ? 1 : 0}" data-name="${esc(name)}" ${S.busy ? 'disabled' : ''}><i></i></button>`;
     const stLabel = st => { const [l, c] = STATUS[st] || [st ? st.toLowerCase() : '', '']; return `<span class="ma-st ${c}">${esc(l)}</span>`; };
@@ -109,17 +108,20 @@
         return `<div class="ma-alerts">${out.slice(0, 6).map(([c, t, m]) => `<div class="ma-alert ${c}"><b>${esc(t)}</b><span class="small">${esc(m)}</span></div>`).join('')}</div>`;
     }
 
-    // גרף יומי: עמודה לכל יום לפי ההוצאה, והלחיצות מתחת
-    function chart(days) {
-        if (!days || days.length < 2) return '';
-        const max = Math.max(...days.map(x => x.spend), 0.01);
-        const dm = s => { const [, m, dd] = String(s).split('-'); return `${Number(dd)}.${Number(m)}`; };
-        const step = Math.ceil(days.length / 8);
-        return `<div class="ma-chart" role="img" aria-label="הוצאה ולחיצות לפי יום">
-            <div class="ma-bars">${days.map((x, i) => `<div class="ma-bar" title="${dm(x.day)}: ${money(x.spend)} · ${n0(x.impressions)} חשיפות · ${n0(x.clicks)} לחיצות${x.purchases ? ` · ${n0(x.purchases)} רכישות` : ''}">
-                <i style="height:${Math.max(2, Math.round(x.spend / max * 100))}%"></i><small>${x.clicks ? n0(x.clicks) : ''}</small><em>${i % step === 0 ? dm(x.day) : ''}</em></div>`).join('')}</div>
-            <p class="muted small">גובה העמודה: ההוצאה באותו יום (הכי הרבה ${money(max)}). המספר מעליה: לחיצות לאתר. אפשר לגעת בעמודה לפרטים.</p>
-        </div>`;
+    // גרף: הוצאה, לחיצות, חשיפות או רכישות לפי יום (שבוע או חודש בתקופות ארוכות). נגיעה בעמודה מראה הכל על אותו יום
+    function chart(d) {
+        const p = period();
+        if (!(d.daily || []).length) return;
+        window.ElyaChart.mount(document.getElementById('ma-chart'), {
+            from: p.from, to: p.to,
+            points: d.daily.map(x => ({ date: x.day, spend: x.spend, clicks: x.clicks, impressions: x.impressions, purchases: x.purchases })),
+            metrics: [
+                { key: 'spend', label: 'הוצאה', fmt: money, axis: v => cur() + Math.round(v).toLocaleString('he-IL') },
+                { key: 'clicks', label: 'לחיצות' },
+                { key: 'impressions', label: 'חשיפות' },
+                { key: 'purchases', label: 'רכישות (מטא)' }
+            ]
+        });
     }
 
     // הדרך לקנייה לפי הפיקסל: איפה אנשים נופלים
@@ -155,7 +157,7 @@
                 ${kpi('הזמנות באתר ממודעות', n0(st.orders), st.orders ? `${money(st.revenue)}${roas ? ` · כל ₪1 החזיר ${(Math.round(roas * 100) / 100).toLocaleString('he-IL')}` : ''}` : (t.purchases ? `מטא סופרת ${n0(t.purchases)} רכישות` : ''))}
                 ${kpi('שיחות בווטסאפ', n0(Math.max(t.messages || 0, st.chats || 0)), st.chats ? `${n0(st.chats)} נפתחו ישר ממודעה` : '')}
             </div>
-            ${chart(d.daily)}
+            ${(d.daily || []).length ? '<div class="ma-chart" id="ma-chart"></div>' : ''}
             <details class="ma-fd" ${S.funnel ? 'open' : ''}><summary>מה קורה אחרי הלחיצה: מהמודעה ועד קנייה</summary>${funnel(t, st)}</details>
             ${views()}
             ${S.view === 'campaigns'
@@ -163,6 +165,7 @@
                 : (ads.length ? `<div class="ma-list">${ads.map(row).join('')}</div>` : '<p class="muted">אין מודעות שרצו בתקופה הזאת.</p>')}
             ${urlTip()}
             <p class="muted small">הנתונים של מטא מתעדכנים אצלה בעיכוב של כמה שעות. רכישות לפי מטא כוללות גם ייחוס של הפיקסל, ולכן לא תמיד שוות להזמנות באתר.</p>`;
+        chart(d);
     }
 
     function row(a) {
@@ -255,8 +258,7 @@
         root.addEventListener('click', async e => {
             const b = e.target.closest('button'); if (!b || !root.contains(b)) return;
             const ds = b.dataset;
-            if (ds.maRange) { S.range = ds.maRange; load(); }
-            else if (ds.maReload !== undefined) load();
+            if (ds.maReload !== undefined) load();
             else if (ds.maOpen) { S.open = S.open === ds.maOpen ? null : ds.maOpen; render(); }
             else if (ds.maCopen) { S.copen = S.copen === ds.maCopen ? null : ds.maCopen; render(); }
             else if (ds.maView) { S.view = ds.maView; render(); }
@@ -281,6 +283,7 @@
         });
     }
 
+    document.addEventListener('elya:range', e => { if (e.detail.scope === 'ads' && S.loaded) load(); });
     document.addEventListener('elya:tab', e => {
         if (e.detail !== 'marketing') return;
         bind();

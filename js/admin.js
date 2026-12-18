@@ -744,13 +744,9 @@
     });
 
     // ---------- דשבורד ----------
-    let periodDays = 30;
-    $('#period').addEventListener('click', e => {
-        const b = e.target.closest('button[data-days]'); if (!b) return;
-        periodDays = Number(b.dataset.days);
-        $$('#period button').forEach(x => x.classList.toggle('on', x === b));
-        renderDashboard();
-    });
+    // התקופה נבחרת בכפתורים שמעל הדשבורד (admin-range.js), ומשותפת לכרטיס המבקרים
+    $('#period').outerHTML = window.ElyaRange.html('dash', '30');
+    document.addEventListener('elya:range', e => { if (e.detail.scope === 'dash') renderDashboard(); });
     function costMap() {
         const m = new Map();
         state.products.forEach(p => p.product_variants.forEach(v => { if (v._priv && v._priv.cost !== null && v._priv.cost !== undefined) m.set(v.id, Number(v._priv.cost)); }));
@@ -771,10 +767,10 @@
         return `<span class="delta ${d > 0 ? 'up' : d < 0 ? 'down' : 'flat'}">${d > 0 ? '▲' : d < 0 ? '▼' : ''} ${Math.abs(d)}% מהתקופה הקודמת</span>`;
     }
     function renderDashboard() {
-        const now = new Date(), day = 864e5;
-        const from = new Date(now - periodDays * day), prevFrom = new Date(now - 2 * periodDays * day);
-        const cur = periodStats(from, new Date(now.getTime() + 1000)), prev = periodStats(prevFrom, from);
-        $('#period-note').textContent = `${from.toLocaleDateString('he-IL')} – ${now.toLocaleDateString('he-IL')}`;
+        const day = 864e5, r = window.ElyaRange.get('dash');
+        const from = new Date(r.from + 'T00:00:00'), to = new Date(Date.parse(r.to + 'T00:00:00') + day);
+        const prevFrom = new Date(from.getTime() - r.days * day);
+        const cur = periodStats(from, to), prev = periodStats(prevFrom, from);
         const profit = cur.known ? cur.known - cur.cogs : null;
         const kpis = [
             ['מכירות', money(cur.revenue), delta(cur.revenue, prev.revenue)],
@@ -785,21 +781,17 @@
         ];
         $('#kpis').innerHTML = kpis.map(([l, v, d]) => `<div class="kpi"><div class="lbl">${l}</div><div class="val">${esc(v)}</div>${d}</div>`).join('');
 
-        // גרף מכירות: יומי עד 30 יום, שבועי עד 90, חודשי בשנה
-        const bucket = periodDays <= 30 ? 1 : periodDays <= 90 ? 7 : 30;
-        const n = Math.ceil(periodDays / bucket), bars = Array.from({ length: n }, (_, i) => ({ start: new Date(from.getTime() + i * bucket * day), sum: 0, cnt: 0 }));
-        cur.list.forEach(o => { const k = Math.min(n - 1, Math.floor((new Date(o.created_at) - from) / (bucket * day))); if (k >= 0) { bars[k].sum += Number(o.total); bars[k].cnt++; } });
-        const max = Math.max(1, ...bars.map(b => b.sum)), W = 640, H = 210, pad = 44, bw = (W - pad) / n;
-        const lbl = d => bucket === 30 ? d.toLocaleDateString('he-IL', { month: 'short' }) : d.toLocaleDateString('he-IL', { day: 'numeric', month: 'numeric' });
-        const every = Math.ceil(n / 8);
-        $('#sales-chart').innerHTML = `<svg viewBox="0 0 ${W} ${H + 20}" role="img" aria-label="גרף מכירות">
-            ${[0, .5, 1].map(f => `<line class="grid" x1="${pad}" x2="${W}" y1="${H - f * (H - 10)}" y2="${H - f * (H - 10)}"/><text class="axis" x="${pad - 4}" y="${H - f * (H - 10) + 4}" text-anchor="end">${f ? Math.round(max * f) : 0}</text>`).join('')}
-            ${bars.map((b, i) => { const h = b.sum / max * (H - 10); const x = W - (i + 1) * bw + 2;
-                return `<rect class="bar" x="${x}" y="${H - h}" width="${Math.max(2, bw - 4)}" height="${Math.max(0, h)}" rx="3"><title>${lbl(b.start)}: ${money(b.sum)} · ${b.cnt} הזמנות</title></rect>
-                ${i % every === 0 ? `<text class="axis" x="${x + bw / 2}" y="${H + 15}" text-anchor="middle">${lbl(b.start)}</text>` : ''}`; }).join('')}
-        </svg>`;
-        $('#chart-note').textContent = bucket === 1 ? 'לפי יום' : bucket === 7 ? 'לפי שבוע' : 'לפי חודש';
-
+        // גרף מכירות: לפי שעה ביום אחד, לפי יום עד חודשיים, לפי שבוע או חודש בתקופות ארוכות
+        const hourly = r.days === 1;
+        const pts = cur.list.map(o => {
+            const t = new Date(o.created_at);
+            return { date: t.toLocaleDateString('en-CA', { timeZone: 'Asia/Jerusalem' }), hour: Number(t.toLocaleString('en-US', { timeZone: 'Asia/Jerusalem', hour: 'numeric', hour12: false })) % 24, revenue: Number(o.total) || 0, orders: 1 };
+        });
+        window.ElyaChart.mount($('#sales-chart'), {
+            from: r.from, to: r.to, hourly, points: pts,
+            metrics: [{ key: 'revenue', label: 'מכירות ₪', fmt: money, axis: v => '₪' + (v >= 1e4 ? Math.round(v / 1000) + 'K' : Math.round(v).toLocaleString('he-IL')) }, { key: 'orders', label: 'הזמנות' }]
+        });
+        $('#chart-note').textContent = r.label;
         // לטיפול עכשיו
         const cnt = st => state.orders.filter(o => o.status === st).length;
         const short = state.orders.filter(o => ['new', 'confirmed', 'paid'].includes(o.status) && Array.isArray(o.stock_alert) && o.stock_alert.some(a => a.kind === 'short')).length;

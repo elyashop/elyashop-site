@@ -1,7 +1,7 @@
 // Elyashop: site visits from Google Analytics 4, for the admin dashboard. Read-only.
 // Only signed-in store admins may call it.
 // POST { from: "YYYY-MM-DD", to: "YYYY-MM-DD" }
-//   -> { ok, totals, prev, daily: [...], pages: [...], sources: [...], devices: [...], cities: [...], live }
+//   -> { ok, totals, prev, daily: [...] (by hour when from === to), pages: [...], sources: [...], devices: [...], cities: [...], live }
 //   or { ok: false, setup: true, error } when the secrets below are missing.
 // Secrets (Supabase > Edge Functions > Secrets), added by the owner:
 //   GA_SERVICE_ACCOUNT  the whole JSON key of a Google Cloud service account (with Analytics Data API turned on).
@@ -99,6 +99,7 @@ async function report(body: any) {
   const prevTo = new Date(Date.parse(from) - day).toISOString().slice(0, 10);
   const prevFrom = new Date(Date.parse(from) - span * day).toISOString().slice(0, 10);
   const range = [{ startDate: from, endDate: to }];
+  const hourly = from === to; // one day: visitors by hour, for the chart
   const totalsMetrics = [{ name: "activeUsers" }, { name: "newUsers" }, { name: "sessions" }, { name: "screenPageViews" }, { name: "engagementRate" }, { name: "averageSessionDuration" }];
 
   const token = await accessToken(sa);
@@ -106,7 +107,7 @@ async function report(body: any) {
     ga("batchRunReports", token, {
       requests: [
         { dateRanges: [{ startDate: from, endDate: to }, { startDate: prevFrom, endDate: prevTo }], metrics: totalsMetrics },
-        { dateRanges: range, dimensions: [{ name: "date" }], metrics: [{ name: "activeUsers" }, { name: "sessions" }], orderBys: [{ dimension: { dimensionName: "date" } }], limit: 400 },
+        { dateRanges: range, dimensions: [{ name: hourly ? "dateHour" : "date" }], metrics: [{ name: "activeUsers" }, { name: "sessions" }], orderBys: [{ dimension: { dimensionName: hourly ? "dateHour" : "date" } }], limit: 400 },
         { dateRanges: range, dimensions: [{ name: "pagePath" }], metrics: [{ name: "screenPageViews" }, { name: "activeUsers" }], orderBys: [{ metric: { metricName: "screenPageViews" }, desc: true }], limit: 10 },
         { dateRanges: range, dimensions: [{ name: "sessionSource" }, { name: "sessionMedium" }], metrics: [{ name: "sessions" }, { name: "activeUsers" }], orderBys: [{ metric: { metricName: "sessions" }, desc: true }], limit: 10 },
         { dateRanges: range, dimensions: [{ name: "deviceCategory" }], metrics: [{ name: "activeUsers" }], orderBys: [{ metric: { metricName: "activeUsers" }, desc: true }], limit: 5 },
@@ -124,7 +125,8 @@ async function report(body: any) {
   return {
     ok: true, from, to, prevFrom, prevTo,
     totals: pick(tot, 0), prev: pick(tot, 1),
-    daily: rows(daily).map((x: any) => ({ date: `${x.d[0].slice(0, 4)}-${x.d[0].slice(4, 6)}-${x.d[0].slice(6, 8)}`, users: x.m[0], sessions: x.m[1] })),
+    daily: rows(daily).map((x: any) => ({ date: `${x.d[0].slice(0, 4)}-${x.d[0].slice(4, 6)}-${x.d[0].slice(6, 8)}`, ...(hourly ? { hour: Number(x.d[0].slice(8, 10)) } : {}), users: x.m[0], sessions: x.m[1] })),
+    hourly,
     pages: rows(pages).map((x: any) => ({ path: x.d[0], views: x.m[0], users: x.m[1] })),
     sources: rows(sources).map((x: any) => ({ source: x.d[0], medium: x.d[1], sessions: x.m[0], users: x.m[1] })),
     devices: rows(devices).map((x: any) => ({ device: x.d[0], users: x.m[0] })),
