@@ -111,10 +111,13 @@
     // גרף: הוצאה, לחיצות, חשיפות או רכישות לפי יום (שבוע או חודש בתקופות ארוכות). נגיעה בעמודה מראה הכל על אותו יום
     function chart(d) {
         const p = period();
-        if (!(d.daily || []).length) return;
+        if (!(d.daily || []).length && !(d.hourly || []).length) return;
+        // יום אחד: לפי שעה, כשמטא מחזירה פירוט שעתי
+        const hourly = p.days === 1 && Array.isArray(d.hourly);
+        const rows = hourly ? d.hourly : (d.daily || []);
         window.ElyaChart.mount(document.getElementById('ma-chart'), {
-            from: p.from, to: p.to,
-            points: d.daily.map(x => ({ date: x.day, spend: x.spend, clicks: x.clicks, impressions: x.impressions, purchases: x.purchases })),
+            from: p.from, to: p.to, hourly,
+            points: rows.map(x => ({ date: x.day, hour: x.hour, spend: x.spend, clicks: x.clicks, impressions: x.impressions, purchases: x.purchases })),
             metrics: [
                 { key: 'spend', label: 'הוצאה', fmt: money, axis: v => cur() + Math.round(v).toLocaleString('he-IL') },
                 { key: 'clicks', label: 'לחיצות' },
@@ -157,7 +160,7 @@
                 ${kpi('הזמנות באתר ממודעות', n0(st.orders), st.orders ? `${money(st.revenue)}${roas ? ` · כל ₪1 החזיר ${(Math.round(roas * 100) / 100).toLocaleString('he-IL')}` : ''}` : (t.purchases ? `מטא סופרת ${n0(t.purchases)} רכישות` : ''))}
                 ${kpi('שיחות בווטסאפ', n0(Math.max(t.messages || 0, st.chats || 0)), st.chats ? `${n0(st.chats)} נפתחו ישר ממודעה` : '')}
             </div>
-            ${(d.daily || []).length ? '<div class="ma-chart" id="ma-chart"></div>' : ''}
+            ${(d.daily || []).length || (d.hourly || []).length ? '<div class="ma-chart" id="ma-chart"></div>' : ''}
             <details class="ma-fd" ${S.funnel ? 'open' : ''}><summary>מה קורה אחרי הלחיצה: מהמודעה ועד קנייה</summary>${funnel(t, st)}</details>
             ${views()}
             ${S.view === 'campaigns'

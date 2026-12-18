@@ -188,6 +188,15 @@ async function ads(b: any) {
     daily = (await all(`${act}/insights`, c.token, { time_range, time_increment: "1", fields: "date_start,spend,impressions,inline_link_clicks,actions", limit: "100" }, 400))
       .map((r: any) => ({ day: r.date_start, spend: num(r.spend), impressions: num(r.impressions), clicks: num(r.inline_link_clicks), purchases: pick(r.actions, PURCHASE) }));
   } catch (e) { console.log("[meta-ads] daily", String(e)); }
+  // one day: the same numbers hour by hour (in the ad account's time zone), so the chart isn't one big bar
+  let hourly: any[] | null = null;
+  if (since === until) {
+    try {
+      hourly = (await all(`${act}/insights`, c.token, { time_range, breakdowns: "hourly_stats_aggregated_by_advertiser_time_zone", fields: "spend,impressions,inline_link_clicks,actions", limit: "100" }, 100))
+        .map((r: any) => ({ day: since, hour: Number(String(r.hourly_stats_aggregated_by_advertiser_time_zone || "").slice(0, 2)), spend: num(r.spend), impressions: num(r.impressions), clicks: num(r.inline_link_clicks), purchases: pick(r.actions, PURCHASE) }))
+        .filter((r: any) => r.hour >= 0 && r.hour < 24);
+    } catch (e) { console.log("[meta-ads] hourly", String(e)); hourly = null; }
+  }
   const budget = (v: unknown) => v ? Math.round(Number(v)) / 100 : null;
   const byAd = new Map<string, any>(ins.map((r: any) => [String(r.ad_id), r]));
   const list = adList.map((a: any) => {
@@ -233,6 +242,7 @@ async function ads(b: any) {
     via: c.tokenName,
     totals: metrics((tot.data ?? [])[0]),
     daily,
+    hourly,
     ads: list,
     store,
   };

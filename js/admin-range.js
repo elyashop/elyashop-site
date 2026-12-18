@@ -12,6 +12,8 @@
     const span = (from, to) => Math.round((parse(to) - parse(from)) / DAY) + 1;
     const dm = s => { const [, m, d] = s.split('-'); return `${Number(d)}.${Number(m)}`; };
     const dmy = s => { const [y, m, d] = s.split('-'); return `${Number(d)}.${Number(m)}.${y.slice(2)}`; };
+    const weekday = s => parse(s).toLocaleDateString('he-IL', { weekday: 'long' });
+    const monthEnd = first => addDays(`${first.slice(0, 5)}${String(Number(first.slice(5, 7)) % 12 + 1).padStart(2, '0')}-01`.replace(/^(\d{4})-01-01$/, (_, y) => `${Number(y) + 1}-01-01`), -1);
 
     // ---------- בחירת תקופה ----------
     const PRESETS = [
@@ -52,7 +54,7 @@
         const s = state(scope, def);
         const r = compute(s.key, s.custom);
         const days = span(r.from, r.to);
-        const label = r.from === r.to ? dmy(r.from) : `${dmy(r.from)} – ${dmy(r.to)}`;
+        const label = r.from === r.to ? `${weekday(r.from)} ${dmy(r.from)}` : `${dmy(r.from)} – ${dmy(r.to)}`;
         return { key: s.key, from: r.from, to: r.to, days, label: label + (days > 1 ? ` · ${days} ימים` : '') };
     }
     function html(scope, def) {
@@ -65,7 +67,11 @@
                 <label>עד תאריך<input type="date" data-rg-to value="${r.to}" max="${today}"></label>
                 <button type="button" class="btn small primary" data-rg-apply>להציג</button>
             </div>
-            <span class="muted small rg-note">${esc(r.label)}</span>
+            <div class="rg-nav">
+                <button type="button" class="rg-step" data-rg-step="-1" aria-label="${r.days === 1 ? 'יום קודם' : 'תקופה קודמת'}">‹ ${r.days === 1 ? 'יום קודם' : 'קודם'}</button>
+                <span class="rg-note">${esc(r.label)}</span>
+                <button type="button" class="rg-step" data-rg-step="1" ${r.to >= today ? 'disabled' : ''} aria-label="${r.days === 1 ? 'יום הבא' : 'תקופה הבאה'}">${r.days === 1 ? 'יום הבא' : 'הבא'} ›</button>
+            </div>
         </div>`;
     }
     function emit(scope) {
@@ -88,13 +94,36 @@
             }
             s.key = k.dataset.rgKey; s.open = false; emit(scope); return;
         }
+        const st = e.target.closest('[data-rg-step]');
+        if (st) {
+            if (st.disabled) return;
+            const dir = Number(st.dataset.rgStep), r = get(scope), today = ymd(new Date());
+            let from, to;
+            const wholeMonth = r.from.endsWith('-01') && (r.to === monthEnd(r.from) || (s.key === 'month'));
+            if (wholeMonth) {
+                // חודש שלם: עוברים לחודש הקודם או הבא
+                const [y, m] = r.from.split('-').map(Number);
+                const nm = m + dir, yy = y + Math.floor((nm - 1) / 12), mm = ((nm - 1) % 12 + 12) % 12 + 1;
+                from = `${yy}-${String(mm).padStart(2, '0')}-01`; to = monthEnd(from);
+            } else {
+                from = addDays(r.from, dir * r.days); to = addDays(r.to, dir * r.days);
+            }
+            if (to > today) { to = today; if (!wholeMonth) from = addDays(today, -(r.days - 1)); }
+            if (from > to) return;
+            const yest = addDays(today, -1);
+            if (from === to && to === today) s.key = 'today';
+            else if (from === to && to === yest) s.key = 'yesterday';
+            else if (wholeMonth && from === today.slice(0, 8) + '01') s.key = 'month';
+            else { s.key = 'custom'; s.custom = { from, to }; }
+            s.open = false; emit(scope); return;
+        }
         if (e.target.closest('[data-rg-apply]')) {
             const from = wrap.querySelector('[data-rg-from]').value, to = wrap.querySelector('[data-rg-to]').value;
             if (!from || !to) return;
             s.key = 'custom'; s.custom = { from, to }; s.open = false; emit(scope);
         }
     });
-    window.ElyaRange = { html, get, dm, dmy, addDays, span };
+    window.ElyaRange = { html, get, dm, dmy, addDays, span, ymd };
 
     // ---------- גרף ----------
     const CH = new Map(); // id -> { cfg, metric, sel }
@@ -108,7 +137,12 @@
         if (cfg.hourly) {
             const list = Array.from({ length: 24 }, (_, h) => ({ label: `${h}:00`, title: `${dmy(cfg.from)} · ${h}:00–${h + 1}:00`, ...zero() }));
             (cfg.points || []).forEach(p => { const h = Number(p.hour); if (h >= 0 && h < 24) add(list[h], p); });
-            return { list, unit: 'שעה' };
+            // היום: השעות שעוד לא הגיעו לא נספרות בממוצע ומסומנות באפור
+            if (cfg.from === ymd(new Date())) {
+                const now = Number(new Date().toLocaleString('en-GB', { timeZone: 'Asia/Jerusalem', hour: '2-digit', hour12: false })) % 24;
+                list.forEach((b, h) => { if (h > now) b.future = true; });
+            }
+            return { list, unit: 'שעה', peakWord: 'השעה החזקה' };
         }
         const n = span(cfg.from, cfg.to);
         const by = n <= 62 ? 'day' : n <= 200 ? 'week' : 'month';
@@ -137,7 +171,7 @@
             const k = by === 'day' ? d : by === 'week' ? Math.floor(i / 7) : d.slice(0, 7);
             const b = index.get(k); if (b) add(b, p);
         });
-        return { list, unit: by === 'day' ? 'יום' : by === 'week' ? 'שבוע' : 'חודש' };
+        return { list, unit: by === 'day' ? 'יום' : by === 'week' ? 'שבוע' : 'חודש', peakWord: by === 'day' ? 'היום החזק' : by === 'week' ? 'השבוע החזק' : 'החודש החזק' };
     }
     function niceMax(v) {
         if (v <= 0) return { max: 4, step: 1 };
@@ -152,9 +186,10 @@
         const c = CH.get(id), el = document.getElementById(id);
         if (!c || !el) return;
         const { cfg } = c, m = cfg.metrics.find(x => x.key === c.metric) || cfg.metrics[0];
-        const { list, unit } = buckets(cfg);
+        const { list, unit, peakWord } = buckets(cfg);
         c.list = list;
         const vals = list.map(b => b[m.key]), total = vals.reduce((a, v) => a + v, 0);
+        const counted = list.filter(b => !b.future).length || 1;
         const all = cfg.metrics.concat(cfg.extra || []);
         const seg = cfg.metrics.length > 1 ? `<div class="seg xc-seg" role="group" aria-label="מה להציג בגרף">${cfg.metrics.map(x =>
             `<button type="button" data-xc-metric="${x.key}" class="${x.key === m.key ? 'on' : ''}" aria-pressed="${x.key === m.key}">${esc(x.label)}</button>`).join('')}</div>` : '';
@@ -169,33 +204,44 @@
         // מימין לשמאל: הישן מימין, החדש משמאל, כמו שקוראים
         const x = i => W - axisW - (i + 1) * bw;
         const ticks = []; for (let v = 0; v <= max + 1e-9; v += step) ticks.push(v);
-        const avg = total / n;
+        const avg = total / counted;
+        let peak = 0; list.forEach((b, i) => { if (b[m.key] > list[peak][m.key]) peak = i; });
+        const showAvg = counted > 1;
+        const labels = n <= 14;
+        const firstFuture = list.findIndex(b => b.future);
         const every = Math.max(1, Math.ceil(n / (cfg.hourly ? 8 : 7)));
         const fmt = m.fmt || (v => Math.round(v).toLocaleString('he-IL'));
-        el.innerHTML = `<div class="xc-top">${seg}<span class="xc-sum">סה״כ <b>${esc(fmt(total))}</b> · ממוצע ל${unit} <b>${esc(fmt(avg))}</b></span></div>
+        const sum = `סה״כ <b>${esc(fmt(total))}</b>`
+            + (showAvg ? ` · ממוצע ל${unit} <b>${esc(m.fmt ? fmt(avg) : (avg < 10 ? Math.round(avg * 10) / 10 : Math.round(avg)).toLocaleString('he-IL'))}</b> · ${peakWord}: <b>${esc(list[peak].label)}</b>` : '');
+        el.innerHTML = `<div class="xc-top">${seg}<span class="xc-sum">${sum}</span></div>
             <div class="xc-wrap">
                 <svg viewBox="0 0 ${W} ${H}" class="xc-svg" role="img" aria-label="${esc(m.label)} לפי ${unit}">
                     ${ticks.map(v => `<line class="xc-grid" x1="${left}" x2="${W - axisW}" y1="${y(v)}" y2="${y(v)}"/>
                         <text class="xc-ax" x="${W - axisW + 6}" y="${y(v) + 4}" text-anchor="start">${esc(m.axis ? m.axis(v) : short(v))}</text>`).join('')}
+                    ${firstFuture >= 0 ? `<rect class="xc-future" x="${left}" y="${top}" width="${x(firstFuture) + bw - left}" height="${H - top - bottom}"/>
+                        <text class="xc-futl" x="${(left + x(firstFuture) + bw) / 2}" y="${top + 16}" text-anchor="middle">עוד לא הגיע</text>` : ''}
                     ${list.map((b, i) => {
+                        if (b.future) return '';
                         const h = Math.max(b[m.key] > 0 ? 2 : 0, y(0) - y(b[m.key]));
-                        const pad = Math.min(bw * .18, 6);
-                        return `<rect class="xc-bar${c.sel === i ? ' sel' : ''}" x="${x(i) + pad}" y="${y(0) - h}" width="${Math.max(1.5, bw - pad * 2)}" height="${h}" rx="${Math.min(4, bw / 4)}"/>`;
+                        const bwid = Math.min(bw * (bw > 12 ? .72 : .8), 46);
+                        const bx = x(i) + (bw - bwid) / 2;
+                        const lab = labels && b[m.key] > 0 ? `<text class="xc-val" x="${x(i) + bw / 2}" y="${y(0) - h - 5}" text-anchor="middle">${esc(m.axis ? m.axis(b[m.key]) : short(b[m.key]))}</text>` : '';
+                        return `<rect class="xc-bar${c.sel === i ? ' sel' : ''}" x="${bx}" y="${y(0) - h}" width="${Math.max(1.5, bwid)}" height="${h}" rx="${Math.min(4, bwid / 4)}"/>${lab}`;
                     }).join('')}
-                    <line class="xc-avg" x1="${left}" x2="${W - axisW}" y1="${y(avg)}" y2="${y(avg)}"/>
-                    <text class="xc-avgl" x="${left + 2}" y="${y(avg) - 4}">ממוצע</text>
+                    ${showAvg ? `<line class="xc-avg" x1="${left}" x2="${W - axisW}" y1="${y(avg)}" y2="${y(avg)}"/>
+                    <text class="xc-avgl" x="${left + 2}" y="${y(avg) - 4}" style="direction:ltr" text-anchor="start">ממוצע</text>` : ''}
                     ${list.map((b, i) => i % every === 0 ? `<text class="xc-ax" x="${x(i) + bw / 2}" y="${H - 8}" text-anchor="middle">${esc(b.label)}</text>` : '').join('')}
                     ${list.map((b, i) => `<rect class="xc-hit" data-xc-i="${i}" x="${x(i)}" y="${top}" width="${bw}" height="${H - top - bottom}"/>`).join('')}
                 </svg>
                 <div class="xc-tip" hidden></div>
             </div>
-            <p class="muted small xc-hint">לגעת בעמודה (או לעבור עליה עם העכבר) כדי לראות את המספרים של אותו ${unit}.</p>`;
+            <p class="muted small xc-hint">נגיעה בעמודה מראה את כל המספרים של אותו ${unit}.</p>`;
         if (c.sel !== null && c.sel !== undefined && c.sel < n) tip(id, c.sel);
         c.all = all;
     }
     function tip(id, i) {
         const c = CH.get(id), el = document.getElementById(id); if (!c || !el || !c.list) return;
-        const b = c.list[i], t = el.querySelector('.xc-tip'); if (!b || !t) return;
+        const b = c.list[i], t = el.querySelector('.xc-tip'); if (!b || !t || b.future) return;
         const all = c.cfg.metrics.concat(c.cfg.extra || []);
         t.innerHTML = `<b>${esc(b.title)}</b>${all.map(mm => `<span class="${mm.key === c.metric ? 'cur' : ''}">${esc(mm.label)}: <b>${esc((mm.fmt || (v => Math.round(v).toLocaleString('he-IL')))(b[mm.key]))}</b></span>`).join('')}`;
         t.hidden = false;

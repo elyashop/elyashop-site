@@ -484,7 +484,11 @@ a.todo-item { color: inherit; text-decoration: none; }
 .rg-custom { display: flex; gap: .6rem; align-items: flex-end; flex-wrap: wrap; background: var(--bg); border: 1px solid var(--line); border-radius: 10px; padding: .6rem; }
 .rg-custom label { flex: 1 1 140px; font-size: .82rem; }
 .rg-custom input { padding: .4rem .5rem; }
-.rg-note { font-weight: 600; }
+.rg-nav { display: flex; align-items: center; gap: .5rem; flex-wrap: wrap; }
+.rg-note { font-weight: 700; font-size: .92rem; color: var(--ink); min-width: 9ch; text-align: center; }
+.rg-step { background: var(--bg); border: 1px solid var(--line); border-radius: 999px; padding: .25rem .75rem; font: inherit; font-size: .85rem; color: var(--ink); cursor: pointer; }
+.rg-step:hover:not(:disabled) { border-color: var(--green-d); color: var(--green-d); }
+.rg-step:disabled { opacity: .4; cursor: default; }
 .dash-head .rg { margin-bottom: 0; flex: 1; min-width: 0; }
 .xc { position: relative; }
 .xc-top { display: flex; align-items: center; justify-content: space-between; gap: .6rem; flex-wrap: wrap; margin-bottom: .5rem; }
@@ -500,10 +504,13 @@ a.todo-item { color: inherit; text-decoration: none; }
 .xc-avg { stroke: var(--honey); stroke-width: 1.5; stroke-dasharray: 5 4; }
 .xc-avgl { fill: #A66B12; font-size: 11px; font-weight: 700; font-family: 'Assistant', sans-serif; }
 .xc-hit { fill: transparent; cursor: pointer; }
+.xc-val { fill: var(--ink); font-size: 11px; font-weight: 700; font-family: 'Assistant', sans-serif; }
+.xc-future { fill: var(--bg); opacity: .8; }
+.xc-futl { fill: var(--muted); font-size: 11px; font-family: 'Assistant', sans-serif; }
 .xc-tip { position: absolute; top: 0; z-index: 3; display: flex; flex-direction: column; gap: .1rem; min-width: 150px; background: var(--ink); color: #fff; padding: .5rem .7rem; border-radius: 10px; font-size: .84rem; box-shadow: 0 6px 18px rgba(0,0,0,.18); pointer-events: none; }
 .xc-tip span { opacity: .8; }
 .xc-tip span.cur { opacity: 1; }
 .xc-hint { margin-top: .2rem; }
 .xc-empty { padding: 2rem 1rem; text-align: center; color: var(--muted); border: 1px dashed var(--line-2); border-radius: 10px; }
 .ma-chart.xc { margin: 0 0 1rem; padding: .8rem; border: 1px solid var(--line); border-radius: var(--r); background: #fff; }
-@media (max-width: 700px) { .xc-ax { font-size: 15px; } .xc-avgl { font-size: 14px; } .xc-sum { width: 100%; } }
+@media (max-width: 700px) { .xc-ax { font-size: 15px; } .xc-val { font-size: 13px; } .xc-avgl { font-size: 14px; } .xc-sum { width: 100%; } }
