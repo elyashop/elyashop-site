@@ -137,7 +137,12 @@ const feedItems = [];
 for (const p of products) {
     const vars = (p.product_variants || []).filter(v => v.active).sort((a, b) => a.sort_order - b.sort_order);
     if (!vars.length) continue;
-    const extra = (Array.isArray(p.images) ? p.images : []).slice(0, 10).map(abs);
+    // לגוגל רק תמונה נקייה של המוצר: בלי לוגו, כתובת או תווית (images/products/clean), ובלי כרטיסי המידע הנוספים
+    const extra = [];
+    const cleanImg = u => {
+        const m = String(u || '').match(/images\/products\/brand2?\/([^/?#]+)$/);
+        return m && fs.existsSync(path.join(ROOT, 'images/products/clean', m[1])) ? `images/products/clean/${m[1]}` : u;
+    };
     for (const v of vars) {
         const multi = vars.length > 1;
         const title = clip(multi ? `${p.name} · ${v.option}` : p.name, 150);
@@ -150,7 +155,7 @@ for (const p of products) {
     <title>${xmlEsc(title)}</title>
     <description>${xmlEsc(clip(p.description, 4900))}</description>
     <link>${xmlEsc(link)}</link>
-    <g:image_link>${xmlEsc(abs(v.image_url || p.image_url))}</g:image_link>
+    <g:image_link>${xmlEsc(abs(cleanImg(v.image_url || p.image_url)))}</g:image_link>
 ${extra.map(u => `    <g:additional_image_link>${xmlEsc(u)}</g:additional_image_link>`).join('\n')}
     <g:availability>in_stock</g:availability>
     <g:condition>new</g:condition>
