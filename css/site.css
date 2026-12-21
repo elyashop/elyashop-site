@@ -458,3 +458,7 @@ body.ec-open .toast { bottom: auto; top: 16px; }
 .ec-pill:hover { background: var(--green-soft); }
 .ec-save .ec-offer { width: auto; margin: 0; position: relative; }
 .ec-save-x { position: absolute; top: 6px; left: 8px; border: 0; background: none; color: #8A968F; cursor: pointer; font-size: 13px; }
+
+.ec-asks { display: grid; gap: 6px; margin-top: 8px; }
+.ec-asks button { border: 1.5px solid var(--green); background: #fff; color: var(--green); border-radius: 11px; padding: 9px 12px; min-height: 42px; font: inherit; font-weight: 700; text-align: right; cursor: pointer; }
+.ec-asks button[data-ask=""] { border-color: transparent; padding-block: 4px; min-height: 34px; font-weight: 600; text-decoration: underline; }

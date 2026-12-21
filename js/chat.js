@@ -173,8 +173,8 @@
             addMsgs(j.messages);
             save();
             E.track && E.track('chat_phone_left', { kind: form.dataset.offer, where: form.dataset.where });
-            if (form.dataset.where === 'exit' || form.dataset.where === 'idle') {
-                $('.ec-teaser-body').innerHTML = form.dataset.where === 'idle' ? '<b>✓ תודה! קיבלנו</b><span>נציג יבדוק את ההתאמה ויחזור אליכם.</span>' : '<b>✓ תודה! הסל שמור</b><span>אם משהו ייתקע בהזמנה נחזור אליכם.</span>';
+            if (form.dataset.where === 'exit') {
+                $('.ec-teaser-body').innerHTML = '<b>✓ תודה! הסל שמור</b><span>אם משהו ייתקע בהזמנה נחזור אליכם.</span>';
                 clearTimeout(teaserTimer); teaserTimer = setTimeout(hideTeaser, 5000);
             }
             render(false);
@@ -199,7 +199,7 @@
         }).replace(/\*([^*\n]+)\*/g, '<b>$1</b>');
     }
     function render(typing) {
-        const hello = `היי ${S.name}! 👋 אני הסוכן החכם של Elyashop. אפשר לשאול אותי על מוצרים, התאמה לבית, מחירים ומשלוחים — ואני גם יכול להוסיף לסל בשבילך.`;
+        const hello = `היי${S.name ? ' ' + S.name : ''}! 👋 אני הסוכן החכם של Elyashop. אפשר לשאול אותי על מוצרים, התאמה לבית, מחירים ומשלוחים — ואני גם יכול להוסיף לסל בשבילך.`;
         box.innerHTML = `<div class="ec-m bot"><div>${esc(hello)}</div></div>`
             + S.msgs.map(m => `<div class="ec-m ${m.from}">${m.from === 'owner' ? '<span class="ec-by">נציג Elyashop</span>' : ''}<div>${m.from === 'me' ? esc(m.text) : linkify(m.text)}</div>${cards(m.show)}${m.note ? `<small class="ec-note">${esc(m.note)}</small>` : ''}${m.offer === 'fit' && !S.contact ? offerForm('fit', 'chat') : ''}</div>`).join('')
             + (typing ? '<div class="ec-m bot"><div class="ec-dots"><i></i><i></i><i></i></div></div>' : '');
@@ -212,7 +212,7 @@
         badge.textContent = S.unread;
     }
     function view() {
-        const gated = !S.name;
+        const gated = !S.name && !S.anon;
         $('.ec-gate').hidden = !gated;
         $('.ec-tabs').hidden = gated;
         $('.ec-chat').hidden = gated || S.tab !== 'chat';
@@ -231,7 +231,7 @@
         fab.setAttribute('aria-expanded', String(open));
         view(); render();
         if (open) {
-            setTimeout(() => (S.name ? (S.tab === 'chat' && ta) : $('.ec-gate input')).focus?.({ preventScroll: true }), 60);
+            setTimeout(() => (S.name || S.anon ? (S.tab === 'chat' && ta) : $('.ec-gate input')).focus?.({ preventScroll: true }), 60);
             E.track && E.track('chat_open', {});
         }
         document.title = document.title.replace(/^\(\d+\) /, '');
@@ -305,7 +305,7 @@
     }
     async function send(text) {
         text = String(text || '').trim();
-        if (!text || busy || !S.name) return;
+        if (!text || busy || !(S.name || S.anon)) return;
         busy = true; $('.ec-send').disabled = true;
         const temp = { id: 0, from: 'me', text };
         S.msgs.push(temp); save();
@@ -402,15 +402,36 @@
         }
     } catch { /* ignore */ }
 
-    // הוסיפו לסל ולא התקדמו בערך דקה: הצעה עדינה לבדוק התאמה. פעם אחת בביקור, ולא יחד עם ההצעה שלפני היציאה
+    // הוסיפו לסל ולא התקדמו בערך דקה: שאלות מוכנות שפותחות שיחה עם הסוכן, בלי לבקש פרטים. פעם אחת בביקור, ולא יחד עם ההצעה שלפני היציאה
     (function cartNudge() {
         const WAIT = 60e3, KEY = 'ec-cart-nudged';
         let t = null;
         const plan = ms => { clearTimeout(t); t = setTimeout(tick, ms); };
         const typing = () => /^(INPUT|TEXTAREA|SELECT)$/.test((document.activeElement || {}).tagName || '');
+        // שאלות לפי המוצר האחרון שנכנס לסל
+        function questions() {
+            const last = (E.cart || [])[E.cart.length - 1];
+            const p = ((last && E.findVariant(last.variant_id)) || {}).p;
+            const n = p ? p.name : 'המוצר';
+            const isSwitch = p && /מתג/.test(p.name) && p.category !== 'shabbat';
+            return { p, asks: [
+                isSwitch ? ['🏠 זה יתאים לקיר שלי?', `איך אני יודע ש${n} יתאים לקיר שלי?`] : ['🏠 זה יתאים לבית שלי?', `איך אני יודע ש${n} יתאים לבית שלי?`],
+                isSwitch ? ['🔧 איך מתקינים?', `איך מתקינים ${n}?`] : ['📱 איך זה עובד?', `איך עובד ${n}?`],
+                ['🚚 מתי זה מגיע?', `תוך כמה זמן מגיע ${n} וכמה עולה המשלוח?`]
+            ] };
+        }
+        $('.ec-teaser').addEventListener('click', e => {
+            const b = e.target.closest('[data-ask]');
+            if (!b) return;
+            e.stopPropagation();
+            if (!S.name) S.anon = true; // נכנסים ישר לשיחה, בלי לעצור על השם
+            S.tab = 'chat'; setOpen(true);
+            E.track && E.track('cart_nudge_ask', {});
+            if (b.dataset.ask) send(b.dataset.ask);
+        }, true);
         function tick() {
             try {
-                if (S.contact || sessionStorage.getItem(KEY) || !(E.cartCount && E.cartCount() > 0)) return;
+                if (S.msgs.length || sessionStorage.getItem(KEY) || !(E.cartCount && E.cartCount() > 0)) return;
                 const at = Number(localStorage.getItem('ec-cart-at')) || 0, age = Date.now() - at;
                 if (!at || age > 20 * 60e3) return; // סל ישן: לזה יש תזכורת נפרדת
                 if (age < WAIT) return plan(WAIT - age);
@@ -418,7 +439,8 @@
                 sessionStorage.setItem(KEY, '1');
                 localStorage.setItem('ec-exit-at', String(Date.now()));
             } catch { return; }
-            showTeaser(`<b>🔎 ${S.name ? esc(S.name) + ', ' : ''}לא בטוחים שזה מתאים?</b><span>השאירו מספר, ונציג יבדוק את ההתאמה לבית שלכם לפני שמזמינים. חינם.</span>${offerForm('fit', 'idle').replace(/<b>.*?<\/b><span>.*?<\/span>/s, '').replace(/<input type="text"[^>]*>/, '')}<a href="checkout" class="ec-teaser-q">הכול ברור? להמשך ההזמנה ←</a>`, true);
+const { p, asks } = questions();
+            showTeaser(`<b>${S.name ? esc(S.name) + ', מה' : 'מה'} תרצו לדעת לפני שמזמינים?</b><span>${p ? `בחרתם ${esc(p.name)}. ` : ''}לחצו על שאלה, והסוכן עונה מיד:</span><div class="ec-asks">${asks.map(([l, q]) => `<button type="button" data-ask="${esc(q)}">${l}</button>`).join('')}<button type="button" data-ask="">שאלה אחרת</button></div>`, true);
             E.track && E.track('cart_nudge_shown', { items: E.cartCount() });
         }
         document.addEventListener('cart:change', () => plan(WAIT));
