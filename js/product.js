@@ -45,7 +45,7 @@
                 }).join('')}
             </div>` : '';
 
-        $('#pdp').innerHTML = `
+        E.html($('#pdp'), `
         <div class="pdp">
             <div class="pdp-media">
                 <div class="card main">${main}</div>
@@ -86,7 +86,8 @@
                 <dl class="specs">${specs.map(([k, val]) => `<dt>${esc(k)}</dt><dd>${esc(val)}</dd>`).join('')}${v.sku ? `<dt>מק"ט</dt><dd>${esc(v.sku)}</dd>` : ''}</dl></section>
         </div>
         <h2 style="margin:56px 0 20px;font-size:28px">משלימים את הבית</h2>
-        <div class="grid">${related(p).map(E.productCard).join('')}</div>`;
+        <div class="grid">${related(p).map(E.productCard).join('')}</div>`);
+        document.documentElement.classList.remove('pdp-wait');
 
         if (focusKey) { const el = $(`[data-key="${focusKey}"]`); if (el) el.focus(); }
     }
@@ -137,6 +138,8 @@
         const b = e.target.closest('#pdp [data-color],#pdp [data-opt],#pdp [data-qty],#pdp [data-add],#pdp [data-buy],#pdp [data-img]');
         if (!b) return;
         const key = b.dataset.key;
+        // לחיצה לפני שהמוצרים נטענו: מבצעים אותה ברגע שהם מגיעים
+        if (!st.members.length) { E.ready.then(() => setTimeout(() => { const el = $(`[data-key="${key}"]`); if (el && st.members.length) el.click(); }), () => {}); return; }
         if (b.dataset.img !== undefined) { st.img = Number(b.dataset.img); render(key); return; }
         if (b.dataset.color !== undefined) {
             st.img = 0;
@@ -160,6 +163,7 @@
         const id = E.param('id') || decodeURIComponent((location.pathname.match(/\/products\/([^/]+)/) || [])[1] || '');
         const p = E.products.find(x => x.id === id);
         if (!p) {
+            document.documentElement.classList.remove('pdp-wait');
             $('#pdp').innerHTML = '<div class="card empty"><h1 style="font-size:28px">המוצר לא נמצא</h1><p>ייתכן שהוא כבר לא נמכר.</p><a class="btn btn-primary" href="shop">לכל המוצרים</a></div>';
             return;
         }

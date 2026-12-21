@@ -13,33 +13,34 @@
             ['מתגי תאורה בלי קו אפס', 'עובדים על החיווט הקיים'],
             ['תמיכה בעברית', 'בוואטסאפ, גם אחרי הקנייה']
         ];
-        $('#trust').innerHTML = trust.map(([t, x]) => `<div class="card trust-item"><div class="trust-icon">${CHECK}</div><div><b>${esc(t)}</b><span>${esc(x)}</span></div></div>`).join('');
+        E.html($('#trust'), trust.map(([t, x]) => `<div class="card trust-item"><div class="trust-icon">${CHECK}</div><div><b>${esc(t)}</b><span>${esc(x)}</span></div></div>`).join(''));
 
         const groups = E.groups();
-        $('#cats').innerHTML = E.CATEGORIES.map(cat => {
+        E.html($('#cats'), E.CATEGORIES.map(cat => {
             const inCat = groups.filter(g => g.category === cat.id);
             if (!inCat.length) return '';
             const min = Math.min(...inCat.map(g => g.minPrice));
             return `<a class="card cat-card" href="shop?cat=${cat.id}"><img src="${esc(cat.img)}" alt="" loading="lazy" width="400" height="300"><div><b>${esc(cat.name)}</b><span>${inCat.length === 1 ? 'מוצר אחד' : inCat.length + ' מוצרים'} · החל מ-${money(min)}</span></div></a>`;
-        }).join('');
+        }).join(''));
 
         // המסומנים "בנמכרים ביותר" קודם, ומשלימים לשורות מלאות של 4
         const featured = [...groups.filter(g => g.featured), ...groups.filter(g => !g.featured)];
         const count = Math.min(8, Math.max(4, Math.ceil(groups.filter(g => g.featured).length / 4) * 4));
-        $('#featured').innerHTML = featured.slice(0, count).map(E.productCard).join('');
+        E.html($('#featured'), featured.slice(0, count).map(E.productCard).join(''));
 
         // הגיבור: המחיר האמיתי של המתג הלבן בלחצן אחד, אם קיים
         const hv = E.products.flatMap(p => p.variants.map(v => ({ p, v }))).find(x => x.v.sku === 'SW-W-RECT-1');
         if (hv) {
             $('#hero-price').textContent = money(hv.v.price);
             $('#hero-tag').href = E.productUrl(hv.p.id, hv.v.id);
+            $('#hero-tag').hidden = false;
         } else $('#hero-tag').hidden = true;
 
         const plug = E.products.find(p => p.category === 'shabbat' && /שבת/.test(p.name));
         if (plug) {
             $('#shabbat-cta').textContent = `ל${plug.name} · ${money(plug.variants[0].price)}`;
             $('#shabbat-cta').href = E.productUrl(plug.id);
-            if (plug.image_url) $('#shabbat-img').src = plug.image_url;
+            if (plug.image_url && $('#shabbat-img').getAttribute('src') !== plug.image_url) $('#shabbat-img').src = plug.image_url;
         }
 
         // רק ביקורות אמיתיות שאישרת בפאנל
@@ -62,7 +63,7 @@
         $('#reviews-section').hidden = !t.length;
 
         const f = Array.isArray(E.faq) ? E.faq : [];
-        $('#faq').innerHTML = f.map(x => `<details class="card"><summary>${esc(x.q)}</summary><p>${esc(x.a)}</p></details>`).join('');
+        E.html($('#faq'), f.map(x => `<details class="card"><summary>${esc(x.q)}</summary><p>${esc(x.a)}</p></details>`).join(''));
         $('#faq-section').hidden = !f.length;
         $('#faq-wa').href = E.waLink('היי, יש לי שאלה');
     });

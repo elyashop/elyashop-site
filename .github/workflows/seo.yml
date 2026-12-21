@@ -5,7 +5,7 @@ on:
   workflow_dispatch:
   push:
     branches: [main]
-    paths: ['product.html', 'tools/seo/**', '.github/workflows/seo.yml']
+    paths: ['product.html', 'js/common.js', 'js/home.js', 'js/shop.js', 'js/product.js', 'tools/seo/**', '.github/workflows/seo.yml']
 permissions:
   contents: write
 concurrency:
@@ -20,9 +20,17 @@ jobs:
         with:
           node-version: '20'
       - run: node tools/seo/build.mjs
+      - run: npm install --no-save --no-package-lock jsdom@26
+      - name: Fill content into the pages
+        id: fill
+        continue-on-error: true
+        run: node tools/seo/prerender.mjs
       - name: Commit if changed
         run: |
-          git add -A products sitemap.xml robots.txt feed.xml
+          git add -A products sitemap.xml robots.txt feed.xml index.html shop.html page.html match.html track.html
           if git diff --cached --quiet; then echo "no changes"; exit 0; fi
           git -c user.name="Elyashop bot" -c user.email="bot@elyashop.net" commit -m "Update product pages and sitemap"
           git push
+      - name: Report if filling failed
+        if: steps.fill.outcome == 'failure'
+        run: echo 'prerender failed, see the step above' && exit 1

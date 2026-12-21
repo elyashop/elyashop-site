@@ -84,6 +84,16 @@
             if (!fbc) { try { const o = JSON.parse(localStorage.getItem('elyashop_fbclid_v1') || 'null'); if (o && o.id) fbc = 'fb.1.' + o.at + '.' + o.id; } catch (e) { /* ignore */ } }
             return { fbp: c('_fbp'), fbc, url: location.origin + location.pathname };
         },
+        // כתיבת HTML רק אם הוא שונה ממה שכבר מוצג (הדפים מגיעים מוכנים מראש), כדי שהעמוד לא יהבהב
+        keep(el) { if (el) el._src = el.innerHTML; },
+        html(el, html) {
+            const t = document.createElement('template');
+            t.innerHTML = html;
+            if (el._src === t.innerHTML) return false;
+            el._src = t.innerHTML;
+            el.innerHTML = html;
+            return true;
+        },
         toast(html, ms = 2600) {
             let t = E.$('#toast');
             if (!t) { t = document.createElement('div'); t.id = 'toast'; t.className = 'toast'; t.setAttribute('role', 'status'); document.body.appendChild(t); }
@@ -197,7 +207,7 @@
             const c = E.content, s = E.settings;
             const nav = E.CATEGORIES.map(cat =>
                 `<a href="shop?cat=${cat.id}"${active === cat.id ? ' aria-current="page"' : ''}>${cat.name}</a>`).join('');
-            E.$('#site-header').innerHTML = `
+            E.html(E.$('#site-header'), `
                 <a class="skip-link" href="#main">דילוג לתוכן</a>
                 ${c.announcement ? `<div class="announce">${E.esc(c.announcement)}</div>` : ''}
                 <header class="site-header">
@@ -215,15 +225,15 @@
                             <a class="icon-btn bot-btn" href="${E.esc(E.waLink('היי, יש לי שאלה'))}" target="_blank" rel="noopener" data-open-chat aria-label="הסוכן החכם" title="הסוכן החכם">
                                 <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="8" width="16" height="12" rx="4"/><path d="M12 8V4M9 14h.01M15 14h.01M2 13v3M22 13v3"/><circle cx="12" cy="3.5" r="1"/></svg>
                             </a>
-                            <a class="icon-btn solid cart-link" href="checkout" aria-label="סל קניות">
+                            <a class="icon-btn solid cart-link" href="checkout" aria-label="סל קניות, 0 פריטים">
                                 <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 4h2l2.5 11h11L21 7H6.5"/><circle cx="9.5" cy="19.5" r="1.5"/><circle cx="17.5" cy="19.5" r="1.5"/></svg>
                                 <span class="cart-badge" data-count="0">0</span>
                             </a>
                         </div>
                     </div>
-                </header>`;
+                </header>`);
             const pol = (E.policies || []).map(p => `<li><a href="page?p=${E.esc(p.slug)}">${E.esc(p.title)}</a></li>`).join('');
-            E.$('#site-footer').innerHTML = `
+            E.html(E.$('#site-footer'), `
                 <footer class="site-footer">
                     <div class="footer-grid">
                         <div><b class="display" style="font-size:22px">${E.esc(s.storeName)}</b><p>${E.esc(c.footerAbout || '')}</p></div>
@@ -241,12 +251,7 @@
                         <p class="credit-legal">כל התכנים באתר, לרבות הטקסטים, התמונות, הסרטונים, הלוגו והעיצוב, מוגנים בזכויות יוצרים. אין להעתיק, לשכפל או להשתמש בהם ללא אישור מראש ובכתב.</p>
                         <p class="credit-links"><a href="page?p=terms">תקנון</a> · <a href="page?p=privacy">פרטיות</a> · <a href="page?p=accessibility">נגישות</a></p>
                     </div>
-                </footer>`;
-            const btn = E.$('.menu-btn'), navEl = E.$('#main-nav');
-            btn.addEventListener('click', () => {
-                const open = navEl.classList.toggle('open');
-                btn.setAttribute('aria-expanded', open);
-            });
+                </footer>`);
             E.updateCartBadge();
         },
 
@@ -255,7 +260,7 @@
                 ? `<div class="swatches" aria-label="זמין בצבעים: ${E.esc(g.colors.join(', '))}">${g.colors.map(c => `<span class="swatch-dot" style="background:${COLOR_HEX[c]}"></span>`).join('')}</div>` : '';
             const single = g.members.length === 1 && g.first.variants.length === 1;
             return `
-            <article class="card product-card">
+            <article class="card product-card" data-cat="${E.esc(g.category)}">
                 <a class="img-link" href="${E.productUrl(g.id)}" tabindex="-1" aria-hidden="true">
                     <img src="${E.esc(g.img)}" alt="" loading="lazy" width="400" height="400" ${IMG_ERR}>
                     ${g.badge ? `<span class="badge${/מבצע/.test(g.badge) ? ' sale' : ''}">${E.esc(g.badge)}</span>` : ''}
@@ -276,6 +281,25 @@
 
         async boot(active, pageInit) {
             E.loadCart();
+            // מה שכבר מוכן בדף: זוכרים אותו, ומפעילים מיד את הסל והתפריט
+            ['#site-header', '#site-footer', '#trust', '#cats', '#featured', '#faq', '#filters', '#list', '#pdp'].forEach(s => E.keep(E.$(s)));
+            E.updateCartBadge();
+            document.addEventListener('click', ev => {
+                const btn = ev.target.closest('.menu-btn');
+                if (btn) btn.setAttribute('aria-expanded', E.$('#main-nav').classList.toggle('open'));
+            });
+            // ההגדרות והמוצרים נטענים במקביל, לא אחד אחרי השני
+            E.ready = E.loadProducts();
+            E.ready.catch(() => {});
+            document.addEventListener('click', ev => {
+                const b = ev.target.closest('[data-quick-add]');
+                if (!b) return;
+                E.ready.then(() => {
+                    const f = E.findVariant(b.dataset.quickAdd);
+                    if (f) E.addToCart(f.p, f.v, 1);
+                    else E.toast('המוצר הזה כבר לא זמין');
+                }, () => E.toast('לא הצלחנו להוסיף לסל. נסו לרענן את הדף'));
+            });
             try {
                 await E.loadConfig();
             } catch (e) { console.error(e); }
@@ -286,14 +310,8 @@
                 sc.src = '/js/chat.js?v=202612161040'; sc.defer = true;
                 document.body.appendChild(sc);
             }
-            document.addEventListener('click', ev => {
-                const b = ev.target.closest('[data-quick-add]');
-                if (!b) return;
-                const f = E.findVariant(b.dataset.quickAdd);
-                if (f) E.addToCart(f.p, f.v, 1);
-            });
             try {
-                await E.loadProducts();
+                await E.ready;
                 E.syncCart();
                 E.cartFromLink();
                 await pageInit();

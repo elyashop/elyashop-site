@@ -19,6 +19,7 @@
     <link rel="icon" href="images/favicon-192.png" type="image/png" sizes="192x192">
     <link rel="apple-touch-icon" href="images/apple-touch-icon.png">
     <link rel="manifest" href="site.webmanifest">
+    <link rel="preconnect" href="https://quxtwbyniozpnfvfqywg.supabase.co" crossorigin>
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Rubik:wght@500;600;700&family=Assistant:wght@400;600;700&display=swap" rel="stylesheet">
@@ -34,11 +35,15 @@
     <h1 id="shop-title" style="font-size:clamp(28px,4vw,40px)">כל המוצרים</h1>
     <nav class="filters" id="filters" aria-label="סינון לפי קטגוריה"></nav>
     <div class="grid" id="list" style="margin-bottom:64px"><div class="skeleton"></div><div class="skeleton"></div><div class="skeleton"></div></div>
+    <script>/* קישור לקטגוריה: מסננים את הרשימה המוכנה עוד לפני שהיא מוצגת */
+    (function(){var c=new URLSearchParams(location.search).get('cat'),q=function(s){return document.querySelector(s)};if(!c||!/^[a-z]+$/.test(c))return;var a=q('#filters a[href="shop?cat='+c+'"]');if(!a)return;
+    var all=q('#filters a[aria-current]');if(all)all.removeAttribute('aria-current');a.setAttribute('aria-current','page');q('#shop-title').textContent=q('#crumb').textContent=a.textContent;
+    document.querySelectorAll('#list article').forEach(function(x){if(x.dataset.cat!==c){var p=x.previousSibling;if(p&&p.nodeType===3)p.remove();x.remove()}})})()</script>
 </main>
 <div id="site-footer"></div>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.min.js"></script>
 <script src="js/config.js?v=202612062323"></script>
-<script src="js/common.js?v=202612172200"></script>
-<script src="js/shop.js?v=202612062323"></script>
+<script src="js/common.js?v=202612211800"></script>
+<script src="js/shop.js?v=202612211800"></script>
 </body>
 </html>
