@@ -156,6 +156,28 @@
             try { localStorage.setItem('elyashop_cart_v3', JSON.stringify(E.cart)); } catch (e) { /* ignore */ }
             E.updateCartBadge();
             document.dispatchEvent(new CustomEvent('cart:change'));
+            E.trackCart('cart');
+        },
+        // סופר סלים לדשבורד בניהול: מזהה אקראי, מוצרים וכמויות בלבד. תקלה כאן לא משפיעה על הקנייה
+        trackCart(stage) {
+            try {
+                const KEY = 'elyashop_cart_id_v1';
+                let id = localStorage.getItem(KEY);
+                if (!id) {
+                    if (!E.cart.length || !crypto.randomUUID) return;
+                    localStorage.setItem(KEY, id = crypto.randomUUID());
+                }
+                const body = JSON.stringify({ p_id: id, p_items: E.cart.slice(0, 40).map(i => ({ variant_id: i.variant_id, qty: i.qty })), p_stage: stage });
+                const go = () => {
+                    clearTimeout(E._ct); E._cartSend = null;
+                    fetch(cfg.SUPABASE_URL + '/rest/v1/rpc/track_cart', { method: 'POST', keepalive: true, body,
+                        headers: { 'Content-Type': 'application/json', apikey: cfg.SUPABASE_KEY } }).catch(() => {});
+                };
+                clearTimeout(E._ct);
+                if (stage === 'ordered') { localStorage.removeItem(KEY); go(); return; }
+                E._cartSend = go;
+                E._ct = setTimeout(go, 800);
+            } catch (e) { /* ignore */ }
         },
         cartCount() { return E.cart.reduce((s, i) => s + i.qty, 0); },
         updateCartBadge() {
@@ -307,7 +329,7 @@
             // צ'אט באתר (לא בעמודי תשלום/מעקב, כדי לא להפריע)
             if (!/checkout|paid|slip|track|review|\/u(\.html)?$/.test(location.pathname)) {
                 const sc = document.createElement('script');
-                sc.src = '/js/chat.js?v=202612161040'; sc.defer = true;
+                sc.src = '/js/chat.js?v=202612211830'; sc.defer = true;
                 document.body.appendChild(sc);
             }
             try {
@@ -322,5 +344,6 @@
             }
         }
     };
+    window.addEventListener('pagehide', () => { if (E._cartSend) E._cartSend(); });
     window.E = E;
 })();

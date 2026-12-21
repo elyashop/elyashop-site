@@ -173,8 +173,8 @@
             addMsgs(j.messages);
             save();
             E.track && E.track('chat_phone_left', { kind: form.dataset.offer, where: form.dataset.where });
-            if (form.dataset.where === 'exit') {
-                $('.ec-teaser-body').innerHTML = '<b>✓ תודה! הסל שמור</b><span>אם משהו ייתקע בהזמנה נחזור אליכם.</span>';
+            if (form.dataset.where === 'exit' || form.dataset.where === 'idle') {
+                $('.ec-teaser-body').innerHTML = form.dataset.where === 'idle' ? '<b>✓ תודה! קיבלנו</b><span>נציג יבדוק את ההתאמה ויחזור אליכם.</span>' : '<b>✓ תודה! הסל שמור</b><span>אם משהו ייתקע בהזמנה נחזור אליכם.</span>';
                 clearTimeout(teaserTimer); teaserTimer = setTimeout(hideTeaser, 5000);
             }
             render(false);
@@ -401,6 +401,29 @@
             }, 2500);
         }
     } catch { /* ignore */ }
+
+    // הוסיפו לסל ולא התקדמו בערך דקה: הצעה עדינה לבדוק התאמה. פעם אחת בביקור, ולא יחד עם ההצעה שלפני היציאה
+    (function cartNudge() {
+        const WAIT = 60e3, KEY = 'ec-cart-nudged';
+        let t = null;
+        const plan = ms => { clearTimeout(t); t = setTimeout(tick, ms); };
+        const typing = () => /^(INPUT|TEXTAREA|SELECT)$/.test((document.activeElement || {}).tagName || '');
+        function tick() {
+            try {
+                if (S.contact || sessionStorage.getItem(KEY) || !(E.cartCount && E.cartCount() > 0)) return;
+                const at = Number(localStorage.getItem('ec-cart-at')) || 0, age = Date.now() - at;
+                if (!at || age > 20 * 60e3) return; // סל ישן: לזה יש תזכורת נפרדת
+                if (age < WAIT) return plan(WAIT - age);
+                if (S.open || document.hidden || typing() || !$('.ec-teaser').hidden) return plan(15e3);
+                sessionStorage.setItem(KEY, '1');
+                localStorage.setItem('ec-exit-at', String(Date.now()));
+            } catch { return; }
+            showTeaser(`<b>🔎 ${S.name ? esc(S.name) + ', ' : ''}לא בטוחים שזה מתאים?</b><span>השאירו מספר, ונציג יבדוק את ההתאמה לבית שלכם לפני שמזמינים. חינם.</span>${offerForm('fit', 'idle').replace(/<b>.*?<\/b><span>.*?<\/span>/s, '').replace(/<input type="text"[^>]*>/, '')}<a href="checkout" class="ec-teaser-q">הכול ברור? להמשך ההזמנה ←</a>`, true);
+            E.track && E.track('cart_nudge_shown', { items: E.cartCount() });
+        }
+        document.addEventListener('cart:change', () => plan(WAIT));
+        plan(1000);
+    })();
 
     // רגע לפני שיוצאים: מבקר עם מוצרים בסל שעוד לא השאיר מספר (פעם אחת בשלושה ימים, לא בעמוד התשלום)
     (function exitIntent() {

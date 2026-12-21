@@ -104,6 +104,7 @@
             if (/לא זמין|מלאי/.test(error.message || '')) { await E.loadProducts(); E.syncCart(); render(); }
             return;
         }
+        E.trackCart('ordered');
         if ($('#f-marketing') && $('#f-marketing').checked) {
             try { await E.db.rpc('marketing_optin', { p_order: data.order_number, p_phone: c.phone }); } catch (e) { /* not critical */ }
         }
@@ -181,6 +182,7 @@
         $('#f-coupon').addEventListener('keydown', ev => { if (ev.key === 'Enter') { ev.preventDefault(); applyCoupon(ev.target.value.trim()); } });
         $('#order-form').addEventListener('submit', submit);
         render();
+        E.trackCart('checkout');
         const t = totals();
         E.track('begin_checkout', { currency: 'ILS', value: t.total,
             items: t.list.map(i => ({ item_id: i.v.sku || i.v.id, item_name: i.p.name, item_variant: i.v.option, price: i.v.price, quantity: i.qty })) });

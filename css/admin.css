@@ -514,3 +514,15 @@ a.todo-item { color: inherit; text-decoration: none; }
 .xc-empty { padding: 2rem 1rem; text-align: center; color: var(--muted); border: 1px dashed var(--line-2); border-radius: 10px; }
 .ma-chart.xc { margin: 0 0 1rem; padding: .8rem; border: 1px solid var(--line); border-radius: var(--r); background: #fff; }
 @media (max-width: 700px) { .xc-ax { font-size: 15px; } .xc-val { font-size: 13px; } .xc-avgl { font-size: 14px; } .xc-sum { width: 100%; } }
+
+/* סלים באתר */
+.carts-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 1.4rem; margin: .8rem 0; }
+.carts-grid h3 { font-size: .95rem; margin: 0 0 .3rem; }
+.cart-row { display: flex; justify-content: space-between; gap: .8rem; padding: .55rem 0; border-bottom: 1px solid var(--line, #EADFCF); font-size: .92rem; line-height: 1.45; }
+.cart-row small { display: block; }
+.cart-row > div:last-child { display: grid; justify-items: end; align-content: start; gap: .25rem; flex: none; max-width: 45%; }
+.cart-tag { font-size: .78rem; font-weight: 700; border-radius: 99px; padding: .1rem .55rem; background: #EFEBE4; color: #55605A; text-align: center; }
+.cart-tag.ok { background: #E0F0E6; color: #1F5A3B; }
+.cart-tag.now { background: #E3EEF8; color: #1F4E79; }
+.cart-tag.left { background: #FBEBD3; color: #7A4B00; }
+@media (max-width: 900px) { .carts-grid { grid-template-columns: 1fr; } #carts-body .ga-kpis { grid-template-columns: 1fr 1fr; } }
