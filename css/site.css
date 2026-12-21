@@ -465,4 +465,7 @@ body.ec-open .toast { bottom: auto; top: 16px; }
 
 .mini-qty .trash-btn { display: inline-flex; align-items: center; justify-content: center; padding: 0; color: var(--muted, #6B6459); margin-inline-start: 6px; transition: color .15s, border-color .15s, background .15s; }
 .mini-qty .trash-btn svg { width: 15px; height: 15px; }
-.mini-qty .trash-btn:hover, .mini-qty .trash-btn:focus-visible { color: #B42318; border-color: #E8B4AE; background: #FDF3F1; }
+@media (hover: hover) { .mini-qty .trash-btn:hover { color: #B42318; border-color: #E8B4AE; background: #FDF3F1; } }
+.mini-qty .trash-btn:focus-visible { color: #B42318; border-color: #E8B4AE; background: #FDF3F1; }
+.toast .toast-undo { background: none; border: none; color: var(--honey); font: inherit; font-weight: 800; text-decoration: underline; cursor: pointer; padding: 6px 4px 6px 0; margin-inline-start: 8px; min-height: 36px; }
+.toast:has(.toast-undo) { width: max-content; max-width: calc(100vw - 32px); display: flex; align-items: center; gap: 4px; padding-block: 8px; }

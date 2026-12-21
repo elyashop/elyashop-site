@@ -174,9 +174,22 @@
             const it = E.cart.find(i => i.variant_id === row.dataset.id); if (!it) return;
             const q = ev.target.closest('[data-q]');
             if (q) it.qty = Math.min(99, Math.max(1, it.qty + Number(q.dataset.q)));
-            else if (ev.target.closest('[data-remove]')) E.cart = E.cart.filter(i => i !== it);
+            else if (ev.target.closest('[data-remove]')) {
+                // אפשר להחזיר מוצר שהוסר בטעות, ל-5 שניות
+                const at = E.cart.indexOf(it), was = { ...it };
+                E.cart = E.cart.filter(i => i !== it);
+                undo = () => { if (!E.cart.some(i => i.variant_id === was.variant_id)) { E.cart.splice(Math.min(at, E.cart.length), 0, was); E.saveCart(); render(); } };
+                const name = (E.findVariant(was.variant_id) || {}).p?.name || 'המוצר';
+                E.toast(`${esc(name)} הוסר מהסל <button type="button" class="toast-undo" data-undo>בטל</button>`, 5000);
+            }
             else return;
             E.saveCart(); render();
+        });
+        let undo = null;
+        document.addEventListener('click', ev => {
+            if (!ev.target.closest('[data-undo]') || !undo) return;
+            undo(); undo = null;
+            const t = $('#toast'); if (t) t.classList.remove('show');
         });
         $('#apply-coupon').addEventListener('click', () => applyCoupon($('#f-coupon').value.trim()));
         $('#f-coupon').addEventListener('keydown', ev => { if (ev.key === 'Enter') { ev.preventDefault(); applyCoupon(ev.target.value.trim()); } });
