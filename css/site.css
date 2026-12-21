@@ -463,5 +463,6 @@ body.ec-open .toast { bottom: auto; top: 16px; }
 .ec-asks button { border: 1.5px solid var(--green); background: #fff; color: var(--green); border-radius: 11px; padding: 9px 12px; min-height: 42px; font: inherit; font-weight: 700; text-align: right; cursor: pointer; }
 .ec-asks button[data-ask=""] { border-color: transparent; padding-block: 4px; min-height: 34px; font-weight: 600; text-decoration: underline; }
 
-.mini-qty .trash-btn { display: inline-flex; align-items: center; justify-content: center; width: 36px; height: 36px; padding: 0; border: none; background: none; color: #B42318; border-radius: 8px; cursor: pointer; margin-inline-start: 4px; }
-.mini-qty .trash-btn:hover, .mini-qty .trash-btn:focus-visible { background: #FDECEA; }
+.mini-qty .trash-btn { display: inline-flex; align-items: center; justify-content: center; padding: 0; color: var(--muted, #6B6459); margin-inline-start: 6px; transition: color .15s, border-color .15s, background .15s; }
+.mini-qty .trash-btn svg { width: 15px; height: 15px; }
+.mini-qty .trash-btn:hover, .mini-qty .trash-btn:focus-visible { color: #B42318; border-color: #E8B4AE; background: #FDF3F1; }
