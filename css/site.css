@@ -202,7 +202,7 @@ s.was { font-size: .6em; font-weight: 400; color: var(--muted); margin-inline-st
 .checkout-form section { padding: 24px; }
 .checkout-form h2 { font-size: 21px; margin-bottom: 16px; }
 .summary { flex: 1 1 340px; min-width: 0; padding: 24px; position: sticky; top: 90px; }
-/* בטלפון ובטאבלט: קודם הפרטים, ואז הסיכום עם כפתור השליחה, כדי שלא צריך לגלול למעלה */
+/* בטלפון ובטאבלט: עמודה אחת (הסדר עצמו מוגדר למטה, ב"המוצרים בסל למעלה") */
 @media (max-width: 900px) {
     .checkout { flex-direction: column; flex-wrap: nowrap; align-items: stretch; gap: 20px; }
     .checkout-form, .summary { flex: none; width: 100%; }
@@ -469,3 +469,21 @@ body.ec-open .toast { bottom: auto; top: 16px; }
 .mini-qty .trash-btn:focus-visible { color: #B42318; border-color: #E8B4AE; background: #FDF3F1; }
 .toast .toast-undo { background: none; border: none; color: var(--honey); font: inherit; font-weight: 800; text-decoration: underline; cursor: pointer; padding: 6px 4px 6px 0; margin-inline-start: 8px; min-height: 36px; }
 .toast:has(.toast-undo) { width: max-content; max-width: calc(100vw - 32px); display: flex; align-items: center; gap: 4px; padding-block: 8px; }
+
+/* בטלפון: המוצרים בסל למעלה, אחר כך הפרטים, והסיכום עם כפתור התשלום בסוף */
+.sum-pay-title { display: none; }
+@media (max-width: 900px) {
+    .checkout .summary { display: contents; }
+    .checkout .sum-items, .checkout .sum-pay { background: var(--card, #fff); border: 1px solid var(--line); border-radius: var(--radius, 22px); box-shadow: var(--shadow, none); padding: 20px; }
+    .checkout .sum-items { order: -1; }
+    .checkout .checkout-form { order: 0; }
+    .checkout .sum-pay { order: 1; }
+    .sum-pay-title { display: block; font-size: 21px; margin-bottom: 12px; }
+}
+/* הודעת "נוסף לסל" */
+.toast > span { min-width: 0; }
+.toast a { white-space: nowrap; flex: none; }
+@media (max-width: 600px) {
+    .toast, .toast:has(.toast-undo) { left: 12px; right: 12px; width: auto; max-width: none; transform: translateY(20px); bottom: calc(96px + env(safe-area-inset-bottom)); justify-content: space-between; padding: 12px 16px; font-size: 16px; line-height: 1.4; }
+    .toast.show { transform: translateY(0); }
+}

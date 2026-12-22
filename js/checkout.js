@@ -16,8 +16,12 @@
         return { sub, disc, ship, total: sub - disc + ship, list };
     }
 
+    let stash = null; // הקופה עצמה, שמורה בצד כשהסל מתרוקן, כדי ש"בטל" יחזיר אותה מיד
     function renderEmpty() {
-        $('#checkout-root').innerHTML = `
+        const root = $('#checkout-root');
+        if (!stash && $('.checkout', root)) { stash = document.createDocumentFragment(); while (root.firstChild) stash.appendChild(root.firstChild); }
+        window.scrollTo(0, 0);
+        root.innerHTML = `
             <div class="card empty">
                 <h1 style="font-size:28px">הסל ריק</h1>
                 <p class="muted">עוד לא הוספתם מוצרים.</p>
@@ -28,6 +32,7 @@
     function render() {
         const t = totals(), s = E.settings;
         if (!t.list.length) { renderEmpty(); return; }
+        if (stash) { const root = $('#checkout-root'); root.innerHTML = ''; root.appendChild(stash); stash = null; }
         if (coupon && coupon.subtotal !== t.sub) recheckCoupon();
         $('#lines').innerHTML = t.list.map(i => `
             <div class="line-item" data-id="${esc(i.v.id)}">

@@ -190,7 +190,8 @@
             if (it) it.qty = Math.min(99, it.qty + qty);
             else E.cart.push({ variant_id: v.id, qty: Math.min(99, qty) });
             E.saveCart();
-            E.toast(`✓ ${E.esc(p.name)} (${E.esc(v.option)}) נוסף לסל <a href="checkout">לסל ולתשלום</a>`, 3500);
+            const many = (p.product_variants || p.variants || []).length > 1;
+            E.toast(`<span>✓ ${E.esc(p.name)}${many ? ` (${E.esc(v.option)})` : ''} נוסף לסל</span><a href="checkout">לסל ←</a>`, 3500);
             E.track('add_to_cart', { currency: 'ILS', value: v.price * qty, items: [{ item_id: v.sku || v.id, item_name: p.name, item_variant: v.option, price: v.price, quantity: qty }] });
         },
         // קישור עם סל מוכן (למשל מהבוט בוואטסאפ): ?add=<variant>:<qty>,<variant>:<qty>

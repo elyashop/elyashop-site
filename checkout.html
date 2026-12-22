@@ -24,7 +24,7 @@
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Rubik:wght@500;600;700&family=Assistant:wght@400;600;700&display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="css/site.css?v=202612220155">
+    <link rel="stylesheet" href="css/site.css?v=202612220230">
     <script async src="https://www.googletagmanager.com/gtag/js?id=G-JYFHZY0Q2X"></script>
     <script>window.dataLayer=window.dataLayer||[];function gtag(){dataLayer.push(arguments);}gtag('js',new Date());gtag('config','G-JYFHZY0Q2X');</script>
     <script>!function(f,b,e,v,n,t,s){if(f.fbq)return;n=f.fbq=function(){n.callMethod?n.callMethod.apply(n,arguments):n.queue.push(arguments)};if(!f._fbq)f._fbq=n;n.push=n;n.loaded=!0;n.version='2.0';n.queue=[];t=b.createElement(e);t.async=!0;t.src=v;s=b.getElementsByTagName(e)[0];s.parentNode.insertBefore(t,s)}(window,document,'script','https://connect.facebook.net/en_US/fbevents.js');fbq('init','1201545642217530');fbq('track','PageView');</script>
@@ -74,8 +74,12 @@
             </form>
 
             <aside class="card summary" aria-labelledby="sum-title">
-                <h2 id="sum-title" style="font-size:21px">ההזמנה שלך</h2>
-                <div id="lines"></div>
+                <div class="sum-items">
+                    <h2 id="sum-title" style="font-size:21px">ההזמנה שלך</h2>
+                    <div id="lines"></div>
+                </div>
+                <div class="sum-pay">
+                <h2 class="sum-pay-title">סיכום ותשלום</h2>
                 <div class="coupon-row">
                     <label class="sr-only" for="f-coupon">קוד קופון</label>
                     <input id="f-coupon" class="input" placeholder="קוד קופון" maxlength="20" autocomplete="off">
@@ -92,6 +96,7 @@
                 <p id="free-hint" class="msg-ok" style="font-size:15px;margin:10px 0 0"></p>
                 <div class="form-error" id="form-error" role="alert" style="margin-top:12px"></div>
                 <button type="submit" form="order-form" class="btn btn-primary btn-block" id="submit" style="min-height:56px;font-size:19px;margin-top:6px">שליחת ההזמנה</button>
+                </div>
             </aside>
         </div>
     </div>
@@ -99,7 +104,7 @@
 <div id="site-footer"></div>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.min.js"></script>
 <script src="js/config.js?v=202612062323"></script>
-<script src="js/common.js?v=202612211830"></script>
-<script src="js/checkout.js?v=202612220155"></script>
+<script src="js/common.js?v=202612220230"></script>
+<script src="js/checkout.js?v=202612220230"></script>
 </body>
 </html>
