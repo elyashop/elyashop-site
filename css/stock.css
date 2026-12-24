@@ -147,3 +147,24 @@ main { max-width: 860px; margin: 0 auto; padding: .9rem .8rem calc(var(--tab-h) 
 .toast { position: fixed; bottom: calc(var(--tab-h) + 1rem); left: 50%; transform: translate(-50%, 20px); background: var(--ink); color: var(--card); padding: .65rem 1.1rem; border-radius: 12px; font-weight: 600; opacity: 0; pointer-events: none; transition: .2s; z-index: 60; max-width: 92vw; text-align: center; }
 .toast.show { opacity: 1; transform: translate(-50%, 0); }
 .toast.err { background: var(--red); color: #fff; }
+
+/* דף מוצר וקישור לספק */
+[data-open] { cursor: pointer; }
+.go { color: var(--muted); font-weight: 700; }
+.item-top { display: grid; grid-template-columns: 72px 1fr; gap: .8rem; align-items: center; }
+.item-top img { width: 72px; height: 72px; border-radius: 12px; object-fit: cover; background: var(--soft); }
+.item-top .sub { color: var(--muted); font-size: .9rem; }
+.link-box { display: grid; gap: .55rem; border-top: 1px solid var(--line); padding-top: .8rem; }
+.link-box h3, .pick-h { margin: 0; font-size: 1rem; }
+.link-box p { margin: 0; }
+.primary.big { display: block; text-align: center; text-decoration: none; font-size: 1.05rem; padding: .9rem 1rem; }
+.link-acts { display: flex; gap: .5rem; flex-wrap: wrap; }
+.link-acts .primary { flex: 1; }
+.link-form { display: grid; gap: .55rem; }
+.sheet-box label.chk-line { display: flex; align-items: center; gap: .5rem; font-size: .9rem; font-weight: 600; color: var(--ink); }
+.chk-line input { width: 20px; height: 20px; accent-color: var(--green); }
+.shared-name { margin: 0; font-weight: 600; line-height: 1.35; }
+.pick-list { display: grid; }
+.row.pick { width: 100%; background: none; border: none; border-top: 1px solid var(--line); text-align: start; color: var(--ink); font: inherit; padding: .6rem 0; }
+.row.pick:first-child { border-top: none; }
+.row.pick:active { background: var(--soft); }

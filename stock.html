@@ -15,7 +15,7 @@
     <meta name="mobile-web-app-capable" content="yes">
     <meta name="apple-mobile-web-app-title" content="מלאי">
     <link href="https://fonts.googleapis.com/css2?family=Assistant:wght@400;600;700&display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="css/stock.css?v=202612180100">
+    <link rel="stylesheet" href="css/stock.css?v=202612241600">
 </head>
 <body>
     <!-- התחברות -->
@@ -82,11 +82,16 @@
         </form>
     </div>
 
+    <!-- דף מוצר -->
+    <div class="sheet" id="item" hidden><div class="sheet-box" id="item-box" role="dialog" aria-modal="true" aria-label="דף מוצר"></div></div>
+    <!-- קישור ששותף מאליאקספרס -->
+    <div class="sheet" id="share" hidden><div class="sheet-box" id="share-box" role="dialog" aria-modal="true" aria-label="קישור מאליאקספרס"></div></div>
+
     <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
     <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.min.js"></script>
     <script src="js/config.js?v=202612071500"></script>
     <script src="js/mfa.js?v=202612082330"></script>
-    <script src="js/stock.js?v=202612180100"></script>
+    <script src="js/stock.js?v=202612241600"></script>
 </body>
 </html>

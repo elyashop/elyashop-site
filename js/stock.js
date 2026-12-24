@@ -23,7 +23,21 @@
         qty: new Map(),       // שינויים ידניים בכמות להזמנה
         skip: new Set(),      // שורות שהורדת מההזמנה
         extra: new Set(),     // מוצרים שהוספת ידנית
+        openId: null,         // המוצר שפתוח בדף המוצר
+        editLink: false,      // מצב שינוי קישור בדף המוצר
+        share: null,          // קישור ששותף מאפליקציה אחרת (אליאקספרס)
     };
+
+    // שיתוף מאליאקספרס: האפליקציה נפתחת עם ?title=&text=&url=
+    function readShare() {
+        const sp = new URLSearchParams(location.search);
+        if (!['title', 'text', 'url'].some(k => sp.get(k))) return;
+        const title = sp.get('title') || '', text = sp.get('text') || '', url = sp.get('url') || '';
+        const raw = firstUrl(url) || firstUrl(text) || firstUrl(title);
+        const name = (text || title).replace(/https?:\/\/\S+/gi, '').replace(/\s+/g, ' ').trim().slice(0, 140);
+        S.share = { raw, name, q: '', all: true, state: raw ? 'loading' : 'none', res: null, shown: false };
+        history.replaceState(null, '', location.pathname + location.hash);
+    }
 
     function toast(msg, isErr) {
         const t = $('#toast');
@@ -34,6 +48,52 @@
     }
     const fail = (e, what) => { console.error(e); toast(`שגיאה ב${what}: ${e.message || e}`, true); };
     async function busy(btn, fn) { if (btn) btn.disabled = true; try { await fn(); } finally { if (btn) btn.disabled = false; } }
+
+    // ---------- קישורים לספק ----------
+    // כל קישור של אליאקספרס נשמר כקישור ישיר למוצר: https://www.aliexpress.com/item/<מספר>.html
+    // קישור כזה נפתח באפליקציה של אליאקספרס ישר על המוצר, ולא על דף הבית.
+    const ALI_HOST = /(^|\.)aliexpress\.[a-z.]{2,8}$/i;
+    function aliId(s) {
+        let t = String(s || '');
+        for (let i = 0; i < 4; i++) {
+            const m = t.match(/\/item\/(?:[^/?#"']*\/)?(\d{8,20})\.html/i) || t.match(/\/i\/(\d{8,20})\.html/i)
+                || t.match(/[?&;](?:productIds?|itemId|item_id|objectId)=(\d{8,20})/i);
+            if (m) return m[1];
+            let d = t; try { d = decodeURIComponent(t); } catch (_) { /* keep */ }
+            if (d === t) break;
+            t = d;
+        }
+        return null;
+    }
+    const firstUrl = s => (String(s || '').match(/https?:\/\/[^\s<>"']+/i) || [])[0] || '';
+    const aliUrl = id => `https://www.aliexpress.com/item/${id}.html`;
+    function directLink(saved) {
+        const id = aliId(saved);
+        if (id) return aliUrl(id);
+        return /^https?:\/\//i.test(saved || '') ? saved : '';
+    }
+    const isAli = u => { try { return ALI_HOST.test(new URL(u).hostname); } catch (_) { return false; } };
+    // מנקה קישור שהודבק או שותף: מחזיר { url, id, warn }
+    async function cleanLink(raw) {
+        const u = firstUrl(raw);
+        if (!u) return { url: '', id: null, warn: 'לא מצאתי קישור. צריך להדביק קישור שמתחיל ב-https://' };
+        const id = aliId(u);
+        if (id) return { url: aliUrl(id), id };
+        if (!isAli(u)) return { url: u, id: null };          // ספק אחר: נשמר כמו שהוא
+        try {
+            const { data, error } = await db.functions.invoke('ali-link', { body: { url: u } });
+            if (!error && data && data.ok && data.id) return { url: aliUrl(data.id), id: data.id };
+            return { url: u, id: null, warn: (data && data.error) || 'לא הצלחתי לפתוח את הקישור הקצר, אז הוא נשמר כמו שהוא' };
+        } catch (_) {
+            return { url: u, id: null, warn: 'לא הצלחתי לפתוח את הקישור הקצר, אז הוא נשמר כמו שהוא' };
+        }
+    }
+    async function saveLink(ids, url) {
+        const now = new Date().toISOString();
+        const { error } = await db.from('variant_private').upsert(ids.map(id => ({ variant_id: id, supplier_url: url || null, updated_at: now })));
+        if (error) { fail(error, 'שמירת הקישור'); return false; }
+        return true;
+    }
 
     // ---------- כניסה ----------
     async function boot() {
@@ -47,6 +107,7 @@
         const t = location.hash.slice(1);
         if (['order', 'coming', 'items'].includes(t)) S.tab = t;
         await load();
+        if (S.share && !S.share.shown) openShare();
     }
     function showLogin(msg) {
         $('#app').hidden = true;
@@ -141,12 +202,15 @@
                     pr, s, rate, auto, mode, min, target, defMin, defTarget, counted, stock, incoming, net, waiting, uncovered, need, status,
                     loose: Math.max(0, incoming - (inPo.get(v.id) || 0)),
                     cost: pr.cost != null ? Number(pr.cost) : (lastCost.get(v.id) ?? null),
-                    supplier: /^https?:\/\//i.test(pr.supplier_url || '') ? pr.supplier_url : '',
+                    supplier: directLink(pr.supplier_url),
+                    aliId: aliId(pr.supplier_url),
                     daysLeft: rate > 0 && stock > 0 ? stock / rate : null,
                 });
             }
         }
         render();
+        if (S.openId && !$('#item').hidden) renderItemSheet();
+        if (S.share && !$('#share').hidden) renderShare();
     }
 
     // ---------- תאריכים ----------
@@ -218,8 +282,8 @@
         } else {
             html += list.map(({ r, qty, on }) => `
                 <div class="row${on ? '' : ' off'}" data-id="${esc(r.id)}">
-                    <img src="${esc(r.img)}" alt="" loading="lazy" onerror="this.src='images/placeholder.svg'">
-                    <div><div class="name">${title(r)}</div>${reason(r)}
+                    <img src="${esc(r.img)}" alt="" loading="lazy" onerror="this.src='images/placeholder.svg'" data-open="${esc(r.id)}">
+                    <div><div class="name" data-open="${esc(r.id)}">${title(r)}</div>${reason(r)}
                         <div class="sub">${r.cost != null ? `${money(r.cost)} ליחידה` : 'אין עלות שמורה'}${r.supplier ? ` · <a href="${esc(r.supplier)}" target="_blank" rel="noopener noreferrer">לספק ↗</a>` : ' · אין קישור לספק'}</div></div>
                     <input type="checkbox" class="chk" data-on ${on ? 'checked' : ''} aria-label="להזמין">
                     <div class="extra"><span class="step"><button type="button" data-dec aria-label="פחות">−</button><input type="number" min="0" max="999" value="${qty}" data-qty aria-label="כמות"><button type="button" data-inc aria-label="יותר">+</button></span>
@@ -299,8 +363,8 @@
         const st = r.status;
         const sold = r.s.long ? `נמכרו ${r.s.long} בשנתיים` : r.s.all ? `נמכרו ${r.s.all} (מזמן)` : 'עוד לא נמכר';
         return `<div class="row" data-id="${esc(r.id)}">
-            <img src="${esc(r.img)}" alt="" loading="lazy" onerror="this.src='images/placeholder.svg'">
-            <div><div class="name">${title(r)}</div>
+            <img src="${esc(r.img)}" alt="" loading="lazy" onerror="this.src='images/placeholder.svg'" data-open="${esc(r.id)}">
+            <div data-open="${esc(r.id)}"><div class="name">${title(r)} <span class="go" aria-hidden="true">‹</span></div>
                 <div class="sub">${sold}${r.incoming ? ` · ${r.incoming} בדרך` : ''}${r.mode === 'keep' && r.daysLeft != null ? ` · ${left(r.daysLeft)}` : ''}</div></div>
             <span class="pill ${st}">${STATUS[st]}</span>
             <div class="extra fields">
@@ -433,6 +497,135 @@
         if (e.target.id === 'items-q') { S.q = e.target.value; renderItems(); }
     });
 
+    // ---------- דף מוצר ----------
+    function siblings(r) { return S.rows.filter(x => x.p.id === r.p.id && x.id !== r.id); }
+    function openItem(id) {
+        S.openId = id; S.editLink = false;
+        renderItemSheet();
+        $('#item').hidden = false;
+    }
+    function renderItemSheet() {
+        const r = S.rows.find(x => x.id === S.openId);
+        if (!r) { $('#item').hidden = true; return; }
+        const sib = siblings(r);
+        const sameAll = sib.length && sib.every(x => !x.supplier || (r.aliId && x.aliId === r.aliId));
+        const sold = r.s.long ? `נמכרו ${r.s.long} בשנתיים` : r.s.all ? `נמכרו ${r.s.all} (מזמן)` : 'עוד לא נמכר';
+        const editing = S.editLink || !r.supplier;
+        const ali = r.supplier && isAli(r.supplier);
+        $('#item-box').innerHTML = `
+            <div class="sheet-head"><h2>${title(r)}</h2><button type="button" class="icon" data-close-item aria-label="סגירה">✕</button></div>
+            <div class="item-top"><img src="${esc(r.img)}" alt="" onerror="this.src='images/placeholder.svg'">
+                <div><div class="sub">${r.counted ? `במלאי: ${r.stock}` : 'מלאי לא נספר'}${r.incoming ? ` · ${r.incoming} בדרך` : ''}</div>
+                <div class="sub">${sold} · ${MODES[r.mode]}</div>
+                ${r.cost != null ? `<div class="sub">${money(r.cost)} ליחידה</div>` : ''}</div></div>
+            <div class="link-box">
+                <h3>קישור לספק</h3>
+                ${r.supplier ? `<a class="primary big" href="${esc(r.supplier)}" target="_blank" rel="noopener noreferrer">${ali ? 'פתיחת המוצר באליאקספרס ↗' : 'פתיחה אצל הספק ↗'}</a>
+                    <p class="muted small" dir="auto">${r.aliId ? `מוצר מס' ${esc(r.aliId)} באליאקספרס` : esc(r.supplier)}</p>
+                    ${editing ? '' : `<div class="link-acts"><button type="button" class="btn sm" data-edit-link>שינוי קישור</button><button type="button" class="btn sm danger" data-del-link>הסרת הקישור</button></div>`}`
+                : '<p class="muted small">אין עדיין קישור לספק.</p>'}
+                ${editing ? `<form id="link-form" class="link-form">
+                    <input id="link-in" type="url" inputmode="url" dir="ltr" placeholder="הדבקת קישור מאליאקספרס" autocomplete="off">
+                    ${sib.length ? `<label class="inline chk-line"><input type="checkbox" id="link-all" ${sameAll ? 'checked' : ''}> גם ל-${sib.length} הדגמים האחרים של המוצר</label>` : ''}
+                    <div class="link-acts"><button class="primary">שמירת הקישור</button>${r.supplier ? '<button type="button" class="btn" data-cancel-link>ביטול</button>' : ''}</div>
+                </form>` : ''}
+                <p class="muted small">טיפ: באפליקציה של אליאקספרס לוחצים "שתף" על המוצר ובוחרים "מלאי". הקישור מגיע לכאן לבד.</p>
+            </div>`;
+    }
+
+    // ---------- שיתוף מאליאקספרס ----------
+    async function openShare() {
+        const sh = S.share;
+        sh.shown = true;
+        S.tab = 'items';
+        render();
+        $('#share').hidden = false;
+        renderShare();
+        if (sh.raw) {
+            sh.res = await cleanLink(sh.raw);
+            sh.state = sh.res.url ? 'ready' : 'none';
+            renderShare();
+        }
+    }
+    function renderShare() {
+        const sh = S.share;
+        if (!sh) return;
+        const linked = sh.res && sh.res.id ? S.rows.filter(r => r.aliId === sh.res.id) : [];
+        const q = sh.q.trim().toLowerCase();
+        const list = S.rows.filter(r => r.mode !== 'off' || q)
+            .filter(r => !q || (r.name + ' ' + r.option + ' ' + (r.v.sku || '')).toLowerCase().includes(q))
+            .sort((a, b) => (!!a.supplier - !!b.supplier));
+        const status = sh.state === 'loading' ? '<p class="muted small">מאתר את המוצר באליאקספרס…</p>'
+            : sh.state === 'none' ? `<div class="banner amber">${esc((sh.res && sh.res.warn) || 'לא מצאתי קישור בשיתוף. נסה לשתף שוב מתוך דף המוצר באליאקספרס.')}</div>`
+            : `<p class="muted small" dir="auto">${sh.res.id ? `מוצר מס' ${esc(sh.res.id)} באליאקספרס` : esc(sh.res.url)}</p>${sh.res.warn ? `<p class="muted small">${esc(sh.res.warn)}</p>` : ''}`;
+        const focused = document.activeElement && document.activeElement.id === 'share-q';
+        $('#share-box').innerHTML = `
+            <div class="sheet-head"><h2>קישור מאליאקספרס</h2><button type="button" class="icon" data-close-share aria-label="סגירה">✕</button></div>
+            ${sh.name ? `<p class="shared-name" dir="auto">${esc(sh.name)}</p>` : ''}
+            ${status}
+            ${linked.length ? `<div class="banner green">כבר מקושר אל: ${linked.map(r => title(r)).join(', ')}</div>` : ''}
+            ${sh.state === 'ready' ? `
+                <h3 class="pick-h">לאיזה מוצר לשייך?</h3>
+                <input type="search" id="share-q" class="search" placeholder="חיפוש מוצר" value="${esc(sh.q)}">
+                <label class="inline chk-line"><input type="checkbox" id="share-all" ${sh.all ? 'checked' : ''}> גם לשאר הדגמים של אותו מוצר</label>
+                <div class="pick-list">${list.length ? list.map(r => `<button type="button" class="row pick" data-pick="${esc(r.id)}">
+                    <img src="${esc(r.img)}" alt="" loading="lazy" onerror="this.src='images/placeholder.svg'">
+                    <div><div class="name">${title(r)}</div><div class="sub">${r.supplier ? (r.aliId && sh.res.id === r.aliId ? 'מקושר לזה' : 'יש קישור אחר') : 'אין קישור'}</div></div>
+                    <span class="go" aria-hidden="true">‹</span></button>`).join('') : '<div class="empty">לא נמצא מוצר</div>'}</div>` : ''}`;
+        if (focused) { const i = $('#share-q'); i.focus(); i.setSelectionRange(i.value.length, i.value.length); }
+    }
+    function closeShare() { $('#share').hidden = true; S.share = null; }
+
+    document.addEventListener('click', async e => {
+        const op = e.target.closest('[data-open]');
+        if (op && !e.target.closest('input,select,a,button')) { openItem(op.dataset.open); return; }
+        if (e.target.closest('[data-close-item]') || e.target.id === 'item') { $('#item').hidden = true; S.openId = null; return; }
+        if (e.target.closest('[data-close-share]') || e.target.id === 'share') { closeShare(); return; }
+        if (e.target.closest('[data-edit-link]')) { S.editLink = true; renderItemSheet(); $('#link-in').focus(); return; }
+        if (e.target.closest('[data-cancel-link]')) { S.editLink = false; renderItemSheet(); return; }
+        const del = e.target.closest('[data-del-link]');
+        if (del) {
+            if (!confirm('להסיר את הקישור לספק מהמוצר הזה?')) return;
+            await busy(del, async () => { if (await saveLink([S.openId], null)) { toast('הקישור הוסר'); await load(); } });
+            return;
+        }
+        const pk = e.target.closest('[data-pick]');
+        if (pk && S.share && S.share.res) {
+            const r = S.rows.find(x => x.id === pk.dataset.pick);
+            const ids = [r.id, ...(S.share.all ? siblings(r).map(x => x.id) : [])];
+            const other = S.rows.filter(x => ids.includes(x.id) && x.supplier && !(x.aliId && x.aliId === S.share.res.id));
+            if (other.length && !confirm(`ל${other.length === 1 ? 'מוצר הזה' : '-' + other.length + ' מהדגמים'} כבר יש קישור אחר. להחליף?`)) return;
+            await busy(pk, async () => {
+                if (!(await saveLink(ids, S.share.res.url))) return;
+                closeShare();
+                toast(ids.length > 1 ? `הקישור נשמר ל-${ids.length} דגמים` : 'הקישור נשמר');
+                await load();
+                openItem(r.id);
+            });
+        }
+    });
+    document.addEventListener('submit', async e => {
+        if (e.target.id !== 'link-form') return;
+        e.preventDefault();
+        const r = S.rows.find(x => x.id === S.openId);
+        const btn = e.submitter;
+        await busy(btn, async () => {
+            const res = await cleanLink($('#link-in').value);
+            if (!res.url) { toast(res.warn, true); return; }
+            const ids = [r.id, ...($('#link-all') && $('#link-all').checked ? siblings(r).map(x => x.id) : [])];
+            if (!(await saveLink(ids, res.url))) return;
+            S.editLink = false;
+            toast(res.warn ? res.warn : ids.length > 1 ? `הקישור נשמר ל-${ids.length} דגמים` : 'הקישור נשמר');
+            await load();
+        });
+    });
+    document.addEventListener('input', e => {
+        if (e.target.id === 'share-q' && S.share) { S.share.q = e.target.value; renderShare(); }
+    });
+    document.addEventListener('change', e => {
+        if (e.target.id === 'share-all' && S.share) S.share.all = e.target.checked;
+    });
+
     // ---------- הגדרות ----------
     function openSettings() {
         $('#s-leadDays').value = S.set.leadDays;
@@ -460,5 +653,6 @@
     });
 
     document.addEventListener('visibilitychange', () => { if (!document.hidden && !$('#app').hidden) load(); });
+    readShare();
     boot().catch(err => { console.error(err); showLogin('לא הצלחנו להתחבר לשרת.'); });
 })();
