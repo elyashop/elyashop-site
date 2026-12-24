@@ -195,6 +195,10 @@
         $('#f-coupon').addEventListener('keydown', ev => { if (ev.key === 'Enter') { ev.preventDefault(); applyCoupon(ev.target.value.trim()); } });
         $('#order-form').addEventListener('submit', submit);
         render();
+        // קופון שהגיע בקישור מהחנות: ממלאים ומפעילים לבד.
+        let linkCoupon = '';
+        try { linkCoupon = sessionStorage.getItem('ely_coupon') || ''; sessionStorage.removeItem('ely_coupon'); } catch (e) { /* ignore */ }
+        if (linkCoupon && $('#f-coupon')) { $('#f-coupon').value = linkCoupon; applyCoupon(linkCoupon); }
         E.trackCart('checkout');
         const t = totals();
         E.track('begin_checkout', { currency: 'ILS', value: t.total,

@@ -196,6 +196,12 @@
         // קישור עם סל מוכן (למשל מהבוט בוואטסאפ): ?add=<variant>:<qty>,<variant>:<qty>
         // הכמויות בקישור קובעות את הכמות בסל, כך שפתיחה חוזרת של אותו קישור לא מכפילה. שאר הסל נשאר.
         cartFromLink() {
+            // קופון בקישור (?coupon=CODE): נשמר לעמוד התשלום, שמפעיל אותו לבד.
+            const cp = (E.param('coupon') || '').trim();
+            if (cp) {
+                try { sessionStorage.setItem('ely_coupon', cp.slice(0, 40)); } catch (e) { /* ignore */ }
+                try { const u = new URL(location.href); u.searchParams.delete('coupon'); history.replaceState(null, '', u.pathname + u.search + u.hash); } catch (e) { /* ignore */ }
+            }
             const raw = E.param('add');
             if (!raw) return;
             let n = 0;

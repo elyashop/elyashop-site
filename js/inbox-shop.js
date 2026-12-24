@@ -272,7 +272,10 @@
                 </div>`;
             }).join('') || '<p class="empty">הסל ריק</p>'}</div>
             <button class="link-row" data-go="catalog">＋ הוספת מוצרים מהקטלוג</button>
-            ${n ? `<div class="cart-total"><span>סה"כ (${n} פריטים)</span><b>${money(total(C.items))}</b></div><p class="muted small">המשלוח והתשלום באתר, כמו בכל הזמנה.</p>` : ''}
+            ${n ? `<div class="cart-total"><span>סה"כ (${n} פריטים)</span><b>${money(total(C.items))}</b></div><p class="muted small">המשלוח והתשלום באתר, כמו בכל הזמנה.</p>
+            <label class="muted small" style="display:block;margin-top:8px">קוד קופון לקישור (לא חובה)
+                <input id="cart-coupon" value="${esc(C.coupon || '')}" placeholder="למשל ELYASHOP10" autocomplete="off" style="width:100%;margin-top:4px"></label>
+            <button class="link-row" data-copylink>📋 העתקת קישור לסל (עם הקופון)</button>` : ''}
             <div class="shop-foot">
                 ${C.items.length ? '<button class="ghost" data-clear>ניקוי</button>' : ''}
                 <button class="primary" data-sendcart ${C.items.length ? '' : 'disabled'}>${same && cur.length ? 'שלח שוב ללקוח' : 'שלח את הסל ללקוח'}</button>
@@ -336,6 +339,14 @@
             }
             else if (d.q) { addToDraft(d.q, Number(d.d)); renderCart(); }
             else if (d.clear !== undefined) { C.items = []; renderCart(); }
+            else if (d.copylink !== undefined) {
+                const code = ($('#cart-coupon') && $('#cart-coupon').value.trim()) || '';
+                C.coupon = code;
+                const add = C.items.map(x => `${encodeURIComponent(x.variant_id)}:${x.qty}`).join(',');
+                const url = `https://www.elyashop.net/checkout?add=${add}${code ? '&coupon=' + encodeURIComponent(code) : ''}&utm_source=whatsapp`;
+                try { await navigator.clipboard.writeText(url); I().toast(code ? 'הקישור עם הקופון הועתק' : 'הקישור הועתק'); }
+                catch { prompt('העתיקו את הקישור:', url); }
+            }
             else if (d.sendcart !== undefined) {
                 t.disabled = true;
                 if (await sendRich({ kind: 'cart', items: C.items }, 'הסל נשלח ללקוח')) { close(); C.phone = null; chat(); } else t.disabled = false;
@@ -346,7 +357,7 @@
             }
             else if (d.sendshow) { t.disabled = true; if (await sendRich({ kind: 'products', productIds: d.sendshow.split(',') }, 'נשלח')) close(); else t.disabled = false; }
         });
-        sheet().addEventListener('input', e => { if (e.target.id === 'cat-q') { P.q = e.target.value; renderCatalog(); } });
+        sheet().addEventListener('input', e => { if (e.target.id === 'cat-q') { P.q = e.target.value; renderCatalog(); } else if (e.target.id === 'cart-coupon') C.coupon = e.target.value.trim(); });
     }
 
     // ---------- כלים: מודעות + מה הלקוחות שואלים ----------
