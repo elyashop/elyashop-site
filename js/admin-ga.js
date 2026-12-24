@@ -26,6 +26,8 @@
     function sourceName(s, m) {
         const src = String(s || ''), med = String(m || '');
         if (src === '(direct)') return 'נכנסו ישר (הקלידו או משמור)';
+        // קישור קצר לפרסום (elyashop.net/<שם>): השם שבחרת לפרסום
+        if (med === 'link') return '🔗 ' + src;
         if (/facebook|fb|instagram|ig|meta/i.test(src)) return (/paid|cpc|ads/i.test(med) ? 'מודעה ב' : '') + (/insta|ig/i.test(src) ? 'אינסטגרם' : 'פייסבוק');
         if (/google/i.test(src)) return /cpc|paid/i.test(med) ? 'מודעה בגוגל' : 'חיפוש בגוגל';
         if (/whatsapp|wa\b/i.test(src)) return 'וואטסאפ';
