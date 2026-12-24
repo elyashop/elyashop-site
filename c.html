@@ -1,0 +1,44 @@
+<!DOCTYPE html>
+<html lang="he" dir="rtl">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>הסל שלך | Elyashop</title>
+    <meta name="robots" content="noindex">
+    <meta name="theme-color" content="#2E6B4A">
+    <meta property="og:title" content="הסל שלך ב-Elyashop">
+    <meta property="og:description" content="ההזמנה שהכנו בשבילך, מוכנה לתשלום.">
+    <meta property="og:site_name" content="Elyashop">
+    <meta property="og:image" content="https://www.elyashop.net/images/og-image.jpg">
+    <link rel="icon" href="favicon.ico" sizes="any">
+    <style>body{font-family:Assistant,Arial,sans-serif;display:grid;place-items:center;min-height:90vh;margin:0;color:#1f2a24;text-align:center}a{color:#2E6B4A;font-weight:700}</style>
+</head>
+<body>
+<main id="box" aria-live="polite"><p>פותחים את הסל שלך…</p></main>
+<script src="js/config.js?v=202612062323"></script>
+<script>
+// קישור קצר לסל: /c?k=CODE -> /checkout?add=...&coupon=...
+(async () => {
+    const box = document.getElementById('box');
+    const fail = () => { box.innerHTML = '<p>הקישור לא נמצא או שפג תוקפו.</p><p><a href="/shop">למעבר לחנות</a></p>'; };
+    const k = (new URLSearchParams(location.search).get('k') || '').trim();
+    if (!/^[A-Za-z0-9]{3,12}$/.test(k)) return fail();
+    try {
+        const C = window.ELYA_CONFIG || {};
+        const url = C.SUPABASE_URL, key = C.SUPABASE_KEY;
+        const r = await fetch(`${url}/rest/v1/rpc/get_cart_link`, {
+            method: 'POST',
+            headers: { apikey: key, Authorization: `Bearer ${key}`, 'Content-Type': 'application/json' },
+            body: JSON.stringify({ p_code: k })
+        });
+        const d = await r.json();
+        if (!r.ok || !d || !d.add) return fail();
+        if (d.paid) { box.innerHTML = '<p>ההזמנה הזו כבר שולמה, תודה! 🙂</p><p><a href="/shop">למעבר לחנות</a></p>'; return; }
+        const q = new URLSearchParams({ add: d.add, only: '1', lk: k, utm_source: 'whatsapp', utm_campaign: 'cart_link' });
+        if (d.coupon) q.set('coupon', d.coupon);
+        location.replace('/checkout?' + q.toString().replace(/%3A/gi, ':').replace(/%2C/gi, ','));
+    } catch (e) { fail(); }
+})();
+</script>
+</body>
+</html>

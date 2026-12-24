@@ -105,6 +105,10 @@
             return;
         }
         E.trackCart('ordered');
+        try {
+            const lk = sessionStorage.getItem('ely_cart_link');
+            if (lk) { await E.db.rpc('cart_link_order', { p_code: lk, p_order: data.order_number }); sessionStorage.removeItem('ely_cart_link'); }
+        } catch (e) { /* not critical */ }
         if ($('#f-marketing') && $('#f-marketing').checked) {
             try { await E.db.rpc('marketing_optin', { p_order: data.order_number, p_phone: c.phone }); } catch (e) { /* not critical */ }
         }

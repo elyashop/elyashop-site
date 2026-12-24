@@ -204,6 +204,11 @@
             }
             const raw = E.param('add');
             if (!raw) return;
+            // קישור קצר מהחנות (only=1): הסל הוא בדיוק מה שבקישור, בלי מה שהיה קודם.
+            const only = E.param('only') === '1';
+            const lk = (E.param('lk') || '').trim();
+            if (only) E.cart = [];
+            try { if (lk) sessionStorage.setItem('ely_cart_link', lk.slice(0, 12)); else sessionStorage.removeItem('ely_cart_link'); } catch (e) { /* ignore */ }
             let n = 0;
             for (const part of raw.split(',').slice(0, 20)) {
                 const [id, q] = part.split(':');
@@ -216,7 +221,7 @@
             }
             try {
                 const u = new URL(location.href);
-                u.searchParams.delete('add');
+                u.searchParams.delete('add'); u.searchParams.delete('only'); u.searchParams.delete('lk');
                 history.replaceState(null, '', u.pathname + u.search + u.hash);
             } catch (e) { /* ignore */ }
             if (!n) { E.toast('חלק מהמוצרים בקישור כבר לא זמינים'); return; }

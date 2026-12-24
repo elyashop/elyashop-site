@@ -343,7 +343,17 @@
                 const code = ($('#cart-coupon') && $('#cart-coupon').value.trim()) || '';
                 C.coupon = code;
                 const add = C.items.map(x => `${encodeURIComponent(x.variant_id)}:${x.qty}`).join(',');
-                const url = `https://www.elyashop.net/checkout?add=${add}${code ? '&coupon=' + encodeURIComponent(code) : ''}&utm_source=whatsapp`;
+                // קישור קצר: הסל נשמר במסד, והלקוח מקבל elyashop.net/c?k=CODE
+                const ABC = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+                let url = '';
+                t.disabled = true;
+                for (let i = 0; i < 3 && !url; i++) {
+                    const k = Array.from(crypto.getRandomValues(new Uint8Array(5)), b => ABC[b % ABC.length]).join('');
+                    const { error } = await I().db.from('cart_links').insert({ code: k, add, coupon: code || null, phone: C.phone || null });
+                    if (!error) url = `https://www.elyashop.net/c?k=${k}`;
+                }
+                t.disabled = false;
+                if (!url) url = `https://www.elyashop.net/checkout?add=${add}${code ? '&coupon=' + encodeURIComponent(code) : ''}&utm_source=whatsapp`;
                 try { await navigator.clipboard.writeText(url); I().toast(code ? 'הקישור עם הקופון הועתק' : 'הקישור הועתק'); }
                 catch { prompt('העתיקו את הקישור:', url); }
             }
