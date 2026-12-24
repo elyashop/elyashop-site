@@ -9,7 +9,11 @@
         // מוצר חדש שעוד לא נבנה לו עמוד סטטי: מעבירים לעמוד המוצר הדינמי
         (function () {
             var m = location.pathname.match(/^\/products\/([^/]+)\/?$/);
-            if (m) location.replace('/product?id=' + m[1] + location.search.replace(/^\?/, '&'));
+            if (m) { location.replace('/product?id=' + m[1] + location.search.replace(/^\?/, '&')); return; }
+            // קישור קצר לפרסום: elyashop.net/<שם> מעביר לדף הבית ומסמן את מקור ההגעה.
+            // ההזמנה נשמרת בניהול עם המקור הזה (ראו E.source ב-common.js)
+            var c = location.pathname.match(/^\/([a-z0-9][a-z0-9_-]{1,39})\/?$/i);
+            if (c) location.replace('/?utm_source=' + c[1].toLowerCase() + '&utm_medium=link' + location.search.replace(/^\?/, '&'));
         })();
     </script>
     <link rel="icon" href="/favicon.ico" sizes="any">
