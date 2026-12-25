@@ -92,7 +92,7 @@
                             ${[1, 2, 3, 4, 5].map(n => `<button type="button" role="radio" aria-checked="false" aria-label="${n} כוכבים" data-star="${n}">★</button>`).join('')}
                         </div>
                     </fieldset>
-                    <label class="field">מה דעתכם?<textarea id="rv-text" rows="4" maxlength="1500" placeholder="איך הייתה ההתקנה? איך המוצר עובד?">${esc(info.prev_text || '')}</textarea></label>
+                    <label class="field">מה דעתכם?<textarea id="rv-text" rows="4" maxlength="1500" placeholder="איך הייתה ההתקנה? איך המוצר עובד?"></textarea></label>
                     <label class="field" style="margin-top:12px">השם שיופיע באתר<input id="rv-name" maxlength="60" autocomplete="given-name"></label>
                     <label class="field" style="margin-top:12px">עיר (לא חובה)<input id="rv-city" maxlength="40" autocomplete="address-level2"></label>
                     <label class="field" style="margin-top:12px">הטלפון שאיתו הזמנתם<input id="rv-phone" type="tel" inputmode="tel" autocomplete="tel" dir="ltr" placeholder="050-0000000"></label>
