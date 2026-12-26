@@ -14,6 +14,23 @@
     const NO_IMG = 'images/placeholder.svg';
     const IMG_ERR = `onerror="this.onerror=null;this.src='${NO_IMG}'"`;
 
+    // מונה כניסות לפי פרסום לדשבורד בניהול, בנפרד מ-Google Analytics. רענון או כניסה חוזרת בתוך חצי שעה לא נספרים שוב.
+    // נשלחים רק שם הפרסום והאם זו פעם ראשונה. תקלה כאן לא משפיעה על האתר
+    function countVisit(src, medium) {
+        try {
+            if (navigator.webdriver || /bot|crawl|spider|facebookexternalhit|preview|lighthouse/i.test(navigator.userAgent)) return;
+            const KEY = 'elyashop_visits_v1', now = Date.now();
+            const seen = JSON.parse(localStorage.getItem(KEY) || '{}') || {};
+            if (seen[src] && now - seen[src] < 18e5) return;
+            const first = !seen[src];
+            seen[src] = now;
+            localStorage.setItem(KEY, JSON.stringify(seen));
+            fetch(cfg.SUPABASE_URL + '/rest/v1/rpc/track_visit', { method: 'POST', keepalive: true,
+                body: JSON.stringify({ p_source: src, p_medium: medium, p_first: first }),
+                headers: { 'Content-Type': 'application/json', apikey: cfg.SUPABASE_KEY } }).catch(() => {});
+        } catch (e) { /* ignore */ }
+    }
+
     // מקור הגעה: לחיצה על מודעת Meta מוסיפה fbclid לקישור. נשמר 30 יום ומצורף להזמנה (לא מוצג ללקוח)
     const SRC_KEY = 'elyashop_src_v1', SRC_DAYS = 30;
     try {
@@ -30,6 +47,7 @@
         else if (src === 'meta' && /^ad_[a-z0-9]{4,16}$/.test(camp)) src = 'meta.' + camp;
         else if (u) src = u.replace(/[^a-z0-9_.-]/g, '').slice(0, 40) || null;
         if (src) localStorage.setItem(SRC_KEY, JSON.stringify({ src, at: Date.now() }));
+        if (src) countVisit(src, q.get('utm_medium') || (src.startsWith('meta') ? 'paid' : ''));
         // גיבוי לעוגיית _fbc של הפיקסל: מזהה הלחיצה על המודעה, לשליחת הרכישה מהשרת
         const fbclid = q.get('fbclid');
         if (fbclid && /^[A-Za-z0-9_-]{1,500}$/.test(fbclid)) localStorage.setItem('elyashop_fbclid_v1', JSON.stringify({ id: fbclid, at: Date.now() }));
