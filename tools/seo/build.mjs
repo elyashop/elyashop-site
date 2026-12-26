@@ -6,6 +6,33 @@ import path from 'node:path';
 const ROOT = path.resolve(path.dirname(new URL(import.meta.url).pathname), '../..');
 const SITE = 'https://www.elyashop.net';
 const CATS = { lighting: 'מתגי תאורה', shutters: 'תריסים', boiler: 'דוד ושקעים', shabbat: 'שבת וחיישנים' };
+// מילות חיפוש לשם המוצר שנשלח לגוגל (רק בפיד, האתר לא משתנה). רק עובדות מתיאור המוצר.
+const FEED_TITLE_EXTRA = {
+    'switch-light-white-rect': 'מגע זכוכית, בלי קו אפס, Google ו-Alexa',
+    'switch-light-black-rect': 'מגע זכוכית, בלי קו אפס, Google ו-Alexa',
+    'switch-light-white-square': 'מגע זכוכית ריבועי, בלי קו אפס, RF 433',
+    'switch-light-black-square': 'מגע זכוכית ריבועי, בלי קו אפס, RF 433',
+    'rf-toggle': 'נדבק לקיר בלי חוטים, RF 433',
+    'boiler': 'מגע, טיימר ותזמון לשבת',
+    'boiler-standing': 'מגע זכוכית, טיימר ותזמון לשבת',
+    'boiler-standing-black': 'מגע זכוכית, טיימר ותזמון לשבת',
+    'boiler-black-horizontal': 'מגע, טיימר ותזמון לשבת',
+    'module-16a': 'נכנס מאחורי מתג קיים, שליטה מהטלפון',
+    'shutter-white-rect': 'לתריס חשמלי 220V, מגע, Google ו-Alexa',
+    'shutter-black-rect': 'לתריס חשמלי 220V, מגע, Google ו-Alexa',
+    'shutter-light-white-rect': 'לתריס חשמלי 220V ותאורה, Google ו-Alexa',
+    'shutter-light-black-rect': 'לתריס חשמלי 220V ותאורה, Google ו-Alexa',
+    'shutter-2light-white-rect': 'לתריס חשמלי 220V ושתי תאורות, Google ו-Alexa',
+    'shutter-2light-black-rect': 'לתריס חשמלי 220V ושתי תאורות, Google ו-Alexa',
+    'shutter-double': 'לשני תריסים חשמליים 220V, פתיחה לאחוז מדויק',
+    'shutter-dongle': 'נכנס מאחורי מתג התריס הקיים, שלט רחוק כלול',
+    'sensor-smoke': 'התראה לטלפון, צפצוף 85 דציבל, בלי חיווט',
+    'sensor-temp-humidity': 'מעקב והתראות באפליקציה',
+    'sensor-temp-no-display': 'מעקב והתראות באפליקציה',
+    'sensor-door': 'התראה לטלפון כשנפתח, בלי חיווט',
+    'ir-remote': 'שליטה במזגן מהטלפון, גם לטלוויזיה, תזמון לשבת',
+    'smart-plug-shabbat': 'שקע חכם עם תקע ישראלי, 16A, לפלטה ולמיחם',
+};
 // קטגוריית המוצר של גוגל (Google product taxonomy, מספר אחד לכל מוצר)
 const GPC = name => {
     const n = String(name || '');
@@ -156,7 +183,8 @@ for (const p of products) {
     };
     for (const v of vars) {
         const multi = vars.length > 1;
-        const title = clip(multi ? `${p.name} · ${v.option}` : p.name, 150);
+        const extraWords = FEED_TITLE_EXTRA[p.id];
+        const title = clip((multi ? `${p.name} · ${v.option}` : p.name) + (extraWords ? `, ${extraWords}` : ''), 150);
         const link = `${SITE}/products/${encodeURIComponent(p.id)}/` + (multi ? `?v=${encodeURIComponent(v.id)}` : '');
         const price = Number(v.price).toFixed(2) + ' ILS';
         const was = Number(v.compare_at_price) > Number(v.price) ? Number(v.compare_at_price).toFixed(2) + ' ILS' : '';
@@ -164,7 +192,7 @@ for (const p of products) {
     <g:id>${xmlEsc(v.sku || v.id)}</g:id>
     ${multi ? `<g:item_group_id>${xmlEsc(p.id)}</g:item_group_id>` : ''}
     <title>${xmlEsc(title)}</title>
-    <description>${xmlEsc(clip(p.description, 4900))}</description>
+    <description>${xmlEsc(clip([p.description, ...(Array.isArray(p.features) && p.features.length ? ['מה כולל: ' + p.features.join('. ') + '.'] : [])].join(' '), 4900))}</description>
     <link>${xmlEsc(link)}</link>
     <g:image_link>${xmlEsc(abs(cleanImg(v.image_url || p.image_url)))}</g:image_link>
 ${extra.map(u => `    <g:additional_image_link>${xmlEsc(u)}</g:additional_image_link>`).join('\n')}
