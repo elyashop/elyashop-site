@@ -302,8 +302,8 @@
         }
         if (d.discount && !/^[A-Z0-9]{4,20}$/.test(d.code || '')) { toast('קוד ההנחה צריך 4 עד 20 אותיות באנגלית או מספרים', true); return; }
         if (!confirm(fresh
-            ? `ליצור קמפיין חדש "${nc.name}" (${nc.goal === 'traffic' ? 'כניסות לאתר' : 'מכירות באתר'}, ₪${nc.budget} ליום, גילאי ${nc.ageMin}-${nc.ageMax}) ואת המודעה בתוכו?\n\nהכול ייווצר מושהה ולא יעלה כסף עד שתפעיל.${d.discount ? `\nקוד ההנחה ${d.code} (${d.discount}%) ייווצר בקופונים.` : ''}`
-            : `ליצור את המודעה במטא, בקמפיין "${set.campaign}"?\n\nהיא תיווצר מושהית ולא תעלה כסף עד שתפעיל אותה.${d.discount ? `\nקוד ההנחה ${d.code} (${d.discount}%) ייווצר בקופונים.` : ''}`)) return;
+            ? `ליצור קמפיין חדש "${nc.name}" (${nc.goal === 'traffic' ? 'כניסות לאתר' : 'מכירות באתר'}, ₪${nc.budget} ליום, גילאי ${nc.ageMin}-${nc.ageMax}) ואת המודעה בתוכו?\n\nהכול ייווצר מושהה ולא יעלה כסף עד שתפעיל.${d.discount && !d.couponMade ? `\nקוד ההנחה ${d.code} (${d.discount}%) ייווצר בקופונים.` : ''}`
+            : `ליצור את המודעה במטא, בקמפיין "${set.campaign}"?\n\nהיא תיווצר מושהית ולא תעלה כסף עד שתפעיל אותה.${d.discount && !d.couponMade ? `\nקוד ההנחה ${d.code} (${d.discount}%) ייווצר בקופונים.` : ''}`)) return;
         const step = t => { S.publishing = t; renderEdit(); };
         try {
             step('שומר…');
