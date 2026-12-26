@@ -6,6 +6,17 @@ import path from 'node:path';
 const ROOT = path.resolve(path.dirname(new URL(import.meta.url).pathname), '../..');
 const SITE = 'https://www.elyashop.net';
 const CATS = { lighting: 'מתגי תאורה', shutters: 'תריסים', boiler: 'דוד ושקעים', shabbat: 'שבת וחיישנים' };
+// קטגוריית המוצר של גוגל (Google product taxonomy, מספר אחד לכל מוצר)
+const GPC = name => {
+    const n = String(name || '');
+    if (/גלאי עשן/.test(n)) return 1471;           // Smoke Detectors
+    if (/שלט חכם למזגן/.test(n)) return 341;        // Remote Controls
+    if (/שעון שבת/.test(n)) return 6833;            // Wall Socket Controls & Sensors
+    if (/חיישן/.test(n)) return 2413;               // Home Automation Kits
+    if (/תריס|דוד|מודול/.test(n)) return 499932;    // Specialty Electrical Switches & Relays
+    if (/מתג/.test(n)) return 1935;                 // Light Switches
+    return 2413;
+};
 
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const abs = u => !u ? SITE + '/images/og-image.jpg' : /^https?:/.test(u) ? u : SITE + '/' + u.replace(/^\//, '');
@@ -161,7 +172,8 @@ ${extra.map(u => `    <g:additional_image_link>${xmlEsc(u)}</g:additional_image_
     <g:condition>new</g:condition>
     ${was ? `<g:price>${was}</g:price>\n    <g:sale_price>${price}</g:sale_price>` : `<g:price>${price}</g:price>`}
     <g:identifier_exists>no</g:identifier_exists>
-    ${CATS[p.category] ? `<g:product_type>${xmlEsc('בית חכם > ' + CATS[p.category])}</g:product_type>` : ''}
+    <g:google_product_category>${GPC(p.name)}</g:google_product_category>
+    ${CATS[p.category] ? `<g:product_type>${xmlEsc('בית חכם > ' + CATS[p.category] + ' > ' + p.name)}</g:product_type>` : ''}
     ${p.color ? `<g:color>${xmlEsc(p.color)}</g:color>` : ''}
   </item>`);
     }
