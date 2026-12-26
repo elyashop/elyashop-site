@@ -13,6 +13,9 @@
 // POST { action: "create", adsetId, name, media: "image"|"video", url, thumb?, message, headline, description, link }
 //   -> makes an ad from a flyer or video made in the admin: uploads it, builds the creative with the link marked
 //      (utm_content={{ad.id}}, so orders show which ad brought them) and adds it to the ad set PAUSED. It never turns it on.
+// POST { action: "replace", adId, media, url, thumb?, message, headline, description, link }
+//   -> puts a new picture or video and new text into an ad that already exists (same ad, same number, same stats).
+//      It does not turn the ad on or off: it stays as it was. Meta reviews the change again before it shows.
 // Secrets (Supabase > Edge Functions > Secrets), added by the owner:
 //   META_ADS_TOKEN   a token with ads_read (and ads_management to change ads) for the ad account (a System User token is best)
 //   META_AD_ACCOUNT  optional: act_1234567890. Without it the first ad account the token sees is used.
@@ -47,6 +50,7 @@ Deno.serve(async (req) => {
     if (body.action === "set") return json(await setObj(body));
     if (body.action === "targets") return json(await targets());
     if (body.action === "create") return json(await createAd(body));
+    if (body.action === "replace") return json(await replaceAd(body));
     if (body.action === "campaign") return json(await newCampaign(body));
     return json({ error: "unknown action" }, 400);
   } catch (err) {
@@ -371,9 +375,8 @@ async function identity(act: string, token: string) {
   return { page, ig: /^\d+$/.test(ig) ? ig : "" };
 }
 
-async function createAd(b: any) {
-  const adsetId = String(b.adsetId || "");
-  if (!/^\d{6,25}$/.test(adsetId)) throw new Error("לא נבחרה קבוצת מודעות");
+// What an ad shows, checked: picture or video from the admin's storage, text, and a link to the site
+function adInput(b: any) {
   const media = b.media === "video" ? "video" : "image";
   const url = String(b.url || ""), thumb = String(b.thumb || "");
   if (!mediaOk(url) || (media === "video" && !mediaOk(thumb))) throw new Error("הקובץ של המודעה לא נמצא");
@@ -382,55 +385,91 @@ async function createAd(b: any) {
   const message = String(b.message || "").trim().slice(0, 2000), headline = String(b.headline || "").trim().slice(0, 120);
   const description = String(b.description || "").trim().slice(0, 120), name = String(b.name || headline || "מודעה מהניהול").trim().slice(0, 100);
   if (!message || !headline) throw new Error("חסרים טקסט או כותרת");
+  return { media, url, thumb, link, message, headline, description, name };
+}
 
+// Uploads the picture or video to Meta and makes a creative from it. Returns the creative's id.
+async function makeCreative(act: string, token: string, x: ReturnType<typeof adInput>) {
+  const who = await identity(act, token);
+  const { media, url, thumb, link, message, headline, description, name } = x;
+  const cta = { type: "SHOP_NOW", value: { link } };
+  let spec: any;
+  if (media === "image") {
+    const res = await fetch(url, { signal: AbortSignal.timeout(20_000) });
+    if (!res.ok) throw new Error("לא הצלחתי לקרוא את התמונה של המודעה");
+    const bytes = new Uint8Array(await res.arrayBuffer());
+    if (bytes.length > 8_000_000) throw new Error("התמונה גדולה מדי");
+    let bin = ""; for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+    const up = await post(`${act}/adimages`, token, { bytes: btoa(bin) });
+    const hash = (Object.values(up.images ?? {})[0] as any)?.hash;
+    if (!hash) throw new Error("מטא לא קיבלה את התמונה");
+    spec = { page_id: who.page, link_data: { link, message, name: headline, description, image_hash: hash, call_to_action: cta } };
+  } else {
+    const up = await post(`${act}/advideos`, token, { file_url: url, name });
+    const vid = String(up.id || "");
+    if (!vid) throw new Error("מטא לא קיבלה את הסרטון");
+    // מטא מעבדת את הסרטון לפני שאפשר להשתמש בו
+    let ready = false;
+    for (let i = 0; i < 30 && !ready; i++) {
+      await new Promise(r => setTimeout(r, 3000));
+      const st = await graph(vid, token, { fields: "status" }).catch(() => null);
+      const vs = st?.status?.video_status;
+      if (vs === "ready") ready = true;
+      if (vs === "error") throw new Error("מטא לא הצליחה לעבד את הסרטון");
+    }
+    if (!ready) throw new Error("מטא עוד מעבדת את הסרטון. נסה שוב בעוד דקה, הוא כבר אצלה.");
+    spec = { page_id: who.page, video_data: { video_id: vid, image_url: thumb, message, title: headline, link_description: description, call_to_action: cta } };
+  }
+  if (who.ig) spec.instagram_user_id = who.ig;
+  const cr = await post(`${act}/adcreatives`, token, {
+    name: `${name} · ${new Date().toISOString().slice(0, 10)}`,
+    object_story_spec: JSON.stringify(spec),
+    url_tags: "utm_source=meta&utm_medium=paid&utm_content={{ad.id}}",
+  });
+  return { creativeId: String(cr.id), who };
+}
+const failure = (what: string, e: unknown) => ({ ok: false, permission: true, error: what,
+  detail: `${(e as any)?.code ?? ""}${(e as any)?.subcode ? "/" + (e as any).subcode : ""} ${String((e as Error)?.message || e)}`.trim() });
+
+async function createAd(b: any) {
+  const adsetId = String(b.adsetId || "");
+  if (!/^\d{6,25}$/.test(adsetId)) throw new Error("לא נבחרה קבוצת מודעות");
+  const x = adInput(b);
   const c = await connect();
   if (!c.account) throw new Error("אין חיבור לחשבון המודעות");
   const act = c.account.id as string;
   const set = await graph(adsetId, c.token, { fields: "account_id,name" });
   if (`act_${set.account_id}` !== act) throw new Error("קבוצת המודעות לא בחשבון של החנות");
-  const who = await identity(act, c.token);
-  const cta = { type: "SHOP_NOW", value: { link } };
-
   try {
-    let spec: any;
-    if (media === "image") {
-      const res = await fetch(url, { signal: AbortSignal.timeout(20_000) });
-      if (!res.ok) throw new Error("לא הצלחתי לקרוא את התמונה של המודעה");
-      const bytes = new Uint8Array(await res.arrayBuffer());
-      if (bytes.length > 8_000_000) throw new Error("התמונה גדולה מדי");
-      let bin = ""; for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
-      const up = await post(`${act}/adimages`, c.token, { bytes: btoa(bin) });
-      const hash = (Object.values(up.images ?? {})[0] as any)?.hash;
-      if (!hash) throw new Error("מטא לא קיבלה את התמונה");
-      spec = { page_id: who.page, link_data: { link, message, name: headline, description, image_hash: hash, call_to_action: cta } };
-    } else {
-      const up = await post(`${act}/advideos`, c.token, { file_url: url, name });
-      const vid = String(up.id || "");
-      if (!vid) throw new Error("מטא לא קיבלה את הסרטון");
-      // מטא מעבדת את הסרטון לפני שאפשר להשתמש בו
-      let ready = false;
-      for (let i = 0; i < 30 && !ready; i++) {
-        await new Promise(r => setTimeout(r, 3000));
-        const st = await graph(vid, c.token, { fields: "status" }).catch(() => null);
-        const vs = st?.status?.video_status;
-        if (vs === "ready") ready = true;
-        if (vs === "error") throw new Error("מטא לא הצליחה לעבד את הסרטון");
-      }
-      if (!ready) throw new Error("מטא עוד מעבדת את הסרטון. נסה שוב בעוד דקה, הוא כבר אצלה.");
-      spec = { page_id: who.page, video_data: { video_id: vid, image_url: thumb, message, title: headline, link_description: description, call_to_action: cta } };
-    }
-    if (who.ig) spec.instagram_user_id = who.ig;
-    const cr = await post(`${act}/adcreatives`, c.token, {
-      name: `${name} · ${new Date().toISOString().slice(0, 10)}`,
-      object_story_spec: JSON.stringify(spec),
-      url_tags: "utm_source=meta&utm_medium=paid&utm_content={{ad.id}}",
-    });
-    const ad = await post(`${act}/ads`, c.token, { name, adset_id: adsetId, creative: JSON.stringify({ creative_id: cr.id }), status: "PAUSED" });
-    console.log("[meta-ads] created", media, ad.id, "in", adsetId);
-    return { ok: true, adId: String(ad.id), creativeId: String(cr.id) };
+    const { creativeId } = await makeCreative(act, c.token, x);
+    const ad = await post(`${act}/ads`, c.token, { name: x.name, adset_id: adsetId, creative: JSON.stringify({ creative_id: creativeId }), status: "PAUSED" });
+    console.log("[meta-ads] created", x.media, ad.id, "in", adsetId);
+    return { ok: true, adId: String(ad.id), creativeId };
   } catch (e) {
-    console.log("[meta-ads] create failed", (e as any)?.code, (e as any)?.subcode ?? "", String((e as Error)?.message || e), "page", who.page, "ig", who.ig || "-");
-    if (permissionError(e)) return { ok: false, permission: true, error: "למטא אין הרשאה ליצור את המודעה.", detail: `${(e as any)?.code ?? ""}${(e as any)?.subcode ? "/" + (e as any).subcode : ""} ${String((e as Error)?.message || e)}`.trim() };
+    console.log("[meta-ads] create failed", (e as any)?.code, (e as any)?.subcode ?? "", String((e as Error)?.message || e));
+    if (permissionError(e)) return failure("למטא אין הרשאה ליצור את המודעה.", e);
+    throw e;
+  }
+}
+
+// New picture and text in an ad that already exists. Its on/off state and budget are not touched.
+async function replaceAd(b: any) {
+  const adId = String(b.adId || "");
+  if (!/^\d{6,25}$/.test(adId)) throw new Error("מספר מודעה לא תקין");
+  const x = adInput(b);
+  const c = await connect();
+  if (!c.account) throw new Error("אין חיבור לחשבון המודעות");
+  const act = c.account.id as string;
+  const ad = await graph(adId, c.token, { fields: "account_id,name,status,effective_status" });
+  if (`act_${ad.account_id}` !== act) throw new Error("המודעה לא בחשבון של החנות");
+  try {
+    const { creativeId } = await makeCreative(act, c.token, x);
+    await post(adId, c.token, { creative: JSON.stringify({ creative_id: creativeId }) });
+    console.log("[meta-ads] replaced creative", adId, "->", creativeId, "status", ad.status);
+    return { ok: true, adId, creativeId, status: String(ad.status || "") };
+  } catch (e) {
+    console.log("[meta-ads] replace failed", (e as any)?.code, (e as any)?.subcode ?? "", String((e as Error)?.message || e));
+    if (permissionError(e)) return failure("למטא אין הרשאה לשנות את המודעה.", e);
     throw e;
   }
 }

@@ -217,8 +217,16 @@
         </div>`;
     }
     function publishBox(d) {
-        if (d.metaAdId) return `<div class="sa-done"><b>✓ המודעה נוצרה במטא, והיא מושהית.</b>
-            <span class="small">כדי שתתחיל לרוץ, מפעילים אותה בלשונית "המודעות שלך במטא" למעלה (לפי מודעה). מספר המודעה: ${esc(d.metaAdId)}</span></div>`;
+        if (d.metaAdId) {
+            const fresh = d.format === 'photo' || !!(S.media && !S.media.saved);
+            const can = d.format === 'photo' ? !!d.image : !!(S.media && (S.media.blob || S.media.saved));
+            return `<div class="sa-done"><b>✓ המודעה נוצרה במטא.</b>
+            <span class="small">מפעילים ומשהים אותה בלשונית "המודעות שלך במטא" למעלה. מספר המודעה: ${esc(d.metaAdId)}</span></div>
+            <button type="button" class="btn primary" data-sa-replace ${S.publishing || !can ? 'disabled' : ''}>${S.publishing ? esc(S.publishing) : fresh ? '🔄 להחליף את התמונה והטקסט במודעה הקיימת' : '🔄 להחליף את הטקסט במודעה הקיימת'}</button>
+            <p class="muted small">${fresh
+                ? 'מה שכאן נכנס לאותה מודעה במטא, עם אותו מספר ואותן תוצאות. היא נשארת פועלת או מושהית כמו שהיא ובאותו תקציב, ומטא בודקת אותה שוב לפני שהשינוי מופיע.'
+                : 'התמונה הנוכחית נשארת. שינית את הכותרות על ה' + (d.format === 'video' ? 'סרטון' : 'פלייר') + '? קודם מכינים אותו מחדש (למעלה, ליד התצוגה), ואז גם התמונה מתחלפת.'}</p>`;
+        }
         const T = S.targets;
         if (T === null || T === 'loading') return '<p class="muted small">טוען את הקמפיינים ממטא…</p>';
         if (T.error) return `<p class="muted small">${esc(T.error)}</p><button type="button" class="btn small" data-sa-targets>לנסות שוב</button>`;
@@ -342,6 +350,43 @@
         S.publishing = false;
         if (S.view === 'edit') renderEdit();
     }
+    // תמונה וטקסט חדשים לתוך מודעה שכבר קיימת במטא. לא מפעיל ולא משהה אותה, ולא נוגע בתקציב.
+    async function replaceAd() {
+        const d = S.draft;
+        if (!d.metaAdId) return;
+        if (!hasCopy(d)) { toast('חסרים כותרת או טקסט', true); return; }
+        const fresh = d.format === 'photo' || !!(S.media && !S.media.saved);
+        if (!confirm(`להחליף ${fresh ? 'את התמונה והטקסט' : 'את הטקסט'} במודעה הקיימת במטא?\n\nזו אותה מודעה (${d.metaAdId}). היא נשארת פועלת או מושהית כמו שהיא עכשיו ובאותו תקציב. מטא תבדוק אותה שוב לפני שהשינוי יופיע.`)) return;
+        const step = t => { S.publishing = t; renderEdit(); };
+        try {
+            step('שומר…');
+            await save(null, true);
+            step('מעלה את המודעה…');
+            let media = d.format === 'video' ? 'video' : 'image', url, thumb = '';
+            if (d.format === 'photo') {
+                const r = await fetch(img(d.image)); if (!r.ok) throw new Error('לא הצלחתי לקרוא את התמונה');
+                const b = await r.blob(); url = await upload(b, 'jpg', b.type || 'image/jpeg');
+            } else if (S.media && S.media.saved) { url = d.mediaUrl; thumb = d.thumbUrl || ''; }
+            else {
+                url = await upload(S.media.blob, S.media.ext, S.media.type);
+                if (media === 'video') thumb = await upload(S.media.thumb, 'jpg', 'image/jpeg');
+            }
+            if (!url) throw new Error('אין תמונה למודעה. מכינים את הפלייר קודם');
+            step(media === 'video' ? 'מטא מעבדת את הסרטון… (עד דקה וחצי)' : 'מחליף במטא…');
+            const link = new URL(linkOf(d)); ['utm_source', 'utm_medium'].forEach(k => link.searchParams.delete(k));
+            const { data, error } = await A().db.functions.invoke('meta-ads', { body: { action: 'replace', adId: d.metaAdId, name: d.name || d.headline, media, url, thumb,
+                message: d.text, headline: d.headline, description: d.description || '', link: link.toString().replace(/%3A/g, ':').replace(/%2C/g, ',') } });
+            const msg = error ? (await error.context?.json?.().catch(() => null))?.error || error.message : (data?.error ? data.error + (data.detail ? ` (מטא: ${data.detail})` : '') : '');
+            if (msg) throw new Error(msg);
+            d.mediaUrl = url; d.thumbUrl = thumb; d.mediaType = media === 'video' ? 'video/mp4' : 'image/jpeg';
+            await save(null, true);
+            if (S.media) S.media = { url, type: d.mediaType, saved: true };
+            toast('המודעה במטא עודכנה. מטא בודקת אותה שוב לפני שהשינוי מופיע');
+            if (window.ElyaMetaAds) window.ElyaMetaAds.reload();
+        } catch (e) { toast(e.message || 'ההחלפה נכשלה', true); }
+        S.publishing = false;
+        if (S.view === 'edit') renderEdit();
+    }
     const copyRow = (label, f) => `<div class="sa-crow"><span>${label}</span><code>${esc(S.draft[f] || '')}</code><button type="button" class="btn small" data-sa-cp="${f}">העתקה</button></div>`;
 
     function preview(d, pics) {
@@ -440,6 +485,7 @@
             else if (ds.saMake !== undefined) { keepNotes(); make(); }
             else if (ds.saTargets !== undefined) { S.targets = null; renderEdit(); }
             else if (ds.saPublish !== undefined) { keepNotes(); publish(); }
+            else if (ds.saReplace !== undefined) { keepNotes(); replaceAd(); }
             else if (ds.saWrite !== undefined) write(b);
             else if (ds.saVer) { useVersion(Number(ds.saVer)); keepNotes(); renderEdit(); }
             else if (ds.saPic) { S.draft.image = ds.saPic; keepNotes(); renderEdit(); }
