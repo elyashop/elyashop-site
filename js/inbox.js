@@ -491,7 +491,10 @@
         const lastIn = c.last_customer_at ? Date.now() - new Date(c.last_customer_at) : Infinity;
         const can = isWeb(c) || lastIn < 24 * 3600e3;
         $('#reply').disabled = !can;
-        $('#reply').placeholder = isWeb(c) ? 'התשובה תופיע ללקוח בצ\'אט באתר' : can ? (p ? 'הודעה' : 'הודעה (הבוט ישתוק בשיחה הזו)') : 'עברו 24 שעות מההודעה האחרונה של הלקוח. אפשר לכתוב לו רק מוואטסאפ.';
+        // WhatsApp lets us write only within 24 hours of the customer's last message: warn when little time is left.
+        const left = 24 * 3600e3 - lastIn;
+        const soon = !isWeb(c) && can && left < 4 * 3600e3 ? `⏳ נשארו ${Math.floor(left / 3600e3)}:${String(Math.floor(left % 3600e3 / 60e3)).padStart(2, '0')} שעות לענות לו. ` : '';
+        $('#reply').placeholder = isWeb(c) ? 'התשובה תופיע ללקוח בצ\'אט באתר' : can ? soon + (p ? 'הודעה' : 'הודעה (הבוט ישתוק בשיחה הזו)') : 'עברו 24 שעות מההודעה האחרונה של הלקוח. אפשר לכתוב לו רק מוואטסאפ.';
         $('#composer .send').disabled = !can;
         if (shop) shop.chat();
         if (window.ElyaOrders) window.ElyaOrders.chat();

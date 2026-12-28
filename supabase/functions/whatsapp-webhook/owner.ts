@@ -204,3 +204,4 @@ export function orderNoticeInteractive(o: OrderRow, site: string) {
 // WhatsApp lets the bot write first only inside 24 hours from the person's last message. Keep a margin.
 export const insideWindow = (lastIn: string | null | undefined, now: Date) =>
   !!lastIn && now.getTime() - new Date(lastIn).getTime() < 23.5 * 3600_000;
+

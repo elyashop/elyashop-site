@@ -48,7 +48,11 @@ Deno.serve(async (req) => {
     if (!key || !safeEqual(String(key), pushKey)) return new Response("forbidden", { status: 403 });
     let job = "", jobBody: any = {};
     try { jobBody = (await req.json()) ?? {}; job = String(jobBody.job ?? ""); } catch { /* empty body = the cart reminder */ }
-    const run = job === "after_shabbat" ? afterShabbat : job === "order_notice" ? () => orderNotice(Number(jobBody.order_id)) : sendCartReminders;
+    const run = job === "after_shabbat" ? afterShabbat
+      : job === "order_notice" ? () => orderNotice(Number(jobBody.order_id))
+      : job === "owner_alert" ? () => ownerAlert(String(jobBody.text ?? ""), String(jobBody.key ?? ""))
+      : job === "owner_keepalive" ? ownerKeepAlive
+      : sendCartReminders;
     const sent = await run().catch((err) => { log(job || "reminders", "failed", String(err?.stack ?? err)); return -1; });
     return new Response(JSON.stringify({ job: job || "cart_reminders", sent }), { status: 200, headers: { "Content-Type": "application/json" } });
   }
@@ -264,6 +268,11 @@ ${products.flatMap((p) => activeVariants(p).map((v) => `${v.id} = ${p.name} · $
   }
   if (ai.transcript && !m.text) {
     await db.from("wa_messages").update({ body: `${bodyForLog} ${ai.transcript}` }).eq("id", insertedId);
+  }
+  // The customer wrote again while the AI was thinking: that newer message gets one answer to both, so this one stays quiet.
+  if (!opts.afterShabbat) {
+    const { data: newer } = await db.from("wa_messages").select("id").eq("phone", m.waId).eq("direction", "in").gt("id", insertedId).limit(1);
+    if (newer?.length) { log("newer message arrived, skipping this answer", m.waId); await typing; return; }
   }
   if (ai.handoff) {
     await reply(m.waId, ai.reply);
@@ -636,6 +645,8 @@ async function handleOwner(m: Incoming, cfg: BotConfig) {
   // A tap on "לאשר" / "לבטל" under an action the bot asked about.
   const tap = /^own:(ok|no):([a-z0-9]{6,20})$/.exec(m.replyId ?? "");
   if (tap) { await ownerConfirm(m.waId, tap[1] === "ok", tap[2]); await typing; return; }
+  // A dot (or 👍) just keeps WhatsApp's 24-hour window open for alerts: nothing to answer.
+  if (!m.replyId && /^\s*(\.+|·|👍|🙏|ok|אוקי)\s*$/iu.test(m.text ?? "") && (m.text ?? "").trim()) { await typing; return; }
   const quick = /^own:q:(\w+)$/.exec(m.replyId ?? "");
   let ask: OwnerAsk;
   if (quick) {
@@ -837,6 +848,59 @@ async function orderNotice(orderId: number): Promise<number> {
     const { count } = await db.from("wa_messages").select("id", { count: "exact", head: true }).eq("phone", phone).eq("meta->>order_notice", String(orderId));
     if ((count ?? 0) > 0) continue; // already told
     await sendInteractive(phone, orderNoticeInteractive(o as any, siteOf(settings?.value)), undefined, { owner: true, order_notice: String(orderId) });
+    sent++;
+  }
+  return sent;
+}
+
+// ---------- alerts to the owner in WhatsApp ----------
+// WhatsApp lets the bot write to the owner only within 24 hours of his last message to it. Messages the bot sends
+// do not extend that window; only a message from him does. So: alerts go out while the window is open, and about an
+// hour before it closes the bot asks him to send anything (a dot is enough) to keep alerts coming.
+async function ownerWindow(phone: string) {
+  const { data: last } = await db.from("wa_messages").select("id,created_at").eq("phone", phone).eq("direction", "in")
+    .order("id", { ascending: false }).limit(1).maybeSingle();
+  return last as { id: number; created_at: string } | null;
+}
+
+// A critical alert from the site (customer waiting, payment, stock). `key` stops the same alert going out twice.
+async function ownerAlert(text: string, key: string): Promise<number> {
+  text = text.trim().slice(0, 1000);
+  if (!text) return 0;
+  const cfg = await loadConfig();
+  const owners = ownerPhonesOf(cfg);
+  if (!cfg.enabled || !owners.length) return 0;
+  if (cfg.pauseOnShabbat && shabbatNow(new Date())) return 0; // the push alert in the admin app still goes out
+  let sent = 0;
+  for (const phone of owners) {
+    const last = await ownerWindow(phone);
+    if (!insideWindow(last?.created_at, new Date())) { log("owner alert: window closed", phone); continue; }
+    if (key) {
+      const { count } = await db.from("wa_messages").select("id", { count: "exact", head: true }).eq("phone", phone).eq("meta->>alert_key", key);
+      if ((count ?? 0) > 0) continue;
+    }
+    await reply(phone, text, { owner: true, alert_key: key || undefined });
+    sent++;
+  }
+  return sent;
+}
+
+// Hourly: when the owner's window closes within the next ~90 minutes, ask him once to send a dot.
+async function ownerKeepAlive(): Promise<number> {
+  const cfg = await loadConfig();
+  const owners = ownerPhonesOf(cfg);
+  if (!cfg.enabled || !owners.length) return 0;
+  if (cfg.pauseOnShabbat && shabbatNow(new Date())) return 0;
+  let sent = 0;
+  for (const phone of owners) {
+    const last = await ownerWindow(phone);
+    if (!last) continue;
+    const age = Date.now() - new Date(last.created_at).getTime();
+    if (age < 22.5 * 3600_000 || age > 24 * 3600_000 - 5 * 60_000) continue;
+    const { count } = await db.from("wa_messages").select("id", { count: "exact", head: true }).eq("phone", phone)
+      .gt("id", last.id).eq("meta->>keepalive", "1");
+    if ((count ?? 0) > 0) continue;
+    await reply(phone, "🔔 כדי שאמשיך לשלוח לך התראות כאן בוואטסאפ, שלח לי משהו (גם נקודה מספיקה).", { owner: true, keepalive: "1" });
     sent++;
   }
   return sent;
