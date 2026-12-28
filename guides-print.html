@@ -7,7 +7,40 @@
     <link rel="icon" href="favicon.ico" sizes="any">
     <title>הדפסת הוראות · Elyashop</title>
     <link href="https://fonts.googleapis.com/css2?family=Rubik:wght@400;500;700&display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="guides/guides.css?v=202612281530">
+    <style>
+*{box-sizing:border-box}
+body{margin:0;font-family:'Rubik',sans-serif;color:#24323A;direction:rtl;font-size:10pt;line-height:1.45}
+.sheet{width:297mm;height:210mm;display:flex;page-break-after:always;overflow:hidden}
+.col{width:99mm;height:210mm;padding:7mm 6mm;border-left:0.3mm dashed #C9D2CD;overflow:hidden}
+.col:last-child{border-left:none}
+.top{display:flex;gap:7px;align-items:center;border-bottom:2px solid #2E6B4A;padding-bottom:5px;margin-bottom:6px}
+.top img{width:34px;height:34px} h1{font-size:14.5pt;margin:0;color:#1f2f4a;line-height:1.2} .s{color:#5B6A71;font-size:9pt}
+h2{font-size:11.5pt;color:#3B6FB6;margin:7px 0 3px}
+h2 .n{display:inline-block;background:#3B6FB6;color:#fff;border-radius:50%;width:16px;height:16px;text-align:center;line-height:16px;font-size:8pt;margin-inline-end:5px}
+p{margin:3px 0} ol,ul{margin:3px 0;padding-inline-start:15px} li{margin:1.5px 0}
+.fw{position:relative;margin:4px auto;container-type:inline-size} .fw img{width:100%;display:block;border:0.3mm solid #E3E7E5;border-radius:5px}
+.lb{position:absolute;background:#fff;color:#C0392B;font-weight:700;display:flex;align-items:center;justify-content:center;text-align:center;line-height:1.12;border-radius:2px}
+table{width:100%;border-collapse:collapse;margin:4px 0;font-size:9.4pt}
+td,th{border:0.3mm solid #DDE3E0;padding:2px 5px;text-align:right} th{background:#EEF3F0} td:first-child{white-space:nowrap;font-weight:700}
+.safety{background:#FFF4E5;border:0.4mm solid #E8A33D;border-radius:6px;padding:4px 7px;margin:4px 0}
+.ours{background:#F3F7F4;border-inline-start:3px solid #2E6B4A;border-radius:4px;padding:4px 7px;margin:6px 0}
+.foot{margin-top:10px;border-top:0.3mm solid #DDE3E0;padding-top:5px;color:#5B6A71;font-size:7.6pt;text-align:center}
+
+@page{size:297mm 210mm;margin:0}
+body{font-size:7pt;line-height:1.32}
+.sheet{width:297mm;height:210mm;overflow:hidden;display:flex;align-items:center;justify-content:center}.inner{zoom:.935;width:297mm;height:210mm;display:flex;flex-direction:column}
+.strip{width:297mm;height:70mm;border-bottom:0.25mm dashed #999;display:flex;flex-direction:row}
+.strip:last-child{border-bottom:none}
+.pan{width:59.4mm;height:70mm;padding:2.6mm 2.6mm;overflow:hidden;border-left:0.25mm dashed #C9D2CD;position:relative}
+.pan:last-child{border-left:none}
+.top{gap:5px;padding-bottom:3px;margin-bottom:3px}.top img{width:22px;height:22px} h1{font-size:9.5pt} .s{font-size:6.4pt}
+h2{font-size:7.8pt;margin:0 0 2px} h2 .n{width:12px;height:12px;line-height:12px;font-size:6.4pt;margin-inline-end:3px}
+.safety{padding:2px 5px;margin:2px 0;border-radius:4px}
+.row{display:flex;gap:4px;align-items:flex-start}
+.fw{margin:2px 0;flex:none} .fw img{border-radius:3px}
+table{font-size:6.3pt;margin:0} td{padding:1px 3px} .sp{flex:1} .tt{flex:1}
+ol,ul{padding-inline-start:10px;margin:1px 0} li{margin:0.5px 0} p{margin:2px 0} .sm{font-size:6.2pt}
+    </style>
     <style>
         body { background: #eee; }
         .ctl { font-size: 15px; line-height: 1.5; max-width: 640px; margin: 0 auto; padding: 14px; }
@@ -40,10 +73,18 @@
     <div class="tip">כל דף A4 לרוחב מכיל 3 הוראות. בחלון ההדפסה: לרוחב, גודל 100% (לא "התאם לדף"), בלי כותרות עליונות ותחתונות.</div>
 </div>
 <div id="sheets"></div>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.min.js"></script>
+<script src="js/config.js?v=202612062323"></script>
 <script>
 (async function () {
     const $ = s => document.querySelector(s);
-    const guides = await (await fetch('guides/list.json?v=202612281530')).json();
+    const cfg = window.ELYA_CONFIG || {};
+    const db = window.supabase.createClient(cfg.SUPABASE_URL, cfg.SUPABASE_KEY);
+    const stop = t => { $('#list').innerHTML = t; $('#print').disabled = true; };
+    const { data: ses } = await db.auth.getSession();
+    if (!ses || !ses.session) { stop('צריך להיות מחובר לניהול. <a href="admin">כניסה לניהול</a>, ואז לפתוח את הדף הזה שוב.'); return; }
+    const { data: guides, error } = await db.from('guides').select('key,title,html').order('title');
+    if (error || !guides || !guides.length) { stop(error ? 'אין הרשאה. צריך להיות מחובר לניהול.' : 'אין עדיין הוראות.'); return; }
     const qty = {}; guides.forEach(g => qty[g.key] = 0);
     const pre = new URLSearchParams(location.search).get('g');   // ?g=curtain-module:3,other:1
     if (pre) pre.split(',').forEach(p => { const [k, n] = p.split(':'); if (k in qty) qty[k] = Math.max(0, parseInt(n || '1', 10) || 0); });
@@ -51,8 +92,8 @@
     $('#list').innerHTML = guides.map(g => `<div class="row2"><span>${esc(g.title)}</span><span class="qty">
         <button data-k="${g.key}" data-d="-1" aria-label="פחות">−</button><input data-k="${g.key}" type="number" min="0" value="${qty[g.key]}">
         <button data-k="${g.key}" data-d="1" aria-label="יותר">+</button></span></div>`).join('');
-    const cache = {};
-    async function frag(k) { if (!cache[k]) cache[k] = (await fetch(`guides/${k}.html?v=202612281530`)).text(); return cache[k]; }
+    const byKey = {}; guides.forEach(g => byKey[g.key] = g.html);
+    async function frag(k) { return byKey[k] || ''; }
     let n = 0;
     async function build() {
         const my = ++n;
