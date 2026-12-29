@@ -14,7 +14,7 @@ import {
   adsText, insideWindow, MENU_TEXT, orderDetailText, orderNoticeInteractive, ordersListText, ordersSummaryText, OWNER_SCHEMA,
   ownerSystemPrompt, parseOwnerAsk, questionsText, rangeOf, STATUS, waitingText, type OwnerAsk,
   catalogLines, couponCode, couponLabel, ilDate, ilDayStart, money, morningText, newProductId, parsePhoto, PHOTO_SCHEMA, photoPrompt,
-  pickVariants, variantLabel, type CatProduct,
+  pickVariants, quickOwnerAsk, variantLabel, type CatProduct,
 } from "./owner.ts";
 import { callWaAdmin, db, fetchMedia, geminiKey, graphPost, handshake, maintKey, pushKeyOk, signedByMeta } from "./net.ts";
 
@@ -42,6 +42,7 @@ Deno.serve(async (req) => {
       : job === "owner_alert" ? () => ownerAlert(String(jobBody.text ?? ""), String(jobBody.key ?? ""))
       : job === "owner_keepalive" ? ownerKeepAlive
       : job === "morning_summary" ? () => morningSummary(!!jobBody.force)
+      : job === "ai_retry" ? runAiRetries
       // A dry run for checks: what owner mode would do with this text, without sending anything.
       : job === "owner_dry_run" ? async () => ({ ask: await askOwnerAi(await loadConfig(), String(jobBody.text ?? "")), morning: jobBody.morning ? await buildMorning(new Date()) : undefined })
       : sendCartReminders;
@@ -152,14 +153,14 @@ async function handleMessage(m: Incoming) {
 }
 
 // Answer the customer's latest message: a button tap right away, anything else through the AI.
-async function answer(m: Incoming, conv: any, cfg: BotConfig, bodyForLog: string, insertedId: number, t0: number, opts: { afterShabbat?: boolean; adTpl?: AdTemplate | null }) {
+async function answer(m: Incoming, conv: any, cfg: BotConfig, bodyForLog: string, insertedId: number, t0: number, opts: { afterShabbat?: boolean; adTpl?: AdTemplate | null; retry?: number }) {
   // A tap on one of the bot's buttons is answered right away, without the AI.
   const tap = parseTap(m.replyId);
   // Show "read" + "typing…" right away (not awaited here, so it doesn't delay the answer).
   const typing = markReadAndType(m.messageId).catch(() => {});
 
   // People often send several short messages in a row: wait a moment, and answer only the last one.
-  if (!tap && !opts.afterShabbat) {
+  if (!tap && !opts.afterShabbat && !opts.retry) {
     await sleep(1500);
     const { data: latest } = await db.from("wa_messages").select("id").eq("phone", m.waId).eq("direction", "in")
       .order("id", { ascending: false }).limit(1).single();
@@ -187,7 +188,7 @@ async function answer(m: Incoming, conv: any, cfg: BotConfig, bodyForLog: string
     db.from("site_config").select("key,value").in("key", ["settings", "faq", "policies"]),
     db.from("products").select(PRODUCT_COLS).eq("active", true).order("sort_order"),
     isPhoneId(m.waId) ? db.rpc("_wa_customer_orders", { p_wa_id: m.waId }) : Promise.resolve({ data: [] }),
-    db.from("wa_messages").select("direction,body,created_at").eq("phone", m.waId)
+    db.from("wa_messages").select("direction,body,created_at,meta").eq("phone", m.waId)
       .gte("created_at", new Date(Date.now() - 7 * 86400_000).toISOString()).order("id", { ascending: false }).limit(20),
   ]);
   // Stay inside Meta's free monthly allowance.
@@ -214,7 +215,8 @@ async function answer(m: Incoming, conv: any, cfg: BotConfig, bodyForLog: string
   const products = (productsRes.data ?? []) as Product[];
   const site = siteOf(cfgMap.settings);
   const ship = shipFrom(cfgMap.settings);
-  const history = ((historyRes.data ?? []) as HistoryRow[]).reverse();
+  // The bot's "one moment, checking" note (sent when the AI didn't answer) is not part of the conversation.
+  const history = ((historyRes.data ?? []) as any[]).filter((h) => !h.meta?.hold).reverse() as HistoryRow[];
   const firstContact = history.filter((h) => h.direction === "in").length <= 1;
   const shopping = `
 
@@ -253,6 +255,16 @@ ${products.flatMap((p) => activeVariants(p).map((v) => `${v.id} = ${p.name} · $
   if (ai?.reply && opts.afterShabbat && !ai.reply.includes("שבוע טוב")) ai.reply = `שבוע טוב! ${ai.reply}`;
   log("AI answered", !!ai, ai?.handoff ?? "");
   if (!ai || !ai.reply) {
+    // Google's AI didn't answer. Instead of handing the chat over at once: a short "one moment" note, and the
+    // scheduler tries again in a minute and in two. Only if those fail too does the chat go to the owner.
+    const tries = opts.retry ?? 0;
+    if (tries < 2 && !opts.afterShabbat) {
+      await markAiRetry(insertedId, tries + 1, m, opts.adTpl?.id);
+      if (tries === 0) await reply(m.waId, HOLD_TEXT, { hold: true });
+      await noteAiFailure();
+      await typing;
+      return;
+    }
     await reply(m.waId, cfg.handoffMessage);
     await handoff(m, cfg, "הבוט לא הצליח לענות (תקלה בחיבור ל-AI)", bodyForLog);
     await typing;
@@ -626,7 +638,7 @@ async function handleOwner(m: Incoming, cfg: BotConfig) {
     ask = { tool: "menu" };
   } else {
     if (!m.text?.trim()) { await reply(m.waId, "במצב בעל חנות אני מבין רק טקסט כרגע. כתוב לי מה לבדוק 🙂", { owner: true }); await typing; return; }
-    ask = await askOwnerAi(cfg, m.text);
+    ask = quickOwnerAsk(m.text, new Date()) ?? await askOwnerAi(cfg, m.text);
   }
   await runOwnerAsk(m.waId, ask);
   await typing;
@@ -645,11 +657,14 @@ async function askOwnerAi(cfg: BotConfig, text: string): Promise<OwnerAsk> {
   const key = geminiKey();
   if (!key) return { tool: "none", reply: "ה-AI לא מחובר כרגע." };
   const products = await loadCatalog();
-  const r = await callGemini(key, [cfg.model, cfg.fallbackModel], {
+  const body = {
     systemInstruction: { parts: [{ text: ownerSystemPrompt(new Date(), catalogLines(products)) }] },
     contents: [{ role: "user", parts: [{ text: text.slice(0, 2000) }] }],
     generationConfig: { temperature: 0.1, maxOutputTokens: 512, responseMimeType: "application/json", responseSchema: OWNER_SCHEMA },
-  }, { deadlineMs: 45_000, log });
+  };
+  let r = await callGemini(key, [cfg.model, cfg.fallbackModel], body, { deadlineMs: 45_000, log });
+  // Busy: one more round after a short pause, before telling him to try again.
+  if (!r.ok) { await sleep(3000); r = await callGemini(key, [cfg.model, cfg.fallbackModel], body, { deadlineMs: 40_000, log }); }
   if (!r.ok) return { tool: "none", reply: "ה-AI עמוס כרגע, נסה שוב עוד רגע 🙏" };
   try { return parseOwnerAsk(JSON.parse((r.json.candidates?.[0]?.content?.parts ?? []).map((p: any) => p.text ?? "").join(""))); }
   catch { return { tool: "none", reply: "לא הבנתי, אפשר לנסח אחרת? כתוב \"תפריט\" לדוגמאות." }; }
@@ -1035,11 +1050,12 @@ async function buildMorning(now: Date): Promise<string> {
   const back = wd === "Sun" ? 2 : 1;
   const fromDay = ilDate(new Date(now.getTime() - back * 86400_000));
   const from = ilDayStart(fromDay)!;
-  const [{ data: orders }, { data: convs }, { data: open }, products] = await Promise.all([
+  const [{ data: orders }, { data: convs }, { data: open }, products, { count: aiFails }] = await Promise.all([
     db.from("orders").select(ORDER_COLS).not("order_number", "is", null).gte("created_at", from.toISOString()).limit(500),
     db.from("wa_conversations").select("phone,name,handoff_reason,human_until").eq("mode", "human").not("handoff_reason", "is", null).limit(20),
     db.from("orders").select(ORDER_COLS).not("order_number", "is", null).in("status", ["new", "confirmed", "paid"]).order("created_at", { ascending: true }).limit(50),
     loadCatalog(),
+    db.from("wa_messages").select("id", { count: "exact", head: true }).eq("direction", "in").eq("meta->>ai_fail", "true").gte("created_at", from.toISOString()),
   ]);
   let ads: any[] = [];
   try {
@@ -1051,7 +1067,7 @@ async function buildMorning(now: Date): Promise<string> {
     label: back === 2 ? "מיום שישי" : "מאתמול",
     orders: (orders ?? []) as any[],
     handoffs: ((convs ?? []) as any[]).filter((c) => !c.human_until || new Date(c.human_until) > now),
-    open: (open ?? []) as any[], ads, low,
+    open: (open ?? []) as any[], ads, low, aiFails: aiFails ?? 0,
   });
 }
 
@@ -1075,4 +1091,79 @@ async function morningSummary(force = false): Promise<number> {
     sent++;
   }
   return sent;
+}
+
+// ---------- when Google's AI doesn't answer ----------
+
+const HOLD_TEXT = "שנייה, אני בודק לך 🙂";
+
+// Mark a customer's message to be answered again by the scheduler (attempt 1 in a minute, attempt 2 a minute later).
+// It keeps what the first try had (the text, the voice note or photo, the ad), so the retry answers the same way.
+async function markAiRetry(messageId: number, attempt: number, m: Incoming, adTplId?: string) {
+  const { data: row } = await db.from("wa_messages").select("meta").eq("id", messageId).maybeSingle();
+  const meta = { ...((row as any)?.meta ?? {}), ai_fail: true, ai_retry: {
+    n: attempt, next_at: new Date(Date.now() + 55_000).toISOString(),
+    text: m.text ?? "", media_id: m.mediaId ?? null, mime: m.mimeType ?? null, ad_tpl: adTplId ?? null,
+  } };
+  await db.from("wa_messages").update({ meta }).eq("id", messageId);
+}
+
+// Three failures in an hour: tell the owner once that hour (only while WhatsApp lets the bot write to him).
+async function noteAiFailure() {
+  try {
+    const { count } = await db.from("wa_messages").select("id", { count: "exact", head: true }).eq("direction", "in")
+      .eq("meta->>ai_fail", "true").gte("created_at", new Date(Date.now() - 3600_000).toISOString());
+    if ((count ?? 0) < 3) return;
+    const hour = new Date().toISOString().slice(0, 13);
+    await ownerAlert("⚠️ ה-AI של גוגל לא עונה כרגע (3 פעמים בשעה האחרונה). הבוט אומר ללקוחות \"שנייה, אני בודק\" ומנסה שוב לבד; אם זה לא מסתדר תוך 2 דקות, השיחה עוברת אליך כרגיל.", `ai-fail-${hour}`);
+  } catch (err) { log("ai failure note failed", String(err)); }
+}
+
+// Called every minute by the scheduler, only when something is waiting. Each message is taken by one run only.
+async function runAiRetries(): Promise<number> {
+  const { data: rows, error } = await db.rpc("_wa_claim_ai_retries");
+  if (error) { log("claim retries failed", error.message); return 0; }
+  const cfg = await loadConfig();
+  let done = 0;
+  // Up to 5 per run, side by side, so a run never outlives the function's time limit.
+  await Promise.all(((rows ?? []) as any[]).map(async (msg) => {
+    const phone = String(msg.phone);
+    const attempt = Number(msg.attempt) || 1;
+    const saved = msg.retry ?? {};
+    const m: Incoming = {
+      kind: "message", waId: phone, name: "", messageId: msg.wa_message_id ?? "", type: msg.meta?.type ?? "text",
+      text: String(saved.text ?? ""), ...(saved.media_id ? { mediaId: String(saved.media_id), mimeType: saved.mime ?? undefined } : {}),
+      ...(msg.meta?.referral ? { referral: msg.meta.referral } : {}),
+    };
+    try {
+      const [{ data: conv }, { count: newer }] = await Promise.all([
+        db.from("wa_conversations").select("*").eq("phone", phone).maybeSingle(),
+        db.from("wa_messages").select("id", { count: "exact", head: true }).eq("phone", phone).eq("direction", "in").gt("id", msg.id),
+      ]);
+      if ((newer ?? 0) > 0) return;                                                    // a newer message is answered on its own
+      if (!cfg.enabled) return;
+      if (conv?.mode === "human" && conv.human_until && new Date(conv.human_until) > new Date()) return; // the owner took over
+      if (cfg.pausedUntil && new Date(cfg.pausedUntil) > new Date()) return;           // he paused the bot
+      m.name = conv?.name ?? "";
+      if (cfg.pauseOnShabbat && shabbatNow(new Date())) {                                // Shabbat started meanwhile: as before
+        await reply(phone, cfg.handoffMessage);
+        await handoff(m, cfg, "הבוט לא הצליח לענות (תקלה בחיבור ל-AI)", String(msg.body ?? ""));
+        return;
+      }
+      let adTpl: AdTemplate | null = null;
+      if (saved.ad_tpl) {
+        const { data: adRow } = await db.from("site_config").select("value").eq("key", "wa_ad_templates").maybeSingle();
+        adTpl = ((adRow?.value?.list ?? []) as AdTemplate[]).find((t) => t.id === saved.ad_tpl) ?? null;
+      }
+      await answer(m, conv, cfg, String(msg.body ?? ""), msg.id, Date.now(), { retry: attempt, adTpl });
+      done++;
+    } catch (err: any) {
+      log("ai retry failed", phone, String(err?.stack ?? err));
+      // Something broke: never leave the customer without an answer.
+      await reply(phone, cfg.handoffMessage).catch(() => {});
+      await handoff(m, cfg, "הבוט לא הצליח לענות (תקלה בחיבור ל-AI)", String(msg.body ?? "")).catch(() => {});
+    }
+  }));
+  if ((rows ?? []).length) log("ai retries", (rows ?? []).length, "answered", done);
+  return done;
 }

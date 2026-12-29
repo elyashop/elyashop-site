@@ -89,7 +89,7 @@ export function parseOwnerAsk(raw: unknown): OwnerAsk {
     return o[k] !== undefined && o[k] !== null && o[k] !== "" && Number.isFinite(v) && v >= min && v <= max ? v : undefined;
   };
   const ids = Array.isArray(o.variant_ids) ? [...new Set((o.variant_ids as unknown[]).map((x) => String(x).trim()).filter((x) => /^[0-9a-f-]{36}$/i.test(x)))].slice(0, 20) : undefined;
-  return { tool, from: s("from", 10), to: s("to", 10), status: s("status", 20), order: s("order", 20)?.replace(/[^0-9A-Za-z-]/g, ""),
+  const ask: OwnerAsk = { tool, from: s("from", 10), to: s("to", 10), status: s("status", 20), order: s("order", 20)?.replace(/[^0-9A-Za-z-]/g, ""),
     tracking: s("tracking", 60)?.replace(/\s+/g, "").toUpperCase(), customer: s("customer", 60), text: s("text", 1000), reply: s("reply", 1000),
     variant_ids: ids?.length ? ids : undefined,
     qty: n("qty", 0, 100000) !== undefined ? Math.round(n("qty", 0, 100000)!) : undefined,
@@ -101,6 +101,31 @@ export function parseOwnerAsk(raw: unknown): OwnerAsk {
     max_uses: n("max_uses", 1, 100000) !== undefined ? Math.round(n("max_uses", 1, 100000)!) : undefined,
     code: s("code", 20)?.toUpperCase().replace(/[^A-Z0-9]/g, "") || undefined,
     hours: n("hours", 0.25, 24 * 14) };
+  // A coupon: the AI sometimes puts the discount in "price" and the days in "qty". Read them from there too.
+  if (tool === "create_coupon") {
+    if (ask.amount === undefined && ask.price !== undefined && ask.price <= 10000) ask.amount = ask.price;
+    if (ask.days === undefined && ask.qty !== undefined && ask.qty >= 1 && ask.qty <= 366) ask.days = ask.qty;
+    delete ask.price; delete ask.qty;
+  }
+  return ask;
+}
+
+// The owner's fixed questions, answered without the AI (so they work even when Google's AI is busy).
+// Only exact short phrases; anything else still goes to the AI.
+export function quickOwnerAsk(text: string, now: Date): OwnerAsk | null {
+  const t = String(text ?? "").trim().replace(/[?!.]+$/, "").replace(/\s+/g, " ");
+  const day = (d: number) => ilDate(new Date(now.getTime() + d * 86400_000));
+  if (/^(סיכום|סיכום בוקר)$/.test(t)) return { tool: "daily_summary" };
+  if (/^מה מחכה לי$/.test(t)) return { tool: "waiting" };
+  if (/^הזמנות (של )?היום$/.test(t)) return { tool: "orders_summary" };
+  if (/^הזמנות (של )?אתמול$/.test(t)) return { tool: "orders_summary", from: day(-1), to: day(-1) };
+  if (/^הזמנות (של )?(ה)?שבוע$/.test(t)) {
+    const wd = new Intl.DateTimeFormat("en-US", { timeZone: "Asia/Jerusalem", weekday: "short" }).format(now);
+    const back = Math.max(0, ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"].indexOf(wd));
+    return { tool: "orders_summary", from: day(-back), to: day(0) };
+  }
+  if (/^(תחזיר|החזר|תפעיל|הפעל) את הבוט$/.test(t)) return { tool: "bot_resume" };
+  return null;
 }
 
 export function ownerSystemPrompt(now: Date, catalog = ""): string {
@@ -332,7 +357,7 @@ export function parsePhoto(raw: unknown): OwnerPhoto {
 export const newProductId = (now: Date, rnd = Math.random) => `wa-${now.toISOString().slice(2, 10).replace(/-/g, "")}-${Math.floor(rnd() * 46656).toString(36).padStart(3, "0")}`;
 
 // The morning message: what happened since the last summary, what waits, and the ads.
-export function morningText(args: { label: string; orders: OrderRow[]; handoffs: any[]; open: OrderRow[]; ads?: any[]; low?: string[] }): string {
+export function morningText(args: { label: string; orders: OrderRow[]; handoffs: any[]; open: OrderRow[]; ads?: any[]; low?: string[]; aiFails?: number }): string {
   const live = args.orders.filter((o) => o.status !== "cancelled");
   const sum = live.reduce((a, o) => a + (Number(o.total) || 0), 0);
   return [
@@ -342,6 +367,7 @@ export function morningText(args: { label: string; orders: OrderRow[]; handoffs:
     args.handoffs.length ? `🙋 לקוחות שמחכים לך: ${args.handoffs.length} (${args.handoffs.slice(0, 4).map((c) => c.name || c.phone).join(", ")})` : "",
     args.ads?.length ? `📣 מודעות: ${args.ads.slice(0, 3).map((a) => `${a.headline} – ${a.chats} פניות`).join(" · ")}` : "",
     args.low?.length ? `⚠️ אזל/כמעט אזל: ${args.low.slice(0, 5).join(", ")}` : "",
+    args.aiFails ? `🤖 ה-AI של גוגל לא ענה ${args.aiFails} פעמים (הבוט ניסה שוב לבד)` : "",
     "לפרטים: \"מה מחכה לי\" או \"הזמנות אתמול\"",
   ].filter(Boolean).join("\n");
 }
