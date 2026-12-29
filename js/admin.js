@@ -1029,7 +1029,14 @@
             await busy(null, () => saveProduct(card));
         } else if (e.target.closest('[data-receive]')) {
             const vid = e.target.closest('[data-receive]').dataset.receive;
-            const inc = Number($('[data-f="incoming"]', e.target.closest('tr')).value) || 0;
+            let inc = Number($('[data-f="incoming"]', e.target.closest('tr')).value) || 0;
+            if (inc > 1) {
+                const a = prompt(`בדרך ${inc}. כמה הגיעו עכשיו?`, inc);
+                if (a === null) return;
+                const n = Number(a.trim());
+                if (!Number.isInteger(n) || n < 1 || n > inc) return toast(`צריך מספר בין 1 ל-${inc}`, true);
+                inc = n;
+            }
             await busy(e.target, async () => {
                 const { data, error } = await db.rpc('receive_incoming', { p_variant: vid, p_qty: inc || null });
                 if (error) return fail(error, 'עדכון המלאי');

@@ -408,7 +408,7 @@
             html += `<div class="card"><h2>עוד בדרך (מקבלות)</h2><p class="lead">כמויות שנכנסו ל"בדרך" מקבלות של הספק, בלי הזמנה מכאן.</p>
                 ${loose.map(r => `<div class="row" data-id="${esc(r.id)}"><img src="${esc(r.img)}" alt="" loading="lazy" onerror="this.src='images/placeholder.svg'">
                     <div><div class="name">${title(r)}</div><div class="sub">${r.loose} בדרך</div></div>
-                    <button class="btn sm" data-loose="${esc(r.id)}">הגיע ✓</button></div>`).join('')}</div>`;
+                    ${r.loose === 1 ? `<button class="btn sm" data-loose="${esc(r.id)}">הגיע ✓</button>` : `<div class="extra"><span class="small">כמה הגיעו?</span><span class="step"><button type="button" data-ldec aria-label="פחות">−</button><input type="number" inputmode="numeric" min="1" max="${r.loose}" value="${r.loose}" data-lqty aria-label="כמה הגיעו"><button type="button" data-linc aria-label="יותר">+</button></span><button class="btn sm" data-loose="${esc(r.id)}">הגיע ✓</button></div>`}</div>`).join('')}</div>`;
         }
         const mine = S.parcels.filter(x => x.kind === 'customer' && S.orderNo.has(x.ref_id) && (S.orderNo.get(x.ref_id).status !== 'delivered' || Date.now() - new Date(x.changed_at) < 7 * DAY));
         if (mine.length) html += `<div class="card"><h2>משלוחים ללקוחות</h2>${mine.map(x => `<div class="prc-row"><b>${esc(S.orderNo.get(x.ref_id).order_number)}</b>${parcelHtml(x)}</div>`).join('')}</div>`;
@@ -521,15 +521,20 @@
             });
             return;
         }
+        const st = e.target.closest('[data-ldec],[data-linc]');
+        if (st) { const i = $('[data-lqty]', st.closest('.row')); i.value = Math.max(1, Math.min(Number(i.max), (parseInt(i.value, 10) || 1) + (st.matches('[data-linc]') ? 1 : -1))); return; }
         const ls = e.target.closest('[data-loose]');
         if (ls) {
             const r = S.rows.find(x => x.id === ls.dataset.loose);
-            if (!confirm(`${r.loose} יחידות של ${r.name} הגיעו?`)) return;
+            const inp = $('[data-lqty]', ls.closest('.row')), n = inp ? parseInt(inp.value, 10) : r.loose;
+            if (!(n >= 1 && n <= r.loose)) return toast(`צריך מספר בין 1 ל-${r.loose}`, true);
+            if (!confirm(`${n === 1 ? 'יחידה אחת' : n + ' יחידות'} של ${r.name} הגיעו?${n < r.loose ? ` עוד ${r.loose - n} יישארו "בדרך".` : ''}`)) return;
             await busy(ls, async () => {
-                const { error } = await db.rpc('receive_incoming', { p_variant: r.id, p_qty: r.loose });
+                const { error } = await db.rpc('receive_incoming', { p_variant: r.id, p_qty: n });
                 if (error) return fail(error, 'קליטת הסחורה');
-                toast('נקלט במלאי');
+                toast(n < r.loose ? `נקלטו ${n}. עוד ${r.loose - n} בדרך` : 'נקלט במלאי');
                 await load();
+                ready([r.id]);
             });
             return;
         }
