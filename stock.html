@@ -15,7 +15,7 @@
     <meta name="mobile-web-app-capable" content="yes">
     <meta name="apple-mobile-web-app-title" content="מלאי">
     <link href="https://fonts.googleapis.com/css2?family=Assistant:wght@400;600;700&display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="css/stock.css?v=202612291010">
+    <link rel="stylesheet" href="css/stock.css?v=202612292130">
 </head>
 <body>
     <!-- התחברות -->
@@ -69,6 +69,11 @@
             <label>שער הדולר לחישוב
                 <input type="number" id="s-usdRate" min="1" max="10" step="0.01">
             </label>
+            <div class="link-box"><h3>חיבור לאליאקספרס</h3><div id="ali-state"></div>
+                <details class="how"><summary>הכתובת שאליה מזמינים (באנגלית)</summary><div class="ali-addr">
+                    <label>שם מלא<input id="a-name" dir="ltr" maxlength="60"></label><label>טלפון<input id="a-phone" dir="ltr" inputmode="tel" maxlength="15"></label>
+                    <label>רחוב ומספר<input id="a-street" dir="ltr" maxlength="120"></label><label>דירה, כניסה<input id="a-street2" dir="ltr" maxlength="120"></label>
+                    <label>יישוב<input id="a-city" dir="ltr" maxlength="60"></label><label>אזור<input id="a-province" dir="ltr" maxlength="60"></label><label>מיקוד<input id="a-zip" dir="ltr" inputmode="numeric" maxlength="10"></label></div></details></div>
             <details class="how">
                 <summary>איך המערכת מחליטה</summary>
                 <ul>
@@ -86,6 +91,8 @@
     <div class="sheet" id="item" hidden><div class="sheet-box" id="item-box" role="dialog" aria-modal="true" aria-label="דף מוצר"></div></div>
     <!-- קנייה מודרכת באליאקספרס -->
     <div class="sheet over" id="buy" hidden><div class="sheet-box" id="buy-box" role="dialog" aria-modal="true" aria-label="קנייה באליאקספרס"></div></div>
+    <!-- הזמנה אוטומטית באליאקספרס -->
+    <div class="sheet over" id="ali" hidden><div class="sheet-box" id="ali-box" role="dialog" aria-modal="true" aria-label="הזמנה באליאקספרס"></div></div>
     <!-- קישור ששותף מאליאקספרס -->
     <div class="sheet" id="share" hidden><div class="sheet-box" id="share-box" role="dialog" aria-modal="true" aria-label="קישור מאליאקספרס"></div></div>
 
@@ -94,6 +101,6 @@
     <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.min.js"></script>
     <script src="js/config.js?v=202612071500"></script>
     <script src="js/mfa.js?v=202612082330"></script>
-    <script src="js/stock.js?v=202612291010"></script>
+    <script src="js/stock.js?v=202612292130"></script>
 </body>
 </html>

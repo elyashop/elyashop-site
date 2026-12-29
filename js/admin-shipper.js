@@ -21,8 +21,22 @@
             return `<button type="button" class="btn small" data-shipper-form title="מחיר, איסוף והזמנת משלוח בלי לצאת מהניהול">📦 להזמין משלוח</button>
                 <button type="button" class="btn small" data-shipper-track title="מושך מ-Shipper את מספר המעקב ואיפה החבילה">🔄 מעקב</button>`;
         },
-        box(o) { return o.delivery === 'pickup' ? '' : '<div class="shipper-box" hidden></div>'; }
+        box(o) { return o.delivery === 'pickup' ? '' : `<div class="shp-live small" data-live="${Number(o.id)}">${live(o.id)}</div><div class="shipper-box" hidden></div>`; }
     };
+
+    // המצב האחרון מהבדיקה האוטומטית (פונקציית ali-api, פעם ביומיים)
+    const parcels = new Map();
+    const LIVE = { created: 'מחכה לאיסוף', transit: 'בדרך', pickup: 'מחכה בנקודת איסוף', out: 'יצא למסירה', delivered: 'נמסר ✅', problem: 'בעיה במשלוח ⚠️', none: '', unpaid: '', cancelled: 'בוטל' };
+    function live(id) {
+        const x = parcels.get(Number(id)); if (!x || !LIVE[x.status]) return '';
+        const esc = A().esc;
+        return `🚚 <b>${esc(LIVE[x.status])}</b>${x.status_text ? ` · ${esc(x.status_text)}` : ''}${x.stale_at ? ' · <b>אין שינוי הרבה זמן</b>' : ''} <span class="muted">(נבדק ${esc(fmt(x.checked_at))})</span>`;
+    }
+    async function loadParcels() {
+        const { data } = await A().db.from('parcels').select('ref_id,status,status_text,stale_at,checked_at,changed_at').eq('kind', 'customer').order('changed_at', { ascending: true }).limit(300);
+        (data || []).forEach(x => parcels.set(Number(x.ref_id), x));
+        document.querySelectorAll('[data-live]').forEach(el => { el.innerHTML = live(el.dataset.live); });
+    }
 
     async function invoke(body) {
         const { data, error } = await A().db.functions.invoke('shipper', { body });
@@ -327,6 +341,6 @@
             A().toast('פרטי Shipper נשמרו');
         });
     });
-    const start = () => { if (window.ELYA_ADMIN) loadSettings(); else setTimeout(start, 400); };
+    const start = () => { if (window.ELYA_ADMIN) { loadSettings(); loadParcels(); document.addEventListener('visibilitychange', () => { if (!document.hidden) loadParcels(); }); } else setTimeout(start, 400); };
     if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start); else start();
 })();
