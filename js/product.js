@@ -81,7 +81,7 @@
             ${features.length ? `<section class="card"><h2 style="font-size:22px;margin-bottom:10px">למה ${esc(p.category === 'shabbat' ? 'המוצר' : 'המתג')} הזה</h2><ul class="checklist" style="font-size:17px;margin:0">${features.map(f => `<li>${esc(f)}</li>`).join('')}</ul></section>` : ''}
             <section class="card"><h2 style="font-size:22px;margin-bottom:10px">התקנה</h2>
                 <p>${esc(installText(p))}</p>
-                <a style="font-weight:700" href="${esc(E.waLink('היי, אני צריך עזרה בהתקנה של ' + p.name))}" target="_blank" rel="noopener" data-open-chat data-chat-text="${esc('אני צריך עזרה בהתקנה של ' + p.name + ': ')}">נתקעתם? שאלו את הסוכן החכם ←</a></section>
+                <a style="font-weight:700" href="${esc(E.waLink('היי, יש לי שאלה על ההתקנה של ' + p.name))}" target="_blank" rel="noopener" data-open-chat data-chat-text="${esc('יש לי שאלה על ההתקנה של ' + p.name + ': ')}">נתקעתם? שאלו את הסוכן החכם ←</a></section>
             <section class="card"><h2 style="font-size:22px;margin-bottom:10px">מפרט</h2>
                 <dl class="specs">${specs.map(([k, val]) => `<dt>${esc(k)}</dt><dd>${esc(val)}</dd>`).join('')}${v.sku ? `<dt>מק"ט</dt><dd>${esc(v.sku)}</dd>` : ''}</dl></section>
         </div>
