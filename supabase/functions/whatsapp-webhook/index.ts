@@ -1,7 +1,5 @@
 // Elyashop WhatsApp AI bot — Meta Cloud API webhook.
-// Secrets (Supabase → Edge Functions → Secrets): WA_ACCESS_TOKEN, WA_PHONE_NUMBER_ID, WA_APP_SECRET, GEMINI_API_KEY
-// Optional: WA_GRAPH_VERSION (default v23.0). The webhook verify token lives in vault as "wa_verify_token".
-import { createClient } from "npm:@supabase/supabase-js@2";
+// Settings and keys are read in net.ts.
 import {
   buildSystemPrompt, callGemini, DEFAULT_CONFIG, digits, hmacHex, isPhoneId, isShabbat, lastShabbat, matchAdTemplate, parseModelJson, parseWebhook, safeEqual,
   shabbatNow, type ShabbatWindow,
@@ -15,11 +13,12 @@ import {
 import {
   adsText, insideWindow, MENU_TEXT, orderDetailText, orderNoticeInteractive, ordersListText, ordersSummaryText, OWNER_SCHEMA,
   ownerSystemPrompt, parseOwnerAsk, questionsText, rangeOf, STATUS, waitingText, type OwnerAsk,
+  catalogLines, couponCode, couponLabel, ilDate, ilDayStart, money, morningText, newProductId, parsePhoto, PHOTO_SCHEMA, photoPrompt,
+  pickVariants, variantLabel, type CatProduct,
 } from "./owner.ts";
+import { callWaAdmin, db, fetchMedia, geminiKey, graphPost, handshake, maintKey, pushKeyOk, signedByMeta } from "./net.ts";
 
 const env = (k: string) => Deno.env.get(k) ?? "";
-const GRAPH = `https://graph.facebook.com/${env("WA_GRAPH_VERSION") || "v23.0"}`;
-const db = createClient(env("SUPABASE_URL"), env("SUPABASE_SERVICE_ROLE_KEY"), { auth: { persistSession: false } });
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const hoursFromNow = (h: number) => new Date(Date.now() + h * 3600_000).toISOString();
@@ -29,38 +28,29 @@ Deno.serve(async (req) => {
   const url = new URL(req.url);
 
   // Meta webhook verification handshake
-  if (req.method === "GET") {
-    if (url.searchParams.get("hub.mode") === "subscribe") {
-      const { data: token } = await db.rpc("_wa_secret", { p_name: "wa_verify_token" });
-      if (token && url.searchParams.get("hub.verify_token") === token) {
-        return new Response(url.searchParams.get("hub.challenge") ?? "", { status: 200 });
-      }
-      return new Response("forbidden", { status: 403 });
-    }
-    return new Response("ok", { status: 200 });
-  }
+  if (req.method === "GET") return await handshake(url);
   if (req.method !== "POST") return new Response("method not allowed", { status: 405 });
 
   // The morning cart reminder: called by the database's scheduler with the shared push key, not by Meta.
-  const pushKey = req.headers.get("x-push-key");
-  if (pushKey) {
-    const { data: key } = await db.rpc("_push_secret", { p_name: "push_key" });
-    if (!key || !safeEqual(String(key), pushKey)) return new Response("forbidden", { status: 403 });
+  const job0 = await pushKeyOk(req);
+  if (job0 !== null) {
+    if (!job0) return new Response("forbidden", { status: 403 });
     let job = "", jobBody: any = {};
     try { jobBody = (await req.json()) ?? {}; job = String(jobBody.job ?? ""); } catch { /* empty body = the cart reminder */ }
     const run = job === "after_shabbat" ? afterShabbat
       : job === "order_notice" ? () => orderNotice(Number(jobBody.order_id))
       : job === "owner_alert" ? () => ownerAlert(String(jobBody.text ?? ""), String(jobBody.key ?? ""))
       : job === "owner_keepalive" ? ownerKeepAlive
+      : job === "morning_summary" ? () => morningSummary(!!jobBody.force)
+      // A dry run for checks: what owner mode would do with this text, without sending anything.
+      : job === "owner_dry_run" ? async () => ({ ask: await askOwnerAi(await loadConfig(), String(jobBody.text ?? "")), morning: jobBody.morning ? await buildMorning(new Date()) : undefined })
       : sendCartReminders;
     const sent = await run().catch((err) => { log(job || "reminders", "failed", String(err?.stack ?? err)); return -1; });
     return new Response(JSON.stringify({ job: job || "cart_reminders", sent }), { status: 200, headers: { "Content-Type": "application/json" } });
   }
 
   const raw = await req.text();
-  const secret = env("WA_APP_SECRET");
-  const sig = verifySignatureInput(req.headers.get("x-hub-signature-256"));
-  if (!secret || !sig || !safeEqual(await hmacHex(secret, raw), sig)) {
+  if (!(await signedByMeta(req, raw))) {
     log("bad or missing signature");
     return new Response("unauthorized", { status: 401 });
   }
@@ -143,6 +133,8 @@ async function handleMessage(m: Incoming) {
     await handleOwner(m, cfg).catch(async (err) => { log("owner failed", String(err?.stack ?? err)); await reply(m.waId, "משהו השתבש אצלי, נסה שוב עוד רגע 🙏", { owner: true }); });
     return;
   }
+  // The owner asked to pause the bot: messages are kept, he answers himself.
+  if (cfg.pausedUntil && new Date(cfg.pausedUntil) > new Date()) { log("bot paused until", cfg.pausedUntil); return; }
   // מצב בדיקה: כשיש רשימת מספרי בדיקה, הבוט עונה רק להם. כל השאר נשמרים במערכת ובעל החנות עונה בעצמו.
   const testPhones = (cfg.testPhones ?? []).map((x) => digits(String(x)));
   if (testPhones.length && !testPhones.includes(m.waId)) { log("test mode: not answering", m.waId); return; }
@@ -483,6 +475,7 @@ async function sendCartReminders(): Promise<number> {
   const now = new Date();
   const cfg = await loadConfig();
   if (!cfg.enabled || isShabbat(now)) return 0;
+  if (cfg.pausedUntil && new Date(cfg.pausedUntil) > now) return 0;
   const { hour, dayStart } = israelClock(now);
   if (hour !== 10) return 0;
 
@@ -553,8 +546,8 @@ async function handoff(m: Incoming, cfg: BotConfig, reason: string, lastText: st
 }
 
 async function askGemini(cfg: BotConfig, system: string, contents: any[]) {
-  const key = env("GEMINI_API_KEY");
-  if (!key) { log("GEMINI_API_KEY missing"); return null; }
+  const key = geminiKey();
+  if (!key) { log("Gemini key missing"); return null; }
   const r = await callGemini(key, [cfg.model, cfg.fallbackModel], {
     systemInstruction: { parts: [{ text: system }] },
     contents,
@@ -591,17 +584,7 @@ async function askGemini(cfg: BotConfig, system: string, contents: any[]) {
   };
 }
 
-async function graph(path: string, body: unknown) {
-  const res = await fetch(`${GRAPH}/${path}`, {
-    method: "POST",
-    signal: AbortSignal.timeout(15_000),
-    headers: { Authorization: `Bearer ${env("WA_ACCESS_TOKEN")}`, "Content-Type": "application/json" },
-    body: JSON.stringify(body),
-  });
-  const j = await res.json().catch(() => ({}));
-  if (!res.ok) log("graph error", path, res.status, JSON.stringify(j).slice(0, 400));
-  return j;
-}
+const graph = (path: string, body: unknown) => graphPost(path, body, log);
 
 async function markReadAndType(messageId: string) {
   await graph(`${env("WA_PHONE_NUMBER_ID")}/messages`, {
@@ -620,20 +603,7 @@ async function reply(waId: string, text: string, extraMeta: Record<string, unkno
   await db.from("wa_messages").insert({ phone: waId, direction: "out_bot", body: text, wa_message_id: wamid, meta: { ...extraMeta, ...(wamid ? {} : { send_error: j?.error ?? true }) } });
 }
 
-async function downloadMedia(id: string): Promise<{ b64: string; mime: string } | null> {
-  try {
-    const token = env("WA_ACCESS_TOKEN");
-    const info = await (await fetch(`${GRAPH}/${id}`, { headers: { Authorization: `Bearer ${token}` } })).json();
-    if (!info?.url || (info.file_size ?? 0) > 8_000_000) return null;
-    const bin = new Uint8Array(await (await fetch(info.url, { headers: { Authorization: `Bearer ${token}` } })).arrayBuffer());
-    let s = "";
-    for (let i = 0; i < bin.length; i += 0x8000) s += String.fromCharCode(...bin.subarray(i, i + 0x8000));
-    return { b64: btoa(s), mime: info.mime_type ?? "application/octet-stream" };
-  } catch (err) {
-    log("media download failed", String(err));
-    return null;
-  }
-}
+const downloadMedia = (id: string) => fetchMedia(id, log);
 
 // ---------- owner mode ----------
 
@@ -647,6 +617,7 @@ async function handleOwner(m: Incoming, cfg: BotConfig) {
   if (tap) { await ownerConfirm(m.waId, tap[1] === "ok", tap[2]); await typing; return; }
   // A dot (or 👍) just keeps WhatsApp's 24-hour window open for alerts: nothing to answer.
   if (!m.replyId && /^\s*(\.+|·|👍|🙏|ok|אוקי)\s*$/iu.test(m.text ?? "") && (m.text ?? "").trim()) { await typing; return; }
+  if (m.type === "image" && m.mediaId) { await handleOwnerPhoto(m, cfg); await typing; return; }
   const quick = /^own:q:(\w+)$/.exec(m.replyId ?? "");
   let ask: OwnerAsk;
   if (quick) {
@@ -671,10 +642,11 @@ function weekRange() {
 }
 
 async function askOwnerAi(cfg: BotConfig, text: string): Promise<OwnerAsk> {
-  const key = env("GEMINI_API_KEY");
+  const key = geminiKey();
   if (!key) return { tool: "none", reply: "ה-AI לא מחובר כרגע." };
+  const products = await loadCatalog();
   const r = await callGemini(key, [cfg.model, cfg.fallbackModel], {
-    systemInstruction: { parts: [{ text: ownerSystemPrompt(new Date()) }] },
+    systemInstruction: { parts: [{ text: ownerSystemPrompt(new Date(), catalogLines(products)) }] },
     contents: [{ role: "user", parts: [{ text: text.slice(0, 2000) }] }],
     generationConfig: { temperature: 0.1, maxOutputTokens: 512, responseMimeType: "application/json", responseSchema: OWNER_SCHEMA },
   }, { deadlineMs: 45_000, log });
@@ -737,6 +709,42 @@ async function runOwnerAsk(waId: string, ask: OwnerAsk) {
       if (!ask.text) return say("מה לכתוב לו?");
       if (!insideWindow(c.last_customer_at, now)) return say(`${c.name || c.phone} לא כתב בווטסאפ ב-24 השעות האחרונות, ולכן ווטסאפ לא מאפשרת לי לשלוח לו עכשיו. אפשר לענות לו ישירות מהאפליקציה של ווטסאפ ביזנס.`);
       return ownerPropose(waId, `לשלוח ל${c.name || c.phone}:\n"${ask.text}"`, { tool: "reply_customer", phone: c.phone, name: c.name ?? null, text: ask.text });
+    }
+    case "daily_summary":
+      return say(await buildMorning(new Date()));
+    case "set_stock":
+    case "set_price": {
+      const picked = pickVariants(await loadCatalog(), ask.variant_ids);
+      if (!picked.length) return say("לא הבנתי לאיזה מוצר. כתוב את שם המוצר והאפשרות (למשל \"מתג תאורה שחור 2 לחצנים\").");
+      const list = picked.map((x) => `• ${variantLabel(x)}${ask.tool === "set_price" ? ` (עכשיו ₪${x.v.price})` : ` (עכשיו ${x.v.stock ?? "?"})`}`).join("\n");
+      if (ask.tool === "set_stock") {
+        if (ask.qty === undefined) return say("כמה יש במלאי עכשיו?");
+        return ownerPropose(waId, `לעדכן מלאי ל-${ask.qty}${ask.qty === 0 ? " (אזל)" : ""}:\n${list}`, { tool: "set_stock", ids: picked.map((x) => x.v.id), qty: ask.qty });
+      }
+      if (!ask.price) return say("מה המחיר החדש?");
+      return ownerPropose(waId, `לשנות מחיר ל-₪${ask.price}:\n${list}`, { tool: "set_price", ids: picked.map((x) => x.v.id), price: ask.price });
+    }
+    case "create_coupon": {
+      if (!ask.amount) return say("כמה הנחה? (למשל 10% או 20 ש\"ח)");
+      const kind = ask.kind ?? "percent";
+      if (kind === "percent" && ask.amount > 90) return say("אחוז ההנחה גבוה מדי. עד 90%.");
+      const code = couponCode(ask);
+      const days = Math.round(ask.days ?? 7);
+      const expires = new Date(ilDayStart(ilDate(new Date(Date.now() + days * 86400_000)))!.getTime() + 86400_000 - 60_000).toISOString();
+      return ownerPropose(waId, `ליצור קופון *${code}*: ${couponLabel(kind, ask.amount)} הנחה, ל-${days} ימים${ask.min_order ? `, בהזמנה מעל ${money(ask.min_order)}` : ""}${ask.max_uses ? `, עד ${ask.max_uses} שימושים` : ""}?`,
+        { tool: "create_coupon", code, kind, amount: ask.amount, min_order: ask.min_order ?? 0, max_uses: ask.max_uses ?? null, expires });
+    }
+    case "bot_pause": {
+      const hours = ask.hours ?? 12;
+      const until = new Date(Date.now() + hours * 3600_000);
+      const when = new Intl.DateTimeFormat("he-IL", { timeZone: "Asia/Jerusalem", weekday: "long", hour: "2-digit", minute: "2-digit" }).format(until);
+      return ownerPropose(waId, `להשתיק את הבוט ללקוחות עד ${when}? ההודעות שלהם יישמרו בצ'אטים ותענה בעצמך.`, { tool: "bot_pause", until: until.toISOString() });
+    }
+    case "bot_resume":
+      return ownerPropose(waId, "להחזיר את הבוט לענות ללקוחות?", { tool: "bot_resume" });
+    case "bot_note": {
+      if (!ask.text) return say("מה להוסיף לבוט?");
+      return ownerPropose(waId, `להוסיף לבוט את המידע הזה (הוא יגיד אותו ללקוחות):\n"${ask.text}"`, { tool: "bot_note", text: ask.text });
     }
     default:
       return say(ask.reply || "לא הבנתי. כתוב \"תפריט\" לדוגמאות של מה אפשר לשאול.");
@@ -812,19 +820,56 @@ async function ownerConfirm(waId: string, ok: boolean, token: string) {
     await done("ok");
     return say(`✅ נשלח ל${p.name || p.phone}.`);
   }
+  if (p.tool === "set_stock" || p.tool === "set_price") {
+    const ids = (Array.isArray(p.ids) ? p.ids : []).map(String);
+    const patch = p.tool === "set_stock" ? { stock: Number(p.qty) } : { price: Number(p.price) };
+    const { error } = await db.from("product_variants").update(patch).in("id", ids);
+    await done(error ? "failed" : "ok");
+    return say(error ? "לא הצלחתי לעדכן, נסה מהניהול." : p.tool === "set_stock" ? `✅ המלאי עודכן ל-${p.qty} (${ids.length} אפשרויות).` : `✅ המחיר עודכן ל-₪${p.price} (${ids.length} אפשרויות). באתר זה מתעדכן מיד.`);
+  }
+  if (p.tool === "create_coupon") {
+    const { error } = await db.from("coupons").insert({ code: p.code, kind: p.kind, amount: p.amount, min_order: p.min_order ?? 0, max_uses: p.max_uses ?? null, expires_at: p.expires, active: true });
+    await done(error ? "failed" : "ok");
+    return say(error ? (String(error.message).includes("duplicate") ? `הקוד ${p.code} כבר קיים. בקש קוד אחר.` : "לא הצלחתי ליצור את הקופון.") : `✅ הקופון *${p.code}* פעיל. אפשר להעביר אותו ללקוחות.`);
+  }
+  if (p.tool === "bot_pause" || p.tool === "bot_resume" || p.tool === "bot_note") {
+    const { data: row2 } = await db.from("site_config").select("value").eq("key", "whatsapp_bot").maybeSingle();
+    const v: Record<string, any> = { ...(row2?.value ?? {}) };
+    if (p.tool === "bot_pause") v.pausedUntil = p.until;
+    if (p.tool === "bot_resume") delete v.pausedUntil;
+    if (p.tool === "bot_note") v.extraKnowledge = `${String(v.extraKnowledge ?? "").trim()}\n- ${String(p.text).trim()}`.trim();
+    const { error } = await db.from("site_config").update({ value: v }).eq("key", "whatsapp_bot");
+    await done(error ? "failed" : "ok");
+    if (error) return say("לא הצלחתי לשמור.");
+    return say(p.tool === "bot_pause" ? "🤫 הבוט בשקט. כתוב \"תחזיר את הבוט\" כדי להחזיר אותו קודם." : p.tool === "bot_resume" ? "🤖 הבוט חזר לענות ללקוחות." : "✅ נוסף. מעכשיו הבוט יודע את זה.");
+  }
+  if (p.tool === "create_product") {
+    const { error } = await db.from("products").insert({
+      id: p.id, name: p.name, description: p.description ?? "", category: p.category ?? "other", image_url: p.image_url, images: [p.image_url],
+      active: false, sort_order: 999, features: [], specs: [],
+    });
+    let err = error;
+    if (!err) {
+      const opts = (Array.isArray(p.options) && p.options.length ? p.options : [{ option: "רגיל", price: p.price }]) as any[];
+      ({ error: err } = await db.from("product_variants").insert(opts.map((o, i) => ({ product_id: p.id, option: o.option, price: Number(o.price ?? p.price), stock: 0, sort_order: i, active: true }))));
+    }
+    await done(err ? "failed" : "ok");
+    return say(err ? `לא הצלחתי ליצור את המוצר (${String(err.message).slice(0, 80)}).` : `✅ המוצר נוצר *מוסתר* באתר, כדי שתבדוק לפני שהוא עולה. בניהול: מוצרים ← "${p.name}" ← הצגה באתר. המלאי שלו 0, עדכן כשיש.`);
+  }
+  if (p.tool === "set_image") {
+    const { data: prod } = await db.from("products").select("images").eq("id", p.product_id).maybeSingle();
+    const images = [p.url, ...((prod?.images ?? []) as string[]).filter((x) => x !== p.url)].slice(0, 12);
+    const { error } = await db.from("products").update({ image_url: p.url, images }).eq("id", p.product_id);
+    await done(error ? "failed" : "ok");
+    return say(error ? "לא הצלחתי להחליף את התמונה." : "✅ התמונה הוחלפה. היא הראשית עכשיו, והתמונות הקודמות נשארו בגלריה.");
+  }
   await done("unknown");
   return say("לא מכיר את הפעולה הזאת.");
 }
 
 // Reads that already exist in the chats app's server function (ads, questions), with the maintenance key.
 async function waAdmin(action: string, body: Record<string, unknown>) {
-  const { data: key } = await db.rpc("_wa_secret", { p_name: "wa_verify_token" });
-  const res = await fetch(`${env("SUPABASE_URL")}/functions/v1/wa-admin`, {
-    method: "POST", signal: AbortSignal.timeout(100_000),
-    headers: { "Content-Type": "application/json", "x-maint-key": String(key ?? "") },
-    body: JSON.stringify({ action, ...body }),
-  });
-  return await res.json().catch(() => ({ error: "לא הצלחתי לקרוא את הנתונים" }));
+  return callWaAdmin(await maintKey(), action, body);
 }
 
 // A new order: tell the owner in WhatsApp, only while WhatsApp lets the bot write to him (24 hours from his
@@ -901,6 +946,132 @@ async function ownerKeepAlive(): Promise<number> {
       .gt("id", last.id).eq("meta->>keepalive", "1");
     if ((count ?? 0) > 0) continue;
     await reply(phone, "🔔 כדי שאמשיך לשלוח לך התראות כאן בוואטסאפ, שלח לי משהו (גם נקודה מספיקה).", { owner: true, keepalive: "1" });
+    sent++;
+  }
+  return sent;
+}
+
+// ---------- the catalog, photos and the morning summary ----------
+
+async function loadCatalog(): Promise<CatProduct[]> {
+  const { data } = await db.from("products").select("id,name,active,image_url,images,sort_order,product_variants(id,option,price,stock,active,sku)").order("sort_order");
+  return (data ?? []) as CatProduct[];
+}
+
+const b64ToBytes = (b64: string) => Uint8Array.from(atob(b64), (c) => c.charCodeAt(0));
+
+async function uploadOwnerImage(b64: string, mime: string): Promise<string | null> {
+  const ext = /png/.test(mime) ? "png" : /webp/.test(mime) ? "webp" : "jpg";
+  const path = `products/wa-${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}.${ext}`;
+  const { error } = await db.storage.from("product-images").upload(path, b64ToBytes(b64), { contentType: mime || "image/jpeg", cacheControl: "31536000" });
+  if (error) { log("owner image upload failed", error.message); return null; }
+  return db.storage.from("product-images").getPublicUrl(path).data.publicUrl;
+}
+
+// The owner sent a photo: a shipping label, a new product, or a new picture for a product.
+async function handleOwnerPhoto(m: Incoming, cfg: BotConfig) {
+  const say = (t: string) => reply(m.waId, t, { owner: true });
+  const media = await downloadMedia(m.mediaId!);
+  if (!media) return say("לא הצלחתי לפתוח את התמונה, נסה לשלוח שוב.");
+  const mime = (m.mimeType || media.mime).split(";")[0];
+  const products = await loadCatalog();
+  const key = geminiKey();
+  const r = await callGemini(key, [cfg.model, cfg.fallbackModel], {
+    systemInstruction: { parts: [{ text: photoPrompt(products) }] },
+    contents: [{ role: "user", parts: [{ text: m.text?.trim() ? `הכיתוב שלו: ${m.text.slice(0, 500)}` : "(בלי כיתוב)" }, { inlineData: { mimeType: mime, data: media.b64 } }] }],
+    generationConfig: { temperature: 0.1, maxOutputTokens: 700, responseMimeType: "application/json", responseSchema: PHOTO_SCHEMA },
+  }, { deadlineMs: 50_000, log });
+  if (!r.ok) return say("ה-AI עמוס כרגע, נסה שוב עוד רגע 🙏");
+  let ph;
+  try { ph = parsePhoto(JSON.parse((r.json.candidates?.[0]?.content?.parts ?? []).map((x: any) => x.text ?? "").join(""))); }
+  catch { return say("לא הבנתי מה לעשות עם התמונה. כתוב כיתוב קצר, למשל \"תווית משלוח\" או \"מוצר חדש, 150\"."); }
+
+  if (ph.kind === "shipping_label") {
+    if (!ph.tracking) return say("לא הצלחתי לקרוא מספר מעקב בתמונה. אפשר לצלם קרוב יותר, או לכתוב: \"תסמן את <הזמנה> כנשלחה, מעקב <מספר>\".");
+    const o = await findOrderForLabel(ph);
+    if (!o) return say(`קראתי מספר מעקב *${ph.tracking}*${ph.recipient ? ` לנמען ${ph.recipient}` : ""}, אבל לא מצאתי הזמנה פתוחה שמתאימה. כתוב: \"תסמן את <מספר הזמנה> כנשלחה, מעקב ${ph.tracking}\".`);
+    return ownerPropose(m.waId, `לסמן את הזמנה ${o.order_number} (${o.customer_name ?? ""}) כנשלחה, מעקב ${ph.tracking}?\nאם מוגדר מייל ללקוח על משלוח, הוא יישלח כמו מהניהול.`,
+      { tool: "mark_shipped", order_id: o.id, order_number: o.order_number, tracking: ph.tracking });
+  }
+  if (ph.kind === "new_product") {
+    if (!ph.name) return say("איך לקרוא למוצר? שלח שוב עם כיתוב, למשל \"מוצר חדש: מתג 4 לחצנים אפור, 150\".");
+    const opts = ph.options?.length ? ph.options.map((o) => ({ option: o.option, price: o.price ?? ph.price })) : [{ option: "רגיל", price: ph.price }];
+    if (opts.some((o) => !o.price)) return say(`מה המחיר של "${ph.name}"? שלח שוב את התמונה עם המחיר בכיתוב.`);
+    const url = await uploadOwnerImage(media.b64, mime);
+    if (!url) return say("לא הצלחתי לשמור את התמונה, נסה שוב.");
+    const cat = ["lighting", "shutters", "boiler", "sensors", "other"].includes(ph.category ?? "") ? ph.category : "other";
+    return ownerPropose(m.waId, `להוסיף מוצר חדש (מוסתר עד שתאשר בניהול)?\n*${ph.name}*\n${opts.map((o) => `• ${o.option}: ₪${o.price}`).join("\n")}${ph.description ? `\n${ph.description}` : ""}`,
+      { tool: "create_product", id: newProductId(new Date()), name: ph.name, description: ph.description ?? "", category: cat, image_url: url, options: opts, price: opts[0].price });
+  }
+  if (ph.kind === "product_image") {
+    const prod = products.find((x) => x.id === ph.product_id);
+    if (!prod) return say("לאיזה מוצר התמונה? שלח שוב עם שם המוצר בכיתוב.");
+    const url = await uploadOwnerImage(media.b64, mime);
+    if (!url) return say("לא הצלחתי לשמור את התמונה, נסה שוב.");
+    return ownerPropose(m.waId, `להחליף את התמונה הראשית של *${prod.name}* לתמונה הזאת?`, { tool: "set_image", product_id: prod.id, url });
+  }
+  return say(ph.reply || "מה לעשות עם התמונה? אפשר: תווית משלוח, מוצר חדש, או תמונה חדשה למוצר קיים.");
+}
+
+// A shipping label: by order number, then the recipient's phone, then the name, among orders not shipped yet.
+async function findOrderForLabel(ph: { order?: string; phone?: string; recipient?: string }) {
+  if (ph.order) { const o = await findOrder(ph.order); if (o) return o; }
+  const { data } = await db.from("orders").select(ORDER_COLS).not("order_number", "is", null).in("status", ["new", "confirmed", "paid"])
+    .order("created_at", { ascending: false }).limit(100);
+  const open = (data ?? []) as any[];
+  const ph9 = digits(ph.phone ?? "").slice(-9);
+  if (ph9.length === 9) { const hit = open.filter((o) => digits(o.phone ?? "").slice(-9) === ph9); if (hit.length === 1) return hit[0]; }
+  const name = (ph.recipient ?? "").replace(/\s+/g, " ").trim();
+  if (name.length >= 2) {
+    const hit = open.filter((o) => { const n = String(o.customer_name ?? "").replace(/\s+/g, " ").trim(); return n && (n.includes(name) || name.includes(n)); });
+    if (hit.length === 1) return hit[0];
+  }
+  return null;
+}
+
+async function buildMorning(now: Date): Promise<string> {
+  // Since yesterday morning; on Sunday since Friday (Shabbat has no summary).
+  const wd = new Intl.DateTimeFormat("en-US", { timeZone: "Asia/Jerusalem", weekday: "short" }).format(now);
+  const back = wd === "Sun" ? 2 : 1;
+  const fromDay = ilDate(new Date(now.getTime() - back * 86400_000));
+  const from = ilDayStart(fromDay)!;
+  const [{ data: orders }, { data: convs }, { data: open }, products] = await Promise.all([
+    db.from("orders").select(ORDER_COLS).not("order_number", "is", null).gte("created_at", from.toISOString()).limit(500),
+    db.from("wa_conversations").select("phone,name,handoff_reason,human_until").eq("mode", "human").not("handoff_reason", "is", null).limit(20),
+    db.from("orders").select(ORDER_COLS).not("order_number", "is", null).in("status", ["new", "confirmed", "paid"]).order("created_at", { ascending: true }).limit(50),
+    loadCatalog(),
+  ]);
+  let ads: any[] = [];
+  try {
+    const out = await Promise.race([waAdmin("ads", { from: from.toISOString(), to: now.toISOString() }), sleep(20_000).then(() => null)]);
+    ads = (out as any)?.ads ?? [];
+  } catch { /* the summary goes out without ads */ }
+  const low = products.filter((p) => p.active).flatMap((p) => (p.product_variants ?? []).filter((v) => v.active && v.stock !== null && v.stock <= 0).map((v) => `${p.name} · ${v.option}`));
+  return morningText({
+    label: back === 2 ? "מיום שישי" : "מאתמול",
+    orders: (orders ?? []) as any[],
+    handoffs: ((convs ?? []) as any[]).filter((c) => !c.human_until || new Date(c.human_until) > now),
+    open: (open ?? []) as any[], ads, low,
+  });
+}
+
+// Every morning at 09:00 Israel time (not on Shabbat), inside the owner's 24-hour window, once a day.
+async function morningSummary(force = false): Promise<number> {
+  const now = new Date();
+  const cfg = await loadConfig();
+  const owners = ownerPhonesOf(cfg);
+  if (!cfg.enabled || !owners.length || shabbatNow(now)) return 0;
+  const hour = Number(new Intl.DateTimeFormat("en-US", { timeZone: "Asia/Jerusalem", hour: "2-digit", hourCycle: "h23" }).format(now));
+  if (!force && hour !== 9) return 0;
+  const today = ilDate(now);
+  const text = await buildMorning(now);
+  let sent = 0;
+  for (const phone of owners) {
+    const last = await ownerWindow(phone);
+    if (!insideWindow(last?.created_at, now)) { log("morning summary: window closed", phone); continue; }
+    const { count } = await db.from("wa_messages").select("id", { count: "exact", head: true }).eq("phone", phone).eq("meta->>morning", today);
+    if ((count ?? 0) > 0) continue;
+    await reply(phone, text, { owner: true, morning: today });
     sent++;
   }
   return sent;
