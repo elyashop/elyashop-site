@@ -269,7 +269,6 @@
             E.html(E.$('#site-header'), `
                 <a class="skip-link" href="#main">דילוג לתוכן</a>
                 ${c.announcement ? `<div class="announce">${E.esc(c.announcement)}</div>` : ''}
-                ${E.promoOn(c) ? `<div class="announce-promo">${E.esc(c.promo)}</div>` : ''}
                 <header class="site-header">
                     <div class="header-row">
                         <button type="button" class="icon-btn menu-btn" aria-label="תפריט" aria-expanded="false" aria-controls="main-nav">
@@ -291,7 +290,8 @@
                             </a>
                         </div>
                     </div>
-                </header>`);
+                </header>
+                ${E.promoOn(c) ? `<div class="announce-promo">${E.esc(c.promo)}</div>` : ''}`);
             const pol = (E.policies || []).map(p => `<li><a href="page?p=${E.esc(p.slug)}">${E.esc(p.title)}</a></li>`).join('');
             E.html(E.$('#site-footer'), `
                 <footer class="site-footer">
