@@ -261,6 +261,29 @@
             if (!/^\d{4}-\d{2}-\d{2}$/.test(until)) return true;
             try { return new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Jerusalem' }).format(new Date()) <= until; } catch (e) { return true; }
         },
+        // הקוד שבפס המבצע הוא כפתור: לחיצה מעתיקה אותו וגם שומרת אותו לקופה, שמפעילה אותו לבד.
+        promoHtml(c) {
+            const text = String(c.promo || ''), code = String(c.promoCode || '').trim();
+            const i = code ? text.indexOf(code) : -1;
+            if (i < 0) return E.esc(text);
+            const btn = `<button type="button" class="promo-code" data-promo-copy="${E.esc(code)}" aria-label="העתקת הקוד ${E.esc(code)}"><span dir="ltr">${E.esc(code)}</span><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15V5a2 2 0 0 1 2-2h10"/></svg></button>`;
+            return E.esc(text.slice(0, i)) + btn + E.esc(text.slice(i + code.length));
+        },
+        promoBind() {
+            if (E._promoBound) return;
+            E._promoBound = true;
+            document.addEventListener('click', async ev => {
+                const b = ev.target.closest && ev.target.closest('[data-promo-copy]');
+                if (!b) return;
+                const code = b.dataset.promoCopy;
+                let ok = false;
+                try { await navigator.clipboard.writeText(code); ok = true; } catch (e) {
+                    try { const t = document.createElement('textarea'); t.value = code; t.setAttribute('readonly', ''); t.style.position = 'fixed'; t.style.opacity = '0'; document.body.appendChild(t); t.select(); ok = document.execCommand('copy'); t.remove(); } catch (e2) { /* ignore */ }
+                }
+                try { sessionStorage.setItem('ely_coupon', code); } catch (e) { /* ignore */ }
+                E.toast(ok ? `הקוד ${E.esc(code)} הועתק, והוא ייכנס לבד בקופה` : `הקוד ${E.esc(code)} ייכנס לבד בקופה`);
+            });
+        },
         // ---------- כותרת ותחתית ----------
         renderChrome(active) {
             const c = E.content, s = E.settings;
@@ -291,7 +314,8 @@
                         </div>
                     </div>
                 </header>
-                ${E.promoOn(c) ? `<div class="announce-promo">${E.esc(c.promo)}</div>` : ''}`);
+                ${E.promoOn(c) ? `<div class="announce-promo">${E.promoHtml(c)}</div>` : ''}`);
+            E.promoBind();
             const pol = (E.policies || []).map(p => `<li><a href="page?p=${E.esc(p.slug)}">${E.esc(p.title)}</a></li>`).join('');
             E.html(E.$('#site-footer'), `
                 <footer class="site-footer">
