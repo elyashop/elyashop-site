@@ -211,10 +211,10 @@
                 if (!r.shipmentId || !(r.rates || []).length) return renderForm(card, o, f, 'Shipper לא החזיר מחירים לכתובת הזאת. כדאי לבדוק שהעיר והרחוב כתובים נכון.');
                 f.q = r;
                 f.rate = (r.rates.find(isPost) || r.rates[0]).id;
-                f.days = {}; f.date = f.from = f.till = ''; f.instr = f.instr ?? 'חבילה מוכנה לאיסוף';
+                f.days = {}; f.join = null; f.picks = null; f.date = f.from = f.till = ''; f.instr = f.instr ?? 'חבילה מוכנה לאיסוף';
                 if (r.slots) f.days[r.slots.rateId] = r.slots;
                 renderRates(card, o, f);
-                loadSlots(card, o, f);
+                loadSlots(card, o, f); loadPicks(card, o, f);
             } catch (e) {
                 renderForm(card, o, f, e.message);
                 if (e.data?.needsFrom) card.querySelector('.shipper-box').insertAdjacentHTML('beforeend', '<p class="small"><a href="#settings">לפתוח את ההגדרות</a></p>');
@@ -231,14 +231,41 @@
         f.days[rate] = r;
         if (f.rate === rate && card.querySelector('[data-shipper-book]')) { readRates(card, f); renderRates(card, o, f); }
     }
+    // איסופים שכבר נקבעו: אפשר למסור לאותו שליח עוד חבילה בלי תוספת. לפי שירות הלקוחות של Shipper (29.12.2026):
+    // מזמינים את המשלוח הנוסף כרגיל, ומוסרים אותו לשליח שמגיע ממילא.
+    async function openPickups() {
+        const { data, error } = await A().db.functions.invoke('shipper-pickups', { body: {} });
+        if (error || !data || data.ok === false) throw new Error((data && data.error) || 'לא הצלחתי לבדוק את האיסופים הקיימים');
+        return data.pickups || [];
+    }
+    async function loadPicks(card, o, f) {
+        const q = f.q; let list = []; try { list = await openPickups(); } catch { return; /* בלי זה הטופס עובד כרגיל */ }
+        if (f.q !== q || !list.length) return;
+        f.picks = list;
+        if (card.querySelector('[data-shipper-book]')) { readRates(card, f); renderRates(card, o, f); }
+    }
+    const IL = 'Asia/Jerusalem';
+    const pickDate = x => new Date(x.from).toLocaleDateString('en-CA', { timeZone: IL });
+    const hm = d => new Date(d).toLocaleTimeString('en-GB', { timeZone: IL, hour: '2-digit', minute: '2-digit' });
+    const pickText = x => `${dayName(pickDate(x))}, ${hm(x.from)}–${hm(x.to)}`;
+    const picksFor = f => { const c = chosen(f).carrier, seen = new Set(); return (f.picks || []).filter(x => x.carrier === c && +new Date(x.to) > Date.now() && !seen.has(x.from) && seen.add(x.from)); };
+    // Shipper דורש מועד איסוף לכל משלוח: לוקחים את הראשון שפנוי מיום האיסוף הקיים והלאה
+    const formalSlot = (f, x) => { const s = f.days[f.rate], d = s && s.days && s.days.find(d => d.date >= pickDate(x)); return d ? { date: d.date, ...d.slots[0] } : null; };
+    function joinHtml(f) {
+        const list = picksFor(f).filter(x => formalSlot(f, x)); if (!list.length) return '';
+        return `<div class="shp-join"><b class="small">🤝 כבר נקבע אליך שליח של אותה חברה. למסור לו גם את החבילה הזאת?</b>
+            <div class="shp-pick">${list.map(x => `<button type="button" class="btn small${f.join && f.join.from === x.from ? ' primary' : ''}" data-shipper-join="${e2(x.from)}" aria-pressed="${!!f.join && f.join.from === x.from}">${e2(pickText(x))}${x.name ? ` · עם החבילה של ${e2(x.name)}` : ''}</button>`).join('')}</div>
+            ${f.join ? `<p class="small">משלמים רק על המשלוח, בלי תוספת על הצירוף. ב-Shipper יירשם גם מועד איסוף משלו (${e2(dayName(f.date))}, ${e2(f.from)}–${e2(f.till)}), כי הם דורשים מועד לכל משלוח. <button type="button" class="link" data-shipper-join="">לקבוע איסוף נפרד</button></p>` : ''}</div>`;
+    }
     const dayName = d => new Date(d + 'T12:00:00Z').toLocaleDateString('he-IL', { weekday: 'long', day: 'numeric', month: 'numeric', timeZone: 'UTC' });
     function slotsHtml(f) {
         const s = f.days[f.rate];
         if (!s) return '<p class="small muted">בודק ב-Shipper אילו ימים ושעות פנויים לאיסוף…</p>';
         if (s.ok === false) return `<p class="small shp-err">לא הצלחתי לקבל את זמני האיסוף: ${e2(s.error)}</p><button type="button" class="btn small" data-shipper-slots>לנסות שוב</button>`;
         if (!s.days.length) return '<p class="small shp-warn">אין כרגע זמני איסוף פנויים אצל החברה הזאת. אפשר לבחור חברה אחרת, או לבדוק באתר של Shipper.</p>';
-        const day = s.days.find(d => d.date === f.date);
-        return `<p class="small"><b>מתי לאסוף ממך?</b> <span class="muted">אלה הזמנים ש-Shipper מציעים לחברה הזאת.</span></p>
+        const day = s.days.find(d => d.date === f.date), join = joinHtml(f);
+        if (f.join) return join;
+        return `${join}<p class="small"><b>מתי לאסוף ממך?</b> <span class="muted">אלה הזמנים ש-Shipper מציעים לחברה הזאת.</span></p>
             <div class="shp-pick">${s.days.slice(0, 10).map(d => `<button type="button" class="btn small${d.date === f.date ? ' primary' : ''}" data-shipper-day="${e2(d.date)}" aria-pressed="${d.date === f.date}">${e2(dayName(d.date))}</button>`).join('')}</div>
             ${day ? `<p class="small"><b>באיזו שעה?</b></p><div class="shp-pick">${day.slots.map(t => `<button type="button" class="btn small${t.from === f.from && t.to === f.till ? ' primary' : ''}" data-shipper-time="${e2(t.from)}|${e2(t.to)}" aria-pressed="${t.from === f.from && t.to === f.till}"><span dir="ltr">${e2(t.from)}–${e2(t.to)}</span></button>`).join('')}</div>` : ''}`;
     }
@@ -264,11 +291,15 @@
         readRates(card, f);
         const x = chosen(f);
         if (!f.date || !f.from || !f.till) return renderRates(card, o, f, 'צריך לבחור יום ושעות לאיסוף');
-        const day = new Date(f.date + 'T12:00:00Z').toLocaleDateString('he-IL', { weekday: 'long', day: 'numeric', month: 'numeric', timeZone: 'UTC' });
-        if (!confirm(`${again ? `${why || 'להזמנה הזאת כבר יש משלוח.'}\nלהזמין משלוח נוסף?\n\n` : 'להזמין את המשלוח?\n\n'}${o.customer_name}\n${[f.street, f.street2, f.city].filter(Boolean).join(', ')}\n${x.carrier}${x.service ? ' · ' + x.service : ''}\nאיסוף: ${day}, ${f.from}–${f.till}\n\nיחויב עכשיו: ${money(x.amount)} באמצעי התשלום השמור ב-Shipper.`)) return;
+        const day = new Date(f.date + 'T12:00:00Z').toLocaleDateString('he-IL', { weekday: 'long', day: 'numeric', month: 'numeric', timeZone: 'UTC' }), join = f.join;
+        if (!confirm(`${again ? `${why || 'להזמנה הזאת כבר יש משלוח.'}\nלהזמין משלוח נוסף?\n\n` : 'להזמין את המשלוח?\n\n'}${o.customer_name}\n${[f.street, f.street2, f.city].filter(Boolean).join(', ')}\n${x.carrier}${x.service ? ' · ' + x.service : ''}\n${join ? `למסור לשליח שמגיע ב${pickText(join)}` : `איסוף: ${day}, ${f.from}–${f.till}`}\n\nיחויב עכשיו: ${money(x.amount)} באמצעי התשלום השמור ב-Shipper.`)) return;
         let retry = '';
         await A().busy(btn, async () => {
             btn.textContent = 'מזמין… לא לסגור';
+            if (join) { // לפני החיוב: האיסוף הקיים עדיין פתוח?
+                let list; try { list = await openPickups(); } catch (e) { renderRates(card, o, f, `לא הצלחתי לוודא שהאיסוף הקיים עדיין פתוח, אז לא הזמנתי. ${e.message}`); return; }
+                if (!list.some(p => p.from === join.from && p.carrier === join.carrier)) { f.picks = list; f.join = null; f.date = f.from = f.till = ''; renderRates(card, o, f, 'האיסוף הזה כבר לא פתוח. צריך לבחור מועד אחר. כלום לא הוזמן ולא חויב.'); return; }
+            }
             try {
                 const r = await invoke({ action: 'book', orderId: id, shipmentId: f.q.shipmentId, rateId: x.id, amount: x.amount, date: f.date, from: f.from, to: f.till, instructions: f.instr, ...(again ? { again: true } : {}) });
                 forms.delete(id);
@@ -281,9 +312,19 @@
                         if (n) n.value = o.tracking_number; if (u) u.value = o.tracking_url || '';
                     }
                 }
+                let noteBad = false;
+                if (join) {
+                    const line = `🤝 למסור לשליח שמגיע ב${pickText(join)}${join.name ? ` (עם החבילה של ${join.name})` : ''}`;
+                    try {
+                        const c = await A().db.from('orders').select('admin_notes').eq('id', id).maybeSingle(); if (c.error) throw c.error;
+                        const all = [c.data?.admin_notes, line].filter(Boolean).join('\n'), u = await A().db.from('orders').update({ admin_notes: all }).eq('id', id); if (u.error) throw u.error;
+                        o.admin_notes = all; const nt = card.querySelector('[data-notes]'); if (nt) nt.value = all;
+                    } catch { noteBad = true; }
+                }
                 show(card, `
                     <div class="shp-head">✅ המשלוח הוזמן · ${e2(money(r.amount))}</div>
-                    <div class="small">${e2(r.carrier)} · איסוף ${e2(day)}, ${e2(f.from)}–${e2(f.till)}${r.pickup ? ` · ${e2(PICKUP[r.pickup] || r.pickup)}` : ''}</div>
+                    <div class="small">${e2(r.carrier)}${join ? '' : ` · איסוף ${e2(day)}, ${e2(f.from)}–${e2(f.till)}`}${!join && r.pickup ? ` · ${e2(PICKUP[r.pickup] || r.pickup)}` : ''}</div>
+                    ${join ? `<p class="shp-join small"><b>🤝 להדפיס את התווית, להדביק על החבילה ולמסור לשליח שמגיע ב${e2(pickText(join))}.</b>${noteBad ? '<br>⚠️ זה לא נשמר בהערות ההזמנה, כדאי לרשום.' : ''}</p>` : ''}
                     <div class="small">${r.tracking_number ? `מספר מעקב <b dir="ltr">${e2(r.tracking_number)}</b>` : 'מספר המעקב עוד לא התקבל. לוחצים על "מעקב" בעוד כמה דקות.'}</div>
                     ${r.saved ? '' : '<p class="small shp-warn">⚠️ המשלוח הוזמן, אבל הפרטים לא נשמרו בהזמנה. לא להזמין שוב.</p>'}
                     <div class="order-actions">${labelBtn(r.label)}</div>`);
@@ -292,7 +333,7 @@
                 if (d && d.already && !again) { retry = e.message; return; }
                 // אין תשובה ברורה (גם כשהחיבור נפל באמצע): לא מציעים לנסות שוב
                 if (!d || d.unknown) { forms.delete(id); show(card, `<p class="small shp-err"><b>${e2(d ? e.message : 'החיבור נפל באמצע, ולא ברור אם המשלוח הוזמן. לא לנסות שוב: קודם לבדוק באתר של Shipper.')}</b></p><div class="order-actions">${outLink}</div>`); return; }
-                if (d.slots) { f.days[f.rate] = d.slots; f.date = f.from = f.till = ''; }
+                if (d.slots) { f.days[f.rate] = d.slots; f.join = null; f.date = f.from = f.till = ''; }
                 renderRates(card, o, f, e.message);
             }
         });
@@ -333,11 +374,15 @@
         if (ep) { const { card, id, o } = orderOf(ep), f = forms.get(id); readForm(card, f); f.editPack = true; renderForm(card, o, f); return; }
         const fm = e.target.closest('[data-shipper-form]'); if (fm) { e.preventDefault(); openForm(fm); return; }
         const bk = e.target.closest('[data-shipper-book]'); if (bk) { e.preventDefault(); book(bk); return; }
-        const dy = e.target.closest('[data-shipper-day],[data-shipper-time],[data-shipper-slots]');
+        const dy = e.target.closest('[data-shipper-day],[data-shipper-time],[data-shipper-slots],[data-shipper-join]');
         if (dy) {
             const { card, id, o } = orderOf(dy), f = forms.get(id); if (!f || !f.q) return;
             readRates(card, f);
-            if (dy.dataset.shipperDay) { f.date = dy.dataset.shipperDay; const t = f.days[f.rate].days.find(d => d.date === f.date).slots; [f.from, f.till] = t.length === 1 ? [t[0].from, t[0].to] : ['', '']; }
+            if ('shipperJoin' in dy.dataset) {
+                f.join = picksFor(f).find(x => x.from === dy.dataset.shipperJoin) || null;
+                const t = f.join && formalSlot(f, f.join); if (!t) f.join = null;
+                [f.date, f.from, f.till] = t ? [t.date, t.from, t.to] : ['', '', ''];
+            } else if (dy.dataset.shipperDay) { f.date = dy.dataset.shipperDay; const t = f.days[f.rate].days.find(d => d.date === f.date).slots; [f.from, f.till] = t.length === 1 ? [t[0].from, t[0].to] : ['', '']; }
             else if (dy.dataset.shipperTime) [f.from, f.till] = dy.dataset.shipperTime.split('|');
             else { loadSlots(card, o, f, true); return; }
             renderRates(card, o, f); return;
@@ -361,7 +406,7 @@
     document.addEventListener('change', e => {
         const i = e.target.closest('.shipper-box [data-shp="rate"]'); if (!i) return;
         const { card, id, o } = orderOf(i), f = forms.get(id); if (!f || !f.q) return;
-        readRates(card, f); f.rate = i.value; f.date = f.from = f.till = ''; // לכל חברה זמנים אחרים
+        readRates(card, f); f.rate = i.value; f.join = null; f.date = f.from = f.till = ''; // לכל חברה זמנים אחרים
         renderRates(card, o, f); loadSlots(card, o, f);
     });
 

@@ -558,3 +558,5 @@ a.todo-item { color: inherit; text-decoration: none; }
 .delay-box{margin-top:.6rem;padding:.7rem .8rem;border:1px solid #E7C98A;border-radius:10px;background:#FFF9EC;display:grid;gap:.5rem}
 .delay-box textarea{width:100%;box-sizing:border-box}
 .delay-box input[type=date]{width:auto}
+.shp-join{margin:.4rem 0;padding:.6rem .7rem;border:1px solid #9CC7AE;border-radius:10px;background:#F1F8F4}
+.shp-join .btn{white-space:normal;text-align:right}
