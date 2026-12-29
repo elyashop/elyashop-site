@@ -298,6 +298,7 @@
     }
     // ---------- תשלום ----------
     const PAY_VIA = { bit: 'ביט', paybox: 'פייבוקס', transfer: 'העברה בנקאית', cash: 'מזומן', card_phone: 'אשראי בטלפון' };
+    const ownRec = () => window.ELYA_OWN_RECEIPTS(state.settings);
     function payPill(o) {
         if (o.payment_status === 'paid') {
             const via = o.payment_method === 'card' ? 'אשראי באתר' : (PAY_VIA[(o.payment_info || {}).via] || 'שולם');
@@ -310,7 +311,7 @@
     function payRow(o) {
         if (o.payment_status === 'paid') {
             const i = o.payment_info || {};
-            return `<div class="small">שולם ${esc(fmtDate(o.paid_at))}${o.payment_id ? ` · מזהה תשלום ב-SUMIT: ${esc(o.payment_id)}` : ''}${i.last4 ? ` · כרטיס ${esc(i.last4)}` : ''}${o.payment_method === 'card' ? ' · הקבלה הופקה אוטומטית ב-SUMIT' : ''}${i.document_number ? ` · קבלה ${esc(i.document_number)}` : ''}${i.receipt_url ? ` · <a href="${esc(i.receipt_url)}" target="_blank" rel="noopener">צפייה בקבלה</a>` : ''}${i.silent ? ' · סומן ידנית, בלי SUMIT' : i.no_receipt ? ' · <b style="color:#c53030">בלי קבלה – להפיק ב-SUMIT</b>' : ''}</div>`;
+            return `<div class="small">שולם ${esc(fmtDate(o.paid_at))}${o.payment_id ? ` · מזהה תשלום ב-SUMIT: ${esc(o.payment_id)}` : ''}${i.last4 ? ` · כרטיס ${esc(i.last4)}` : ''}${o.payment_method === 'card' && !i.own_receipt && !i.no_receipt ? ' · הקבלה הופקה אוטומטית ב-SUMIT' : ''}${i.document_number ? ` · קבלה ${esc(i.document_number)}` : ''}${i.own_receipt ? ` · <a href="receipt?n=${esc(i.document_number)}" target="_blank" rel="noopener">צפייה והדפסה</a>` : ''}${i.receipt_url ? ` · <a href="${esc(i.receipt_url)}" target="_blank" rel="noopener">צפייה בקבלה</a>` : ''}${i.silent ? ' · סומן ידנית, בלי SUMIT' : i.no_receipt ? (ownRec() ? ` · <button type="button" class="btn small" data-own-receipt="${esc(i.via)}">🧾 הפקת קבלה</button>` : ' · <b style="color:#c53030">בלי קבלה – להפיק ב-SUMIT</b>') : ''}</div>`;
         }
         if (o.status === 'cancelled') return '';
         return `<div class="order-actions">
@@ -335,7 +336,7 @@
             const url = data && data.url;
             if (error || !url) { toast((data && data.error) || 'לא הצלחנו ליצור קישור לתשלום', true); return; }
             try { await navigator.clipboard.writeText(url); } catch (_) { /* ignore */ }
-            const text = `היי ${String(o.customer_name || '').split(' ')[0]}, זה הקישור לתשלום מאובטח על הזמנה ${o.order_number} ב-Elyashop (${money(o.total)}):\n${url}\nהקישור בתוקף ל-3 ימים. אחרי התשלום הקבלה תישלח אליך.`;
+            const text = `היי ${String(o.customer_name || '').split(' ')[0]}, זה הקישור לתשלום מאובטח על הזמנה ${o.order_number} ב-Elyashop (${money(o.total)}):\n${url}\nהקישור בתוקף ל-3 ימים.${ownRec() ? '' : ' אחרי התשלום הקבלה תישלח אליך.'}`;
             window.open(waLink(o.phone, text), '_blank', 'noopener');
             toast('הקישור הועתק ונפתח בוואטסאפ ללקוח');
         });
@@ -351,7 +352,7 @@
         el.disabled = false;
         if (error || !data || !data.ok) {
             const msg = (data && data.error) || (error && error.message) || 'שגיאה';
-            if (!confirm(`הקבלה לא הופקה ב-SUMIT (${msg}).\nלסמן את ההזמנה כשולמה בלי קבלה? אחר כך תצטרך להפיק קבלה ידנית ב-SUMIT.`)) { el.value = ''; return; }
+            if (!confirm(`הקבלה לא הופקה (${msg}).\nלסמן את ההזמנה כשולמה בלי קבלה? אחר כך תצטרך להפיק אותה ${ownRec() ? 'מתוך ההזמנה' : 'ידנית ב-SUMIT'}.`)) { el.value = ''; return; }
             const patch = { payment_status: 'paid', paid_at: new Date().toISOString(), payment_info: { via, by: 'admin', no_receipt: true },
                 ...(['new', 'confirmed'].includes(o.status) ? { status: 'paid' } : {}) };
             const r = await db.from('orders').update(patch).eq('id', id);
@@ -361,9 +362,23 @@
         if (fresh && fresh[0]) Object.assign(o, fresh[0]);
         renderOrders();
         if (data && data.ok) {
-            toast(`שולם ב${PAY_VIA[via]} · קבלה ${data.document_number || ''} הופקה${o.email ? ' ונשלחה ללקוח במייל' : ''}`);
+            toast(`שולם ב${PAY_VIA[via]} · קבלה ${data.document_number || ''} הופקה${data.own ? '. להדפיס ולצרף לחבילה' : o.email ? ' ונשלחה ללקוח במייל' : ''}`);
             if (data.url) window.open(data.url, '_blank', 'noopener');
         }
+    });
+
+    // ---------- קבלה של החנות להזמנה ששולמה ועוד אין לה קבלה ----------
+    $('#orders-list').addEventListener('click', async e => {
+        const btn = e.target.closest('[data-own-receipt]');
+        if (!btn) return;
+        const o = state.orders.find(x => x.id === Number(btn.closest('.order').dataset.id));
+        await busy(btn, async () => {
+            const { data, error } = await db.functions.invoke('pay', { body: { action: 'receipt', order: o.order_number, via: btn.dataset.ownReceipt } });
+            if (error || !data || !data.ok) { toast((data && data.error) || 'הקבלה לא הופקה', true); return; }
+            toast(`קבלה ${data.document_number} הופקה`);
+            window.open(data.url, '_blank', 'noopener');
+            await loadOrders();
+        });
     });
 
     // ---------- סימון כשולם בלי SUMIT ----------
@@ -585,11 +600,11 @@
             if (error || !data || data.error) { toast((data && data.error) || 'הפעולה נכשלה', true); return; }
             if (mode === 'link') {
                 try { await navigator.clipboard.writeText(data.url); } catch (_) { /* ignore */ }
-                const text = `היי ${customer.name.split(' ')[0]}, זה הקישור לתשלום מאובטח על הזמנה ${data.order} ב-Elyashop (${money(data.total)}):\n${data.url}\nהקישור בתוקף ל-3 ימים. אחרי התשלום הקבלה תישלח אליך.`;
+                const text = `היי ${customer.name.split(' ')[0]}, זה הקישור לתשלום מאובטח על הזמנה ${data.order} ב-Elyashop (${money(data.total)}):\n${data.url}\nהקישור בתוקף ל-3 ימים.${ownRec() ? '' : ' אחרי התשלום הקבלה תישלח אליך.'}`;
                 window.open(waLink(customer.phone, text), '_blank', 'noopener');
                 toast(`נוצרה הזמנה ${data.order}. הקישור הועתק ונפתח בוואטסאפ`);
             } else {
-                toast(`נוצרה הזמנה ${data.order} · קבלה ${data.document_number || ''} הופקה${customer.email ? ' ונשלחה במייל' : ''}`);
+                toast(`נוצרה הזמנה ${data.order} · קבלה ${data.document_number || ''} הופקה${data.own ? '. להדפיס ולמסור ללקוח' : customer.email ? ' ונשלחה במייל' : ''}`);
                 if (data.url) window.open(data.url, '_blank', 'noopener');
             }
             $('#manual-pay').hidden = true;

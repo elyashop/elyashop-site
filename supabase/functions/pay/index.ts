@@ -4,6 +4,7 @@
 // POST { action: "link",   order } (store admin)  -> payment link for an order, to send the customer by WhatsApp
 // POST { action: "receipt", order, via } (admin)   -> SUMIT receipt for a payment received outside the site (Bit, PayBox, cash...)
 // POST { action: "manual", mode, customer, lines, custom, shipping, via } (admin) -> new order from the panel, then a link or a receipt
+// From the day the store's own receipts are switched on (own_receipts_active in the DB), receipts are issued by issue_receipt and not by SUMIT.
 // The amount always comes from the order in the database, never from the browser.
 // Secrets (Supabase > Edge Functions > Secrets): SUMIT_COMPANY_ID, SUMIT_API_KEY. Optional: SUMIT_DOCUMENT_TYPE.
 import { createClient } from "npm:@supabase/supabase-js@2";
@@ -84,7 +85,24 @@ const VIA: Record<string, { label: string; payment: (amount: number) => Record<s
   card_phone: { label: "אשראי בטלפון", payment: (a) => ({ Amount: a, Type: 1, Details_General: {} }) },
 };
 
+async function ownActive() {
+  const { data, error } = await db.rpc("own_receipts_active");
+  if (error) throw new Error("בדיקת הגדרות הקבלות נכשלה: " + error.message);
+  return data === true;
+}
+async function ownReceipt(orderNumber: string, via: string) {
+  const { data, error } = await db.rpc("issue_receipt", { p_order: orderNumber, p_via: via });
+  if (error) throw new Error(error.message);
+  return { ok: true, own: true, order: orderNumber, document_number: data.number, url: `receipt?n=${data.number}` };
+}
+
 async function receipt(orderNumber: string, via: string) {
+  if (await ownActive()) {
+    const paid = await loadOrder(orderNumber);
+    if (!paid) return fail("ההזמנה לא נמצאה", 404);
+    if (via === "sumit" && !paid.payment_id) return fail("לא נמצא תשלום באשראי להזמנה הזו");
+    return json(await ownReceipt(orderNumber, via));
+  }
   const v = VIA[via];
   if (!v) return fail("אמצעי תשלום לא מוכר");
   const o = await loadOrder(orderNumber);
@@ -207,16 +225,21 @@ async function verify(orderNumber: string, paymentId: string) {
     console.log("[pay] not accepted", o.order_number, { valid, amount, ext });
     return json({ paid: false });
   }
+  const own = await ownActive().catch(() => false);
   const info = {
-    via: "sumit", amount, payments: pick(out, "Payments_Count") ?? pick(out, "NumberOfPayments") ?? null,
+    via: "sumit", ...(own ? { no_receipt: true } : {}), amount, payments: pick(out, "Payments_Count") ?? pick(out, "NumberOfPayments") ?? null,
     document_id: pick(out, "DocumentID") ?? null, last4: pick(out, "CreditCard_LastDigits") ?? null,
   };
-  const { error } = await db.from("orders").update({
+  const { data: marked, error } = await db.from("orders").update({
     payment_method: "card", payment_status: "paid", payment_id: paymentId, paid_at: new Date().toISOString(), payment_info: info,
     ...(["new", "confirmed"].includes(o.status) ? { status: "paid" } : {}),
-  }).eq("id", o.id);
+  }).eq("id", o.id).neq("payment_status", "paid").select("id");
   if (error) { console.log("[pay] update failed", error.message); throw new Error("התשלום התקבל אבל לא נשמר. נבדוק ונחזור אליך."); }
-  return json({ paid: true, order: o.order_number, total: o.total });
+  // the payment is already saved; if the receipt fails, the panel shows "no receipt" with a button to issue it
+  if (own && marked?.length) {
+    try { await ownReceipt(o.order_number, "sumit"); } catch (err) { console.log("[pay] own receipt failed", o.order_number, String(err)); }
+  }
+  return json({ paid: true, order: o.order_number, total: o.total, own_receipt: own });
 }
 
 Deno.serve(async (req) => {

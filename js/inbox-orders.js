@@ -9,6 +9,7 @@
     const money = n => '₪' + (Math.round(Number(n || 0) * 100) / 100).toLocaleString('he-IL');
     const fmt = d => new Date(d).toLocaleString('he-IL', { day: 'numeric', month: 'numeric', hour: '2-digit', minute: '2-digit' });
     const STATUS = { new: 'חדשה', confirmed: 'אושרה', paid: 'שולמה', shipped: 'נשלחה', delivered: 'נמסרה', cancelled: 'בוטלה' };
+    const ownRec = () => window.ELYA_OWN_RECEIPTS(O.settings);
     const PAY_VIA = { bit: 'ביט', paybox: 'פייבוקס', transfer: 'העברה בנקאית', cash: 'מזומן', card_phone: 'אשראי בטלפון' };
     const FILTERS = [['new', 'חדשות'], ['confirmed', 'ממתינות לתשלום'], ['paid', 'לשלוח'], ['shipped', 'נשלחו'], ['all', 'הכול']];
     const key9 = p => String(p || '').replace(/\D/g, '').slice(-9);
@@ -246,16 +247,16 @@
         btn.disabled = false;
         const url = data && data.url;
         if (error || !url) { I().toast((data && data.error) || 'לא הצלחנו ליצור קישור לתשלום', true); return; }
-        toChat(o, `היי ${String(o.customer_name || '').split(' ')[0]}, זה הקישור לתשלום מאובטח על הזמנה ${o.order_number} ב-Elyashop (${money(o.total)}):\n${url}\nהקישור בתוקף ל-3 ימים. אחרי התשלום הקבלה תישלח אליך.`);
+        toChat(o, `היי ${String(o.customer_name || '').split(' ')[0]}, זה הקישור לתשלום מאובטח על הזמנה ${o.order_number} ב-Elyashop (${money(o.total)}):\n${url}\nהקישור בתוקף ל-3 ימים.${ownRec() ? '' : ' אחרי התשלום הקבלה תישלח אליך.'}`);
     }
     async function markPaid(o, via, sel) {
-        if (!confirm(`לסמן שהזמנה ${o.order_number} שולמה ב${PAY_VIA[via]}? תופק קבלה ב-SUMIT${o.email ? ' ותישלח ללקוח במייל' : ''}.`)) { sel.value = ''; return; }
+        if (!confirm(`לסמן שהזמנה ${o.order_number} שולמה ב${PAY_VIA[via]}? ${ownRec() ? 'תופק קבלה של החנות, להדפסה' : `תופק קבלה ב-SUMIT${o.email ? ' ותישלח ללקוח במייל' : ''}`}.`)) { sel.value = ''; return; }
         sel.disabled = true;
         const { data, error } = await I().db.functions.invoke('pay', { body: { action: 'receipt', order: o.order_number, via } });
         sel.disabled = false;
         if (error || !data || !data.ok) {
             const msg = (data && data.error) || (error && error.message) || 'שגיאה';
-            if (!confirm(`הקבלה לא הופקה ב-SUMIT (${msg}).\nלסמן כשולמה בלי קבלה? אחר כך צריך להפיק קבלה ידנית ב-SUMIT.`)) { sel.value = ''; return; }
+            if (!confirm(`הקבלה לא הופקה (${msg}).\nלסמן כשולמה בלי קבלה? אחר כך צריך להפיק אותה ${ownRec() ? 'בפאנל הניהול' : 'ידנית ב-SUMIT'}.`)) { sel.value = ''; return; }
             const patch = { payment_status: 'paid', paid_at: new Date().toISOString(), payment_info: { via, by: 'admin', no_receipt: true }, ...(['new', 'confirmed'].includes(o.status) ? { status: 'paid' } : {}) };
             const r = await I().db.from('orders').update(patch).eq('id', o.id);
             if (r.error) { sel.value = ''; I().toast('הסימון נכשל', true); return; }

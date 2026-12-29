@@ -37,7 +37,7 @@
         const r = await E.db.functions.invoke('pay', { body: { action: 'verify', order, payment_id: paymentId } });
         if (r.data && r.data.paid) {
             E.track('payment_confirmed', { transaction_id: order, currency: 'ILS', value: Number(r.data.total) });
-            show('התשלום התקבל, תודה!', `הזמנה <b>${esc(order)}</b> שולמה (${esc(money(r.data.total))}). הקבלה נשלחת אליך, ונעדכן כשההזמנה יוצאת.`,
+            show('התשלום התקבל, תודה!', `הזמנה <b>${esc(order)}</b> שולמה (${esc(money(r.data.total))}). ${r.data.own_receipt ? 'הקבלה תימסר יחד עם ההזמנה' : 'הקבלה נשלחת אליך'}, ונעדכן כשההזמנה יוצאת.`,
                 `<a class="btn btn-primary" href="./">חזרה לחנות</a><a class="btn btn-ghost" href="track?o=${encodeURIComponent(order)}">מעקב אחרי ההזמנה</a>`, true);
             return;
         }
