@@ -61,12 +61,6 @@
     const e2 = s => A().esc(s ?? '');
     const isPost = r => /דואר|israel\s*post/i.test(`${r.carrier} ${r.service}`);
     const outLink = `<a class="btn small" href="${SITE}" target="_blank" rel="noopener" data-shipper-open title="מעתיק את פרטי הלקוח ופותח את Shipper">האתר של Shipper ↗</a>`;
-    // יום העסקים הבא בישראל (בלי שישי ושבת)
-    function nextDay() {
-        const d = new Date(new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Jerusalem' }) + 'T12:00:00Z');
-        do d.setUTCDate(d.getUTCDate() + 1); while (d.getUTCDay() > 4);
-        return d.toISOString().slice(0, 10);
-    }
     function openForm(btn) {
         const { card, id, o } = orderOf(btn);
         if (!o) return;
@@ -217,14 +211,36 @@
                 if (!r.shipmentId || !(r.rates || []).length) return renderForm(card, o, f, 'Shipper לא החזיר מחירים לכתובת הזאת. כדאי לבדוק שהעיר והרחוב כתובים נכון.');
                 f.q = r;
                 f.rate = (r.rates.find(isPost) || r.rates[0]).id;
-                f.date = f.date || nextDay();
-                f.from = f.from || r.pickup.from; f.till = f.till || r.pickup.to; f.instr = f.instr ?? r.pickup.instructions;
+                f.days = {}; f.date = f.from = f.till = ''; f.instr = f.instr ?? 'חבילה מוכנה לאיסוף';
+                if (r.slots) f.days[r.slots.rateId] = r.slots;
                 renderRates(card, o, f);
+                loadSlots(card, o, f);
             } catch (e) {
                 renderForm(card, o, f, e.message);
                 if (e.data?.needsFrom) card.querySelector('.shipper-box').insertAdjacentHTML('beforeend', '<p class="small"><a href="#settings">לפתוח את ההגדרות</a></p>');
             }
         });
+    }
+    // ימי ושעות האיסוף הפנויים אצל החברה שנבחרה, מלוח האיסוף של Shipper
+    async function loadSlots(card, o, f, again) {
+        const rate = f.rate, q = f.q;
+        if (f.days[rate] && !again) return;
+        f.days[rate] = null; renderRates(card, o, f);
+        let r; try { r = await invoke({ action: 'slots', shipmentId: q.shipmentId, rateId: rate }); } catch (e) { r = { ok: false, error: e.message }; }
+        if (f.q !== q) return;
+        f.days[rate] = r;
+        if (f.rate === rate && card.querySelector('[data-shipper-book]')) { readRates(card, f); renderRates(card, o, f); }
+    }
+    const dayName = d => new Date(d + 'T12:00:00Z').toLocaleDateString('he-IL', { weekday: 'long', day: 'numeric', month: 'numeric', timeZone: 'UTC' });
+    function slotsHtml(f) {
+        const s = f.days[f.rate];
+        if (!s) return '<p class="small muted">בודק ב-Shipper אילו ימים ושעות פנויים לאיסוף…</p>';
+        if (s.ok === false) return `<p class="small shp-err">לא הצלחתי לקבל את זמני האיסוף: ${e2(s.error)}</p><button type="button" class="btn small" data-shipper-slots>לנסות שוב</button>`;
+        if (!s.days.length) return '<p class="small shp-warn">אין כרגע זמני איסוף פנויים אצל החברה הזאת. אפשר לבחור חברה אחרת, או לבדוק באתר של Shipper.</p>';
+        const day = s.days.find(d => d.date === f.date);
+        return `<p class="small"><b>מתי לאסוף ממך?</b> <span class="muted">אלה הזמנים ש-Shipper מציעים לחברה הזאת.</span></p>
+            <div class="shp-pick">${s.days.slice(0, 10).map(d => `<button type="button" class="btn small${d.date === f.date ? ' primary' : ''}" data-shipper-day="${e2(d.date)}" aria-pressed="${d.date === f.date}">${e2(dayName(d.date))}</button>`).join('')}</div>
+            ${day ? `<p class="small"><b>באיזו שעה?</b></p><div class="shp-pick">${day.slots.map(t => `<button type="button" class="btn small${t.from === f.from && t.to === f.till ? ' primary' : ''}" data-shipper-time="${e2(t.from)}|${e2(t.to)}" aria-pressed="${t.from === f.from && t.to === f.till}"><span dir="ltr">${e2(t.from)}–${e2(t.to)}</span></button>`).join('')}</div>` : ''}`;
     }
     const chosen = f => f.q.rates.find(r => r.id === f.rate);
     function renderRates(card, o, f, msg) {
@@ -234,15 +250,11 @@
             <div class="shp-head">${e2([f.street, f.street2, f.city].filter(Boolean).join(', '))}</div>
             ${r.street2Kept ? '' : '<p class="small shp-warn">⚠️ Shipper לא החזיר את פרטי הדירה, אז ייתכן שהם לא יופיעו על החבילה. כדאי להזמין את המשלוח הזה באתר שלהם.</p>'}
             <div class="shp-rates2">${list.map(x => `<label><input type="radio" name="shp-rate-${o.id}" data-shp="rate" value="${e2(x.id)}" ${x.id === f.rate ? 'checked' : ''}> <b>${e2(money(x.amount))}</b> · ${e2(x.carrier)}${x.service ? ' · ' + e2(x.service) : ''}${x.days ? ` · ${Number(x.days) === 1 ? 'יום אחד' : e2(x.days) + ' ימים'}` : ''}</label>`).join('')}</div>
-            <div class="shp-form">
-                <label>יום האיסוף<input type="date" data-shp="date" value="${e2(f.date)}"></label>
-                <label>משעה<input type="time" data-shp="from" value="${e2(f.from)}"></label>
-                <label>עד שעה<input type="time" data-shp="till" value="${e2(f.till)}"></label>
-                <label>הערה לשליח<input data-shp="instr" maxlength="80" value="${e2(f.instr)}"></label>
-            </div>
-            <p class="small muted">${r.pickup.known ? 'השעות לפי המשלוח האחרון שהזמנת.' : 'לא מצאתי משלוח קודם, אז כדאי לבדוק שהשעות מתאימות.'} ${Number(o.shipping) > 0 ? `הלקוח שילם ${e2(money(o.shipping))} על המשלוח.` : 'המשלוח היה חינם ללקוח.'}</p>
+            ${slotsHtml(f)}
+            <div class="shp-form"><label>הערה לשליח<input data-shp="instr" maxlength="80" value="${e2(f.instr)}"></label></div>
+            <p class="small muted">${Number(o.shipping) > 0 ? `הלקוח שילם ${e2(money(o.shipping))} על המשלוח.` : 'המשלוח היה חינם ללקוח.'}</p>
             ${msg ? `<p class="small shp-err">${e2(msg)}</p>` : ''}
-            <div class="order-actions"><button type="button" class="btn small primary" data-shipper-book>להזמין ולחייב ${e2(money(chosen(f).amount))}</button><button type="button" class="btn small" data-shipper-form>חזרה לכתובת</button><button type="button" class="btn small" data-shipper-close>סגירה</button></div>`);
+            <div class="order-actions"><button type="button" class="btn small primary" data-shipper-book ${f.from ? '' : 'disabled'}>${f.from ? `להזמין ולחייב ${e2(money(chosen(f).amount))}` : 'קודם לבחור זמן איסוף'}</button><button type="button" class="btn small" data-shipper-form>חזרה לכתובת</button><button type="button" class="btn small" data-shipper-close>סגירה</button></div>`);
     }
     const readRates = (card, f) => card.querySelectorAll('.shipper-box [data-shp]').forEach(i => { if (i.type !== 'radio') f[i.dataset.shp] = i.value.trim(); else if (i.checked) f.rate = i.value; });
 
@@ -280,6 +292,7 @@
                 if (d && d.already && !again) { retry = e.message; return; }
                 // אין תשובה ברורה (גם כשהחיבור נפל באמצע): לא מציעים לנסות שוב
                 if (!d || d.unknown) { forms.delete(id); show(card, `<p class="small shp-err"><b>${e2(d ? e.message : 'החיבור נפל באמצע, ולא ברור אם המשלוח הוזמן. לא לנסות שוב: קודם לבדוק באתר של Shipper.')}</b></p><div class="order-actions">${outLink}</div>`); return; }
+                if (d.slots) { f.days[f.rate] = d.slots; f.date = f.from = f.till = ''; }
                 renderRates(card, o, f, e.message);
             }
         });
@@ -320,6 +333,15 @@
         if (ep) { const { card, id, o } = orderOf(ep), f = forms.get(id); readForm(card, f); f.editPack = true; renderForm(card, o, f); return; }
         const fm = e.target.closest('[data-shipper-form]'); if (fm) { e.preventDefault(); openForm(fm); return; }
         const bk = e.target.closest('[data-shipper-book]'); if (bk) { e.preventDefault(); book(bk); return; }
+        const dy = e.target.closest('[data-shipper-day],[data-shipper-time],[data-shipper-slots]');
+        if (dy) {
+            const { card, id, o } = orderOf(dy), f = forms.get(id); if (!f || !f.q) return;
+            readRates(card, f);
+            if (dy.dataset.shipperDay) { f.date = dy.dataset.shipperDay; const t = f.days[f.rate].days.find(d => d.date === f.date).slots; [f.from, f.till] = t.length === 1 ? [t[0].from, t[0].to] : ['', '']; }
+            else if (dy.dataset.shipperTime) [f.from, f.till] = dy.dataset.shipperTime.split('|');
+            else { loadSlots(card, o, f, true); return; }
+            renderRates(card, o, f); return;
+        }
         const cl = e.target.closest('[data-shipper-close]'); if (cl) { const b = cl.closest('.shipper-box'); b.hidden = true; b.innerHTML = ''; return; }
         const t = e.target.closest('[data-shipper-track]'); if (t) { e.preventDefault(); track(t); return; }
         const op = e.target.closest('[data-shipper-open]');
@@ -338,13 +360,13 @@
     // בחירת חברת משלוחים אחרת מעדכנת את הסכום בכפתור
     document.addEventListener('change', e => {
         const i = e.target.closest('.shipper-box [data-shp="rate"]'); if (!i) return;
-        const { card, id } = orderOf(i), f = forms.get(id); if (!f || !f.q) return;
-        f.rate = i.value;
-        const b = card.querySelector('[data-shipper-book]'); if (b) b.textContent = `להזמין ולחייב ${money(chosen(f).amount)}`;
+        const { card, id, o } = orderOf(i), f = forms.get(id); if (!f || !f.q) return;
+        readRates(card, f); f.rate = i.value; f.date = f.from = f.till = ''; // לכל חברה זמנים אחרים
+        renderRates(card, o, f); loadSlots(card, o, f);
     });
 
     // ---------- הגדרות: כתובת האיסוף וגודל החבילה (רק למנהל, לא מוצג באתר) ----------
-    const F = ['city', 'street', 'length', 'width', 'height', 'weight', 'pad', 'tare'];
+    const F = ['city', 'street', 'senderPhone', 'length', 'width', 'height', 'weight', 'pad', 'tare'];
     async function loadSettings() {
         const host = document.getElementById('shipper-settings');
         if (!host || !A()) return;
@@ -366,6 +388,7 @@
         ['length', 'width', 'height', 'weight'].forEach(k => { val[k] = Number(val[k]) > 0 ? Number(val[k]) : ''; });
         ['pad', 'tare'].forEach(k => { val[k] = val[k] !== '' && Number(val[k]) >= 0 ? Number(val[k]) : ''; }); // כאן גם 0 הוא תשובה
         if (val.street && !/\d/.test(val.street)) { A().toast('ברחוב צריך גם מספר בית, למשל: הרצל 12', true); return; }
+        if (val.senderPhone && !/^(\+?972|0)5\d{8}$/.test(val.senderPhone.replace(/[\s-]/g, ''))) { A().toast('צריך מספר נייד שמתחיל ב-05', true); return; }
         A().busy(e.target, async () => {
             const { error } = await A().db.from('site_config').upsert({ key: 'shipper', value: val, updated_at: new Date().toISOString() });
             if (error) return A().fail(error, 'שמירת פרטי Shipper');

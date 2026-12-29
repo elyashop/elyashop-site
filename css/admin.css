@@ -553,3 +553,5 @@ a.todo-item { color: inherit; text-decoration: none; }
 .supply{margin-top:.4rem}
 .supply.need b,.supply.need{color:#c53030}
 .supply.coming{color:#2B6CB0}
+
+.shp-pick{display:flex;flex-wrap:wrap;gap:6px;margin:4px 0 8px}

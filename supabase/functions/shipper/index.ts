@@ -6,9 +6,11 @@
 //      With job (a new uuid) it answers { ok, pending } at once, works in the background and writes the answer to shipper_quotes,
 //      because the carriers can take long and a phone drops a long request.
 //      Shipper keeps the request as a draft shipment in the account; nothing is booked or paid.
+// POST { action: "slots", shipmentId, rateId } -> { ok, rateId, days: [{ date, real, slots: [{ from, to }] }] } : the pickup days and hours
+//      that are really open for this carrier (Shipper's pickup calendar). Nothing is booked.
 // POST { action: "book", orderId, shipmentId, rateId, amount, date, from, to, instructions, again? }
 //   -> { ok, booked, ... } : books the chosen rate with a pickup and charges. The price is read again from Shipper and must equal
-//      "amount". One booking per shipment (table shipper_bookings); a second parcel for the same order needs again: true.
+//      "amount", and the pickup window must still be open in the calendar. One booking per shipment (table shipper_bookings); a second parcel for the same order needs again: true.
 //      When the answer is unclear (timeout, server error) it is never sent again: { ok: false, unknown: true }.
 // POST { action: "track", orderId }    -> { ok, found, carrier, tracking_number, tracking_url, status, events: [...] }
 //      finds the shipment booked on Shipper's site for this order (by its tracking number, or by the customer's phone),
@@ -31,11 +33,12 @@ Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: cors });
   if (req.method !== "POST") return json({ error: "method not allowed" }, 405);
   const auth = req.headers.get("Authorization") ?? "";
-  // The database (x-push-key) may only ask for a price, to check that Shipper answers. It can never book.
+  // The database (x-push-key) may only ask for a price or for pickup times, to check that Shipper answers. It can never book.
   const key = req.headers.get("x-push-key");
   if (key) {
     if (key !== (await admin.rpc("_push_secret", { p_name: "push_key" })).data) return json({ error: "forbidden" }, 403);
     const b = await req.json().catch(() => ({}));
+    if (b.action === "slots") return json(await slots(env("SHIPPER_TOKEN"), b.shipmentId, b.rateId).catch((e) => ({ ok: false, error: String(e?.message ?? e) })));
     if (b.action !== "quote") return json({ error: "forbidden" }, 403);
     return json(await startQuote(env("SHIPPER_TOKEN"), await config(), b));
   }
@@ -55,6 +58,7 @@ Deno.serve(async (req) => {
     if (!token) return json({ ok: false, setup: true, error: "Shipper עוד לא מחובר: צריך ליצור אפליקציה באתר של Shipper ולשים את המפתח ב-Supabase בשם SHIPPER_TOKEN." });
     if (body.action === "quote" && body.job) return json(await startQuote(token, cfg, body));
     if (body.action === "quote") return json(await quote(token, cfg, body.orderId, body.box, body.to));
+    if (body.action === "slots") return json(await slots(token, body.shipmentId, body.rateId));
     if (body.action === "book") return json(await book(token, body));
     if (body.action === "track") return json(await track(token, body.orderId));
     return json({ error: "unknown action" }, 400);
@@ -76,10 +80,10 @@ async function order(id: unknown) {
   return data as Record<string, any>;
 }
 
-// GET, POST /shipments (a price request) and, only from book(), POST /transactions (books and charges).
+// GET, POST /shipments (a price request), POST chosen-rate (which carrier the pickup calendar is for) and, only from book(), POST /transactions (books and charges).
 async function call(method: "GET" | "POST", path: string, token: string, body?: unknown, charge = false) {
-  if (method !== "GET" && path !== "/shipments" && !(charge && path === "/transactions")) throw new Error("blocked");
-  const t0 = Date.now(), slow = method === "POST" && !charge;
+  if (method !== "GET" && path !== "/shipments" && !/^\/shipments\/[\w-]+\/chosen-rate$/.test(path) && !(charge && path === "/transactions")) throw new Error("blocked");
+  const t0 = Date.now(), slow = method === "POST" && path === "/shipments";
   const res = await fetch(API + path, {
     method,
     headers: { Authorization: `Bearer ${token}`, Accept: "application/json", ...(body ? { "Content-Type": "application/json" } : {}) },
@@ -97,6 +101,7 @@ async function call(method: "GET" | "POST", path: string, token: string, body?: 
     const det = j?.error?.details && typeof j.error.details === "object" ? Object.values(j.error.details).flat().join(" · ") : "";
     const raw = errs || det || j?.error?.message || j?.message || (typeof j?.error === "string" ? j.error : "") || JSON.stringify(j).slice(0, 400);
     console.log("[shipper]", method, path.split("?")[0], res.status, JSON.stringify(j).slice(0, 800));
+    if (/mobile number/i.test(raw)) throw Object.assign(new Error("דואר ישראל דורש מספר נייד (05). צריך לבדוק את הנייד שלך בהגדרות של Shipper ואת הטלפון של הלקוח בהזמנה."), { status: res.status, body: j });
     throw Object.assign(new Error(`Shipper ${res.status}: ${raw}`), { status: res.status, body: j });
   }
   return j?.data ?? j;
@@ -150,7 +155,6 @@ async function quote(token: string, cfg: Record<string, any>, orderId: unknown, 
     customs_declaration: { currency: "ILS", items: [{ description: "Smart home products", quantity: Math.max(1, qty), item_weight: weight, item_value: Math.max(1, Number(o.items_total) || 1), origin_country_code: "IL" }] },
     unit_of_measurement: "metric", parcels_type: "COMMODITY", currency: "ILS", has_insurance: false,
   };
-  const pickup = lastPickup(token); // read while the carriers are asked for prices
   let s: any;
   try { s = await call("POST", "/shipments", token, req); }
   catch (e) {
@@ -164,16 +168,21 @@ async function quote(token: string, cfg: Record<string, any>, orderId: unknown, 
     carrier: r?.provider?.name ?? "", service: r?.service_level?.name ?? "", amount: Number(r?.amount), currency: r?.currency ?? "ILS",
     days: r?.estimated_days ?? null, date: r?.estimated_date ?? null, tags: r?.tags ?? [],
   })).filter((r: any) => Number.isFinite(r.amount)).sort((a: any, b: any) => a.amount - b.amount);
-  const at = s?.address_to ?? {};
+  const at = s?.address_to ?? {}, shipmentId = String(s?.object_id ?? "");
+  // The pickup times of the carrier that the form starts with, so they are already there when the prices show.
+  const first = rates.find((r: any) => /דואר|israel\s*post/i.test(`${r.carrier} ${r.service}`)) ?? rates[0];
+  const open = first ? await slots(token, shipmentId, first.id).catch((e) => ({ ok: false, rateId: first.id, error: String(e?.message ?? e) })) : null;
   return {
-    ok: true, shipmentId: String(s?.object_id ?? ""), rates, box: { weight, length, width, height },
+    ok: true, shipmentId, rates, box: { weight, length, width, height },
     to: { city: at.city_name ?? city, street: at.street_1 ?? street, street2 },
     // Shipper keeps the apartment only if it comes back in the answer. The admin shows a warning when it does not.
     street2Kept: !street2 || [at.street_1, at.street_2, at.street_3].some((x: unknown) => String(x ?? "").includes(street2)),
-    pickup: await pickup,
+    slots: open,
   };
 }
 
+// Shipper takes only this exact form: 2026-12-31T09:00:00+00:00 (no milliseconds, no Z).
+const stamp = (d: Date) => d.toISOString().slice(0, 19) + "+00:00";
 const JLM = "Asia/Jerusalem";
 const hhmm = (d: Date) => new Intl.DateTimeFormat("en-GB", { timeZone: JLM, hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).format(d);
 const ymd = (d: Date) => new Intl.DateTimeFormat("en-CA", { timeZone: JLM }).format(d);
@@ -186,20 +195,18 @@ function jlm(date: string, time: string): Date | null {
   }
   return null;
 }
-const txTime = (sh: any) => Math.max(0, ...(sh?.transactions ?? []).map((t: any) => +new Date(t?.object_created ?? 0) || 0));
 
-// The pickup hours of the last parcel that was booked, so the form starts from hours that already worked.
-async function lastPickup(token: string) {
-  const def = { from: "09:00", to: "17:00", instructions: "חבילה מוכנה לאיסוף", known: false };
-  try {
-    const list = await call("GET", "/shipments?per_page=20&filter=paid", token);
-    const items: any[] = (list?.collection ?? (Array.isArray(list) ? list : [])).filter((x: any) => x?.pickup?.ready_time && x?.pickup?.close_time);
-    items.sort((a, b) => txTime(b) - txTime(a));
-    const p = items[0]?.pickup;
-    if (!p) return def;
-    const from = hhmm(new Date(p.ready_time)), to = hhmm(new Date(p.close_time));
-    return from < to ? { from, to, instructions: cut(p.instructions, 80) || def.instructions, known: true } : def;
-  } catch { return def; }
+async function slots(token: string, shipment: unknown, rateId: unknown) {
+  const id = String(shipment ?? ""), rate = String(rateId ?? "");
+  if (!/^[\w-]{8,64}$/.test(id) || !/^[\w-]{8,64}$/.test(rate)) throw new Error("צריך לבקש מחיר מחדש");
+  await call("POST", `/shipments/${id}/chosen-rate`, token, { rate_id: rate });
+  const cal = await call("GET", `/shipments/${id}/pickup-calendar`, token);
+  const days = (Array.isArray(cal) ? cal : Object.values(cal ?? {})).map((d: any) => ({
+    date: cut(d?.date, 10), real: d?.is_real !== false,
+    slots: (d?.timeslots ?? []).map((t: any) => ({ from: cut(t?.ready_time, 5), to: cut(t?.close_time, 5) }))
+      .filter((t: any) => { const a = jlm(cut(d?.date, 10), t.from), b = jlm(cut(d?.date, 10), t.to); return a && b && b > a && +a > Date.now(); }),
+  })).filter((d: any) => d.slots.length).sort((a: any, b: any) => a.date.localeCompare(b.date));
+  return { ok: true, rateId: rate, days };
 }
 
 // A label link, if Shipper sends one (the public docs do not list the field, so look for any https link under a "label" key).
@@ -236,6 +243,10 @@ async function book(token: string, b: Record<string, any>) {
   const rate = (sh?.rates ?? []).find((r: any) => String(r?.object_id) === rateId);
   if (!rate) return { ok: false, error: "המחיר כבר לא בתוקף. צריך לבקש מחיר מחדש." };
   if (Math.abs(Number(rate.amount) - amount) > 0.005 || (rate.currency ?? "ILS") !== "ILS") return { ok: false, error: "המחיר השתנה. צריך לבקש מחיר מחדש." };
+  let open: any;
+  try { open = await slots(token, shipmentId, rateId); }
+  catch (e) { return { ok: false, error: `לא הצלחתי לוודא מול Shipper שהאיסוף פנוי, אז לא הזמנתי. ${(e as Error)?.message ?? ""}` }; }
+  if (!open.days.some((d: any) => d.date === b.date && d.slots.some((t: any) => t.from === b.from && t.to === b.to))) return { ok: false, slots: open, error: "זמן האיסוף הזה לא פנוי אצל חברת המשלוחים. צריך לבחור זמן אחר. כלום לא הוזמן ולא חויב." };
 
   const carrier = cut([rate?.provider?.name, rate?.service_level?.name].filter(Boolean).join(" · "), 120);
   const { data: row, error: ie } = await admin.from("shipper_bookings").insert({
@@ -247,7 +258,7 @@ async function book(token: string, b: Record<string, any>) {
   let tx: any;
   try {
     tx = await call("POST", "/transactions", token, {
-      rate_id: rateId, pickup_ready_time: ready.toISOString(), pickup_close_time: close.toISOString(),
+      rate_id: rateId, pickup_ready_time: stamp(ready), pickup_close_time: stamp(close),
       pickup_instructions: cut(b.instructions, 80) || "חבילה מוכנה לאיסוף",
     }, true);
   } catch (e) {
