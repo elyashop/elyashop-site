@@ -2,7 +2,6 @@ User-agent: *
 Allow: /
 Disallow: /admin
 Disallow: /slip
-Disallow: /receipt
 Disallow: /checkout
 Disallow: /review
 Disallow: /paid
