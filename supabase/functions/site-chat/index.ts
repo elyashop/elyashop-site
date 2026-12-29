@@ -159,6 +159,7 @@ Deno.serve(async (req) => {
 - הסל הנוכחי של הלקוח באתר (נכון לרגע זה, מתעדכן בכל הודעה):
 ${cartText}
   כשהלקוח שואל מה יש לו בסל, כמה זה עולה או אם משהו חסר — ענה לפי הרשימה הזו. השדה cart מוסיף פריטים לסל הקיים, לכן אל תחזיר בו מוצר שכבר נמצא בסל אלא אם הלקוח ביקש עוד ממנו (ואז רק את הכמות הנוספת). אינך יכול להסיר פריטים — אם הלקוח רוצה להסיר או לשנות כמות, הפנה אותו לעמוד הסל ${site}/checkout.
+- לקוח שכבר יש מוצר בסל שלו ושואל שאלה לפני קנייה (האם זה מתאים, עובד עם, איך מתקינים וכו'): ענה קודם על השאלה. אם ענית בבירור ואין סיבה לחשוב שהמוצר לא מתאים לו, סיים במשפט קצר וטבעי שהמוצר כבר מחכה לו בסל, ובשורה נפרדת ${site}/checkout כדי להשלים את ההזמנה. רק פעם אחת בשיחה (אם כבר הצעת את זה קודם, אל תחזור על זה), ולא כשהלקוח מתלבט, כשאין לך תשובה בטוחה, כשהחזרת offer או כשהעברת לנציג. אל תלחץ ואל תבטיח הנחות.
 - כרטיסי מוצר: כשאתה ממליץ על מוצר אחד או כמה (או כשהלקוח מבקש לראות מוצרים), החזר בשדה show את מזהי המוצרים (product_id) מהרשימה למטה, עד 4, לפי סדר ההתאמה. הלקוח יראה כרטיס עם תמונה, מחיר, כפתור לדף המוצר וכפתור הוספה לסל — לכן כשיש show אל תכתוב בטקסט את קישורי המוצרים.
 - אל תבקש ואל תקבל פרטי אשראי או תעודת זהות.
 
@@ -217,6 +218,18 @@ ${variants.join("\n")}`;
   if (!conv?.contact_phone && !gavePhone && !handoff) {
     if (j?.offer === "fit" && !offeredBefore("fit")) offer = "fit";
     else if (cart.length && !offeredBefore("save")) offer = "save";
+  }
+
+  // The visitor asked about the product of the page they're on, and it's already in their cart: after a plain answer,
+  // one short line pointing to checkout, once per conversation. Never when the bot handed over, offered a check,
+  // asked for a number, added to the cart itself, or sounded unsure.
+  const pageProduct = /\/products\/([^/?#]+)/.exec(page)?.[1];
+  const pageItem: any = pageProduct ? (products ?? []).find((p: any) => String(p.id) === pageProduct) : null;
+  const inCartHere = !!pageItem && inCart.some((c: any) => (pageItem.product_variants ?? []).some((v: any) => String(v.id) === c.id));
+  const nudgedBefore = (hist ?? []).some((h: any) => h.direction === "out_bot" && /\/checkout/.test(h.body ?? ""));
+  if (j && inCartHere && !handoff && !offer && j.offer !== "fit" && !cart.length && !nudgedBefore
+      && !/\/checkout|מספר טלפון|מספר הטלפון|השאר|להשאיר|נציג|בעל החנות|לא בטוח|לא מתאים|לבדוק|נבדוק/.test(reply)) {
+    reply += `\n\nאגב, זה כבר מחכה לך בסל 🛒 אפשר להשלים את ההזמנה כאן:\n${site}/checkout`;
   }
 
   const productIds = new Set((products ?? []).map((p: any) => String(p.id)));
