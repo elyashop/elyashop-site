@@ -16,6 +16,12 @@
 // POST { action: "replace", adId, media, url, thumb?, message, headline, description, link }
 //   -> puts a new picture or video and new text into an ad that already exists (same ad, same number, same stats).
 //      It does not turn the ad on or off: it stays as it was. Meta reviews the change again before it shows.
+// POST { action: "end", kind: "campaign"|"ad", id, name, date: "YYYY-MM-DD" | null } -> stop it at the end of that day (Israel time)
+// POST { action: "copy", kind, id } -> a paused copy.   POST { action: "remove", kind, id } -> deletes it; must be off first
+// POST { action: "search", type: "geo"|"interest", q } -> places in Israel / interests for the audience of a new campaign
+// campaign also takes goal "whatsapp", gender, geo[], interests[], end. create also takes dest "whatsapp" with greeting (the ready message).
+// With header x-push-key (pg_cron, every hour): { action: "watch" } stops what reached its end date and emails the store
+//   when an ad is rejected, the account has a payment problem or the connection to Meta broke. Each problem is emailed once.
 // Secrets (Supabase > Edge Functions > Secrets), added by the owner:
 //   META_ADS_TOKEN   a token with ads_read (and ads_management to change ads) for the ad account (a System User token is best)
 //   META_AD_ACCOUNT  optional: act_1234567890. Without it the first ad account the token sees is used.
@@ -35,6 +41,14 @@ const json = (body: unknown, status = 200) => new Response(JSON.stringify(body),
 Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: cors });
   if (req.method !== "POST") return json({ error: "method not allowed" }, 405);
+  const pushKey = req.headers.get("x-push-key");
+  if (pushKey) {
+    const { data: k } = await admin.rpc("_push_secret", { p_name: "push_key" });
+    if (!k || k !== pushKey) return json({ error: "forbidden" }, 403);
+    try {
+      return json(await watch());
+    } catch (err) { console.log("[meta-ads] watch error", String(err)); return json({ error: String((err as Error)?.message ?? err) }, 500); }
+  }
   const auth = req.headers.get("Authorization") ?? "";
   if (!auth.startsWith("Bearer ")) return json({ error: "צריך להתחבר" }, 401);
   let anonKey = env("SUPABASE_ANON_KEY");
@@ -52,6 +66,10 @@ Deno.serve(async (req) => {
     if (body.action === "create") return json(await createAd(body));
     if (body.action === "replace") return json(await replaceAd(body));
     if (body.action === "campaign") return json(await newCampaign(body));
+    if (body.action === "end") return json(await setEnd(body));
+    if (body.action === "copy") return json(await copyObj(body));
+    if (body.action === "remove") return json(await removeObj(body));
+    if (body.action === "search") return json(await search(body));
     return json({ error: "unknown action" }, 400);
   } catch (err) {
     console.log("[meta-ads] error", String(err));
@@ -201,6 +219,9 @@ async function ads(b: any) {
         .filter((r: any) => r.hour >= 0 && r.hour < 24);
     } catch (e) { console.log("[meta-ads] hourly", String(e)); hourly = null; }
   }
+  const { data: endRows } = await admin.from("ad_schedules").select("kind,object_id,ends_at").is("done_at", null);
+  const ends = new Map<string, string>((endRows ?? []).map((x: any) => [`${x.kind}:${x.object_id}`, x.ends_at]));
+  const recent = (t: unknown) => !!t && Date.now() - new Date(String(t)).getTime() < 45 * 864e5;
   const budget = (v: unknown) => v ? Math.round(Number(v)) / 100 : null;
   const byAd = new Map<string, any>(ins.map((r: any) => [String(r.ad_id), r]));
   const list = adList.map((a: any) => {
@@ -214,9 +235,10 @@ async function ads(b: any) {
       video: !!a.creative?.video_id,
       issues: [...(a.issues_info ?? []).map((x: any) => String(x?.error_summary || x?.error_message || "")),
         ...Object.values(a.ad_review_feedback?.global ?? {}).map((x: any) => String(x || ""))].filter(Boolean).slice(0, 3).map((x: string) => x.slice(0, 200)),
+      endsAt: ends.get(`ad:${a.id}`) ?? null,
       ...m, siteOrders: s?.orders ?? 0, siteRevenue: Math.round(s?.revenue ?? 0), waChats: chats.get(String(a.id))?.size ?? 0,
     };
-  }).filter((a: any) => a.spend > 0 || a.impressions > 0 || a.status === "ACTIVE" || a.siteOrders || a.waChats)
+  }).filter((a: any) => a.spend > 0 || a.impressions > 0 || a.status === "ACTIVE" || a.siteOrders || a.waChats || recent(a.created) || a.endsAt)
     .sort((x: any, y: any) => (y.status === "ACTIVE" ? 1 : 0) - (x.status === "ACTIVE" ? 1 : 0) || y.spend - x.spend);
 
   // by campaign: on/off, budget and results in one row, with the ad sets that hold the budget
@@ -231,12 +253,13 @@ async function ads(b: any) {
     return {
       id, name: String(cp.name || ""), objective: cp.objective || "", on: cp.status === "ACTIVE", status: String(cp.effective_status || ""),
       created: cp.created_time || null, daily: budget(cp.daily_budget), lifetime: budget(cp.lifetime_budget),
+      endsAt: ends.get(`campaign:${id}`) ?? null,
       budgetOn: cp.daily_budget || cp.lifetime_budget ? "campaign" : "adset", adsets,
       ...metrics(cMetrics.get(id)),
       siteOrders: mine.reduce((t: number, a: any) => t + a.siteOrders, 0), siteRevenue: mine.reduce((t: number, a: any) => t + a.siteRevenue, 0),
       waChats: mine.reduce((t: number, a: any) => t + a.waChats, 0), ads: mine.length,
     };
-  }).filter((cp: any) => cp.spend > 0 || cp.impressions > 0 || cp.status === "ACTIVE" || cp.ads > 0)
+  }).filter((cp: any) => cp.spend > 0 || cp.impressions > 0 || cp.status === "ACTIVE" || cp.ads > 0 || recent(cp.created))
     .sort((x: any, y: any) => (y.status === "ACTIVE" ? 1 : 0) - (x.status === "ACTIVE" ? 1 : 0) || y.spend - x.spend);
 
   return {
@@ -297,7 +320,7 @@ async function targets() {
   if (!c.account) return { ok: false, error: "אין חיבור לחשבון המודעות" };
   const act = c.account.id as string;
   const sets = await all(`${act}/adsets`, c.token, {
-    fields: "id,name,status,effective_status,campaign{id,name,objective,status}",
+    fields: "id,name,status,effective_status,destination_type,campaign{id,name,objective,status}",
     filtering: JSON.stringify([{ field: "effective_status", operator: "IN", value: ["ACTIVE", "PAUSED", "CAMPAIGN_PAUSED", "ADSET_PAUSED", "IN_PROCESS", "WITH_ISSUES"] }]),
     limit: "100",
   }, 300);
@@ -306,6 +329,7 @@ async function targets() {
     adsets: sets.map((x: any) => ({
       id: String(x.id), name: String(x.name || ""), on: x.status === "ACTIVE" && x.campaign?.status === "ACTIVE",
       campaign: String(x.campaign?.name || ""), campaignId: String(x.campaign?.id || ""), objective: String(x.campaign?.objective || ""),
+      whatsapp: String(x.destination_type || "") === "WHATSAPP",
     })).sort((a: any, b: any) => Number(b.on) - Number(a.on)),
   };
 }
@@ -313,11 +337,14 @@ async function targets() {
 // A new campaign with one ad set, both paused. Sales campaigns optimise for purchases on the site's pixel.
 async function newCampaign(b: any) {
   const name = String(b.name || "").trim().slice(0, 100) || `Elyashop · ${new Date().toISOString().slice(0, 10)}`;
-  const goal = b.goal === "traffic" ? "traffic" : "sales";
+  const goal = b.goal === "traffic" ? "traffic" : b.goal === "whatsapp" ? "whatsapp" : "sales";
   const budget = Math.round(Number(b.budget) * 100) / 100;
   if (!(budget >= 5 && budget <= 5000)) throw new Error("התקציב היומי צריך להיות בין 5 ל-5,000");
   const ageMin = Math.min(65, Math.max(18, Math.round(Number(b.ageMin) || 18)));
   const ageMax = Math.min(65, Math.max(ageMin, Math.round(Number(b.ageMax) || 65)));
+
+  const endsAt = b.end ? endOfDay(b.end) : null;
+  const targeting = audience(b, ageMin, ageMax);
 
   const c = await connect();
   if (!c.account) throw new Error("אין חיבור לחשבון המודעות");
@@ -330,29 +357,39 @@ async function newCampaign(b: any) {
   }
 
   const camp = await post(`${act}/campaigns`, c.token, {
-    name, objective: goal === "sales" ? "OUTCOME_SALES" : "OUTCOME_TRAFFIC", status: "PAUSED",
+    name, objective: goal === "sales" ? "OUTCOME_SALES" : goal === "whatsapp" ? "OUTCOME_ENGAGEMENT" : "OUTCOME_TRAFFIC", status: "PAUSED",
     buying_type: "AUCTION", special_ad_categories: "[]", is_adset_budget_sharing_enabled: "false",
   });
   try {
     const set: Record<string, string> = {
-      name: `${name} · ישראל ${ageMin}-${ageMax}`, campaign_id: String(camp.id), status: "PAUSED",
+      name: `${name} · ${(targeting.geo_locations as any).countries ? "ישראל" : "אזורים נבחרים"} ${ageMin}-${ageMax}`, campaign_id: String(camp.id), status: "PAUSED",
       daily_budget: String(Math.round(budget * 100)), billing_event: "IMPRESSIONS", bid_strategy: "LOWEST_COST_WITHOUT_CAP",
-      targeting: JSON.stringify({ geo_locations: { countries: ["IL"] }, age_min: ageMin, age_max: ageMax, targeting_automation: { advantage_audience: 0 } }),
+      targeting: JSON.stringify(targeting),
     };
     if (goal === "sales") {
       set.optimization_goal = "OFFSITE_CONVERSIONS";
       set.promoted_object = JSON.stringify({ pixel_id: pixel, custom_event_type: "PURCHASE" });
+    } else if (goal === "whatsapp") {
+      set.optimization_goal = "CONVERSATIONS";
+      set.destination_type = "WHATSAPP";
+      set.promoted_object = JSON.stringify({ page_id: (await identity(act, c.token)).page });
     } else {
       set.optimization_goal = "LANDING_PAGE_VIEWS";
       set.destination_type = "WEBSITE";
     }
     const adset = await post(`${act}/adsets`, c.token, set);
     console.log("[meta-ads] campaign created", camp.id, "adset", adset.id, goal, budget);
-    return { ok: true, campaignId: String(camp.id), adsetId: String(adset.id) };
+    let endSaved = true;
+    if (endsAt) {
+      const { error } = await admin.from("ad_schedules").upsert({ kind: "campaign", object_id: String(camp.id), name, ends_at: endsAt, done_at: null });
+      endSaved = !error;
+    }
+    return { ok: true, campaignId: String(camp.id), adsetId: String(adset.id), endSaved };
   } catch (e) {
     // the empty campaign made a moment ago is removed, so nothing half-made stays in the account
     await post(String(camp.id), c.token, { status: "DELETED" }).catch(() => null);
     console.log("[meta-ads] campaign failed", (e as any)?.code, (e as any)?.subcode ?? "", String((e as Error)?.message || e));
+    if (Number((e as any)?.subcode) === 2446886) throw new Error("עמוד הפייסבוק של החנות עוד לא מקושר לווטסאפ. מקשרים פעם אחת, ואחרי זה מודעות לווטסאפ נוצרות מכאן.");
     throw e;
   }
 }
@@ -380,19 +417,22 @@ function adInput(b: any) {
   const media = b.media === "video" ? "video" : "image";
   const url = String(b.url || ""), thumb = String(b.thumb || "");
   if (!mediaOk(url) || (media === "video" && !mediaOk(thumb))) throw new Error("הקובץ של המודעה לא נמצא");
-  const link = String(b.link || "");
-  if (!SITE_LINK.test(link)) throw new Error("הקישור חייב להוביל לאתר");
+  const wa = b.dest === "whatsapp";
+  const greeting = String(b.greeting || "").trim().slice(0, 120);
+  if (wa && !greeting) throw new Error("חסרה ההודעה המוכנה של הלקוח");
+  const link = wa ? "https://api.whatsapp.com/send" : String(b.link || "");
+  if (!wa && !SITE_LINK.test(link)) throw new Error("הקישור חייב להוביל לאתר");
   const message = String(b.message || "").trim().slice(0, 2000), headline = String(b.headline || "").trim().slice(0, 120);
   const description = String(b.description || "").trim().slice(0, 120), name = String(b.name || headline || "מודעה מהניהול").trim().slice(0, 100);
   if (!message || !headline) throw new Error("חסרים טקסט או כותרת");
-  return { media, url, thumb, link, message, headline, description, name };
+  return { media, url, thumb, link, message, headline, description, name, wa, greeting };
 }
 
 // Uploads the picture or video to Meta and makes a creative from it. Returns the creative's id.
 async function makeCreative(act: string, token: string, x: ReturnType<typeof adInput>) {
   const who = await identity(act, token);
-  const { media, url, thumb, link, message, headline, description, name } = x;
-  const cta = { type: "SHOP_NOW", value: { link } };
+  const { media, url, thumb, link, message, headline, description, name, wa, greeting } = x;
+  const cta = wa ? { type: "WHATSAPP_MESSAGE", value: { app_destination: "WHATSAPP", link } } : { type: "SHOP_NOW", value: { link } };
   let spec: any;
   if (media === "image") {
     const res = await fetch(url, { signal: AbortSignal.timeout(20_000) });
@@ -421,10 +461,11 @@ async function makeCreative(act: string, token: string, x: ReturnType<typeof adI
     spec = { page_id: who.page, video_data: { video_id: vid, image_url: thumb, message, title: headline, link_description: description, call_to_action: cta } };
   }
   if (who.ig) spec.instagram_user_id = who.ig;
+  if (wa) (spec.link_data ?? spec.video_data).page_welcome_message = welcome(greeting);
   const cr = await post(`${act}/adcreatives`, token, {
     name: `${name} · ${new Date().toISOString().slice(0, 10)}`,
     object_story_spec: JSON.stringify(spec),
-    url_tags: "utm_source=meta&utm_medium=paid&utm_content={{ad.id}}",
+    ...(wa ? {} : { url_tags: "utm_source=meta&utm_medium=paid&utm_content={{ad.id}}" }),
   });
   return { creativeId: String(cr.id), who };
 }
@@ -438,8 +479,9 @@ async function createAd(b: any) {
   const c = await connect();
   if (!c.account) throw new Error("אין חיבור לחשבון המודעות");
   const act = c.account.id as string;
-  const set = await graph(adsetId, c.token, { fields: "account_id,name" });
+  const set = await graph(adsetId, c.token, { fields: "account_id,name,destination_type" });
   if (`act_${set.account_id}` !== act) throw new Error("קבוצת המודעות לא בחשבון של החנות");
+  if (x.wa !== (set.destination_type === "WHATSAPP")) throw new Error(x.wa ? "הקמפיין שנבחר לא מוביל לווטסאפ" : "הקמפיין שנבחר מוביל לווטסאפ ולא לאתר");
   try {
     const { creativeId } = await makeCreative(act, c.token, x);
     const ad = await post(`${act}/ads`, c.token, { name: x.name, adset_id: adsetId, creative: JSON.stringify({ creative_id: creativeId }), status: "PAUSED" });
@@ -472,4 +514,152 @@ async function replaceAd(b: any) {
     if (permissionError(e)) return failure("למטא אין הרשאה לשנות את המודעה.", e);
     throw e;
   }
+}
+
+// What opens in WhatsApp after the click: a greeting, and the customer's message ready to send
+const welcome = (greeting: string) => ({
+  type: "VISUAL_EDITOR", version: 2, landing_screen_type: "welcome_message", media_type: "text",
+  text_format: { customer_action_type: "autofill_message", message: { text: "שלום! במה אפשר לעזור?", autofill_message: { content: greeting } } },
+});
+
+// ---------- audience ----------
+function audience(b: any, ageMin: number, ageMax: number) {
+  const keys = (type: string) => (Array.isArray(b.geo) ? b.geo : []).filter((g: any) => g?.type === type && /^\d{1,20}$/.test(String(g.key))).slice(0, 25).map((g: any) => ({ key: String(g.key) }));
+  const regions = keys("region"), cities = keys("city");
+  const interests = (Array.isArray(b.interests) ? b.interests : []).filter((i: any) => /^\d{5,25}$/.test(String(i?.id))).slice(0, 25).map((i: any) => ({ id: String(i.id), name: String(i.name || "").slice(0, 100) }));
+  const t: Record<string, unknown> = {
+    geo_locations: regions.length || cities.length ? { ...(regions.length ? { regions } : {}), ...(cities.length ? { cities } : {}) } : { countries: ["IL"] },
+    age_min: ageMin, age_max: ageMax, targeting_automation: { advantage_audience: 0 },
+  };
+  if (b.gender === "male") t.genders = [1];
+  if (b.gender === "female") t.genders = [2];
+  if (interests.length) t.flexible_spec = [{ interests }];
+  return t;
+}
+async function search(b: any) {
+  const q = String(b.q || "").trim().slice(0, 60);
+  if (q.length < 2) return { ok: true, items: [] };
+  const c = await connect();
+  if (!c.account) throw new Error("אין חיבור לחשבון המודעות");
+  if (b.type === "geo") {
+    const j = await graph("search", c.token, { type: "adgeolocation", q, location_types: '["region","city"]', country_code: "IL", locale: "he_IL", limit: "12" });
+    return { ok: true, items: (j.data ?? []).filter((x: any) => x.country_code === "IL" && ["region", "city"].includes(x.type))
+      .map((x: any) => ({ type: x.type, key: String(x.key), name: String(x.name || ""), sub: x.type === "region" ? "מחוז" : String(x.region || "") })) };
+  }
+  const j = await graph("search", c.token, { type: "adinterest", q, locale: "he_IL", limit: "12" });
+  return { ok: true, items: (j.data ?? []).map((x: any) => ({ id: String(x.id), name: String(x.name || ""), sub: (x.path ?? []).slice(0, -1).join(" › ") })) };
+}
+
+// ---------- end date, copy, delete ----------
+// 23:59:59 in Israel on that day, summer or winter time
+function endOfDay(d: unknown) {
+  const day = ymd(d);
+  if (!day) throw new Error("תאריך לא תקין");
+  for (const off of ["+03:00", "+02:00"]) {
+    const t = new Date(`${day}T23:59:59${off}`);
+    if (isNaN(t.getTime())) throw new Error("תאריך לא תקין");
+    const seen = t.toLocaleString("en-CA", { timeZone: "Asia/Jerusalem", hour12: false });
+    if (seen.startsWith(day) && seen.includes("23:59:59")) {
+      if (t.getTime() < Date.now()) throw new Error("התאריך כבר עבר");
+      return t.toISOString();
+    }
+  }
+  throw new Error("תאריך לא תקין");
+}
+async function owned(b: any, kinds: string[]) {
+  const kind = String(b.kind || ""), id = String(b.id || "");
+  if (!kinds.includes(kind)) throw new Error("סוג לא מוכר");
+  if (!/^\d{6,25}$/.test(id)) throw new Error("מספר לא תקין");
+  const c = await connect();
+  if (!c.account) throw new Error("אין חיבור לחשבון המודעות");
+  const obj = await graph(id, c.token, { fields: "account_id,name,status,effective_status" });
+  if (`act_${obj.account_id}` !== c.account.id) throw new Error("זה לא בחשבון המודעות של החנות");
+  return { kind, id, c, obj };
+}
+async function setEnd(b: any) {
+  const { kind, id, obj } = await owned(b, ["campaign", "ad"]);
+  if (b.date === null || b.date === "") {
+    const { error } = await admin.from("ad_schedules").delete().eq("kind", kind).eq("object_id", id);
+    if (error) throw new Error("השמירה נכשלה");
+    return { ok: true, endsAt: null };
+  }
+  const endsAt = endOfDay(b.date);
+  const { error } = await admin.from("ad_schedules").upsert({ kind, object_id: id, name: String(obj.name || "").slice(0, 200), ends_at: endsAt, done_at: null });
+  if (error) throw new Error("השמירה נכשלה");
+  return { ok: true, endsAt };
+}
+async function copyObj(b: any) {
+  const { kind, id, c } = await owned(b, ["campaign", "ad"]);
+  const p: Record<string, string> = { status_option: "PAUSED", rename_options: JSON.stringify({ ...(kind === "campaign" ? { rename_strategy: "ONLY_TOP_LEVEL_RENAME" } : {}), rename_suffix: " · עותק" }) };
+  if (kind === "campaign") p.deep_copy = "true";
+  const j = await post(`${id}/copies`, c.token, p);
+  const newId = String(j.copied_campaign_id || j.copied_ad_id || "");
+  console.log("[meta-ads] copied", kind, id, "->", newId);
+  return { ok: true, id: newId };
+}
+async function removeObj(b: any) {
+  const { kind, id, c, obj } = await owned(b, ["campaign", "ad"]);
+  if (obj.status === "ACTIVE") throw new Error("קודם עוצרים, ורק אז מוחקים");
+  await post(id, c.token, { status: "DELETED" });
+  await admin.from("ad_schedules").delete().eq("kind", kind).eq("object_id", id);
+  console.log("[meta-ads] deleted", kind, id, obj.name);
+  return { ok: true };
+}
+
+// ---------- every hour ----------
+const h = (x: unknown) => String(x ?? "").replace(/[&<>"]/g, (ch) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[ch]!));
+const ACCOUNT: Record<number, string> = { 2: "חשבון המודעות הושבת", 3: "יש חוב שלא שולם בחשבון המודעות", 7: "חשבון המודעות בבדיקה של מטא", 8: "יש בעיה בתשלום בחשבון המודעות", 9: "חשבון המודעות בתקופת חסד על תשלום", 100: "חשבון המודעות עומד להיסגר", 101: "חשבון המודעות נסגר" };
+async function mail(title: string, lines: string[]) {
+  const html = `<div dir="rtl" style="font-family:Arial,sans-serif;font-size:15px;color:#24323A;max-width:600px"><h2 style="color:#2E6B4A;margin:0 0 8px">${h(title)}</h2>${lines.map((l) => `<p style="margin:6px 0">${h(l)}</p>`).join("")}<p style="margin:20px 0 0"><a href="https://www.elyashop.net/admin#marketing" style="background:#2E6B4A;color:#fff;padding:10px 18px;border-radius:8px;text-decoration:none">למודעות בניהול</a></p></div>`;
+  const { error } = await admin.rpc("_send_email", { p_subject: title, p_html: html });
+  if (error) throw new Error("mail: " + error.message);
+}
+async function watch() {
+  const now = new Date().toISOString();
+  const found: { key: string; title: string; detail: string }[] = [];
+  const stopped: string[] = [];
+  const checked = new Set<string>(); // which kinds of problem were really looked at, so the rest are not marked as solved
+  const c = await connect();
+  if (!c.account) {
+    // a passing network error is not worth an email; a rejected token is
+    if (c.reason && /token|session|permission|expired|גישה/i.test(c.reason)) found.push({ key: "token", title: "החיבור של החנות למטא הפסיק לעבוד", detail: `צריך לחדש את האסימון (META_ADS_TOKEN). עד אז מודעות עם תאריך סיום לא ייעצרו לבד. מטא ענתה: ${String(c.reason).slice(0, 200)}` });
+  } else {
+    checked.add("token");
+    const { data: due, error: dueErr } = await admin.from("ad_schedules").select("*").is("done_at", null).lte("ends_at", now);
+    if (dueErr) throw new Error(dueErr.message);
+    checked.add("end");
+    for (const x of due ?? []) {
+      try {
+        const o = await graph(x.object_id, c.token, { fields: "account_id,name,status" });
+        if (`act_${o.account_id}` !== c.account.id) throw new Error("לא בחשבון של החנות");
+        if (o.status === "ACTIVE") { await post(x.object_id, c.token, { status: "PAUSED" }); stopped.push(`${x.kind === "campaign" ? "הקמפיין" : "המודעה"} "${o.name}" הגיע לתאריך הסיום ונעצר.`); }
+        await admin.from("ad_schedules").update({ done_at: now }).eq("kind", x.kind).eq("object_id", x.object_id);
+      } catch (e) { found.push({ key: `end:${x.object_id}`, title: `לא הצלחתי לעצור את "${x.name}" בתאריך הסיום`, detail: `כדאי לעצור ידנית בניהול. אנסה שוב כל שעה. מטא ענתה: ${String((e as Error).message).slice(0, 200)}` }); }
+    }
+    checked.add("account");
+    const st = Number(c.account.account_status);
+    if (st && st !== 1) found.push({ key: `account:${st}`, title: ACCOUNT[st] || "יש בעיה בחשבון המודעות", detail: "המודעות לא ירוצו עד שזה יסודר. את זה מסדרים רק במטא, תחת תשלומים ואיכות החשבון." });
+    try {
+      const bad = await all(`${c.account.id}/ads`, c.token, { fields: "id,name,effective_status,issues_info,ad_review_feedback", filtering: JSON.stringify([{ field: "effective_status", operator: "IN", value: ["DISAPPROVED", "WITH_ISSUES", "PENDING_BILLING_INFO"] }]), limit: "100" }, 200);
+      checked.add("ad");
+      for (const a of bad) {
+        const why = [...(a.issues_info ?? []).map((x: any) => x?.error_summary || x?.error_message), ...Object.values(a.ad_review_feedback?.global ?? {})].filter(Boolean).map(String).slice(0, 3).join(" · ").slice(0, 400);
+        const what = a.effective_status === "DISAPPROVED" ? "נדחתה" : a.effective_status === "PENDING_BILLING_INFO" ? "מחכה לאמצעי תשלום" : "לא רצה בגלל בעיה";
+        found.push({ key: `ad:${a.id}:${a.effective_status}`, title: `המודעה "${a.name}" ${what}`, detail: why || "מטא לא פירטה סיבה." });
+      }
+    } catch (e) { console.log("[meta-ads] watch ads", String(e)); }
+  }
+  const { data: known, error } = await admin.from("ad_alerts").select("key");
+  if (error) throw new Error(error.message);
+  const have = new Set((known ?? []).map((x: any) => x.key));
+  const fresh = found.filter((f) => !have.has(f.key));
+  if (stopped.length) await mail("מודעות שהסתיימו", stopped).catch((e) => console.log("[meta-ads]", String(e)));
+  if (fresh.length) {
+    await mail(fresh.length === 1 ? fresh[0].title : `${fresh.length} דברים דורשים טיפול במודעות`, fresh.map((f) => fresh.length === 1 ? f.detail : `${f.title}. ${f.detail}`));
+    await admin.from("ad_alerts").insert(fresh.map((f) => ({ key: f.key, title: f.title })));
+  }
+  // solved: forgotten, so that if it happens again there is a new email
+  const gone = [...have].filter((k) => checked.has(String(k).split(":")[0]) && !found.some((f) => f.key === k));
+  if (gone.length) await admin.from("ad_alerts").delete().in("key", gone);
+  return { ok: true, connected: !!c.account, stopped: stopped.length, problems: found.length, emailed: fresh.length };
 }

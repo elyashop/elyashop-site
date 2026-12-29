@@ -1,6 +1,6 @@
 /* Elyashop צ'אטים — מודעות שמובילות לווטסאפ: בוחרים מוצר, ה-AI כותב, רואים איך זה ייראה,
    ושומרים כתבנית. הבוט מזהה לקוח שהגיע מהמודעה (לפי ההודעה המוכנה) ועונה לפי מה שהיא הציעה.
-   בינתיים מעתיקים למנהל המודעות של Meta. יצירה ישירה ב-Meta תיפתח אחרי אימות העסק. */
+   ומכאן גם יוצרים אותה במטא (מושהית). מפעילים אותה בניהול, תחת שיווק. */
 (function () {
     'use strict';
     const I = () => window.ElyaInbox;
@@ -12,7 +12,7 @@
     const GOALS = [['launch', '✨ הכרת מוצר'], ['sale', '🏷️ מבצע'], ['trust', '🛠️ התקנה קלה'], ['shabbat', '🕯️ שבת']];
     const MAX_PRODUCTS = 3;
 
-    const A = { list: [], products: null, view: 'list', draft: null, versions: [], busy: false };
+    const A = { list: [], products: null, view: 'list', draft: null, versions: [], busy: false, targets: null, publishing: false, media: null };
 
     const sheet = () => $('#ads-sheet');
     const card = () => $('#ads-sheet .sheet-card');
@@ -88,7 +88,7 @@
     // ---------- עריכה ----------
     function newDraft() {
         A.draft = { id: '', name: '', productIds: [], goal: 'launch', notes: '', headline: '', text: '', greeting: '', hint: '', image: '' };
-        A.versions = [];
+        A.versions = []; A.media = null;
         A.view = 'edit';
         renderEdit();
     }
@@ -96,11 +96,78 @@
         const t = A.list.find(x => String(x.id) === String(id));
         if (!t) return;
         A.draft = { goal: 'launch', notes: '', ...JSON.parse(JSON.stringify(t)) };
-        A.versions = [];
+        A.versions = []; A.media = null;
         A.view = 'edit';
         renderEdit();
     }
     const hasCopy = d => d.headline && d.text && d.greeting;
+
+    // ---------- יצירה במטא ----------
+    async function meta(body) {
+        const { data, error } = await I().db.functions.invoke('meta-ads', { body });
+        const msg = await I().fnError(error, data);
+        if (msg) throw new Error(msg + (data?.detail ? ` (מטא: ${data.detail})` : ''));
+        return data;
+    }
+    async function loadTargets() {
+        A.targets = 'loading';
+        try { A.targets = ((await meta({ action: 'targets' })).adsets || []).filter(x => x.whatsapp); }
+        catch (e) { A.targets = { error: e.message || 'לא הצלחתי לטעון את הקמפיינים ממטא' }; }
+        if (A.view === 'edit') renderEdit();
+    }
+    function publishBox(d) {
+        if (d.metaAdId) return `<p class="ads-done"><b>✓ המודעה נוצרה במטא.</b> מפעילים ועוצרים אותה <a href="admin#marketing" target="_blank" rel="noopener">בניהול, תחת שיווק ↗</a></p>`;
+        const T = A.targets;
+        if (T === null || T === 'loading') return '<p class="muted small">טוען את הקמפיינים ממטא…</p>';
+        if (T.error) return `<p class="muted small">${esc(T.error)}</p><button class="ghost" data-ads-targets>לנסות שוב</button>`;
+        if (!A.publishing && (!d.adsetId || (d.adsetId !== 'new' && !T.some(x => x.id === d.adsetId)))) d.adsetId = T.length ? T[0].id : 'new';
+        const n = d.newCamp || (d.newCamp = { name: d.name || d.headline || '', budget: 10, ageMin: 25, ageMax: 65 });
+        return `<label class="ads-lab">לאיזה קמפיין להכניס?<select class="shop-field" data-ads-adset>${T.map(x => `<option value="${esc(x.id)}" ${x.id === d.adsetId ? 'selected' : ''}>${esc(x.campaign)}${x.on ? '' : ' (מושהה)'}</option>`).join('')}<option value="new" ${d.adsetId === 'new' ? 'selected' : ''}>➕ קמפיין חדש לווטסאפ</option></select></label>
+            ${d.adsetId === 'new' ? `<div class="ads-newcamp">
+                <label class="ads-lab">שם הקמפיין<input class="shop-field" data-ads-nc="name" maxlength="100" value="${esc(n.name)}"></label>
+                <div class="ads-nc-row"><label class="ads-lab">₪ ליום<input class="shop-field" type="number" min="5" max="5000" inputmode="numeric" data-ads-nc="budget" value="${esc(n.budget)}"></label>
+                <label class="ads-lab">מגיל<input class="shop-field" type="number" min="18" max="65" inputmode="numeric" data-ads-nc="ageMin" value="${esc(n.ageMin)}"></label>
+                <label class="ads-lab">עד גיל<input class="shop-field" type="number" min="18" max="65" inputmode="numeric" data-ads-nc="ageMax" value="${esc(n.ageMax)}"></label></div>
+                ${window.ElyaAudience.html(n)}</div>` : ''}
+            <button class="primary wide" data-ads-publish ${A.publishing || !(A.media || d.image) ? 'disabled' : ''}>${A.publishing ? esc(A.publishing) : '🚀 ליצור את המודעה במטא'}</button>
+            <p class="muted small">המודעה נוצרת מושהית ולא עולה כסף עד שמפעילים אותה בניהול, תחת שיווק.</p>`;
+    }
+    async function publish() {
+        const d = A.draft, fresh = d.adsetId === 'new', n = d.newCamp || {};
+        if (fresh) {
+            n.name = String(n.name || '').trim();
+            if (!n.name) return I().toast('נותנים שם לקמפיין', true);
+            if (!(Number(n.budget) >= 5 && Number(n.budget) <= 5000)) return I().toast('התקציב היומי צריך להיות בין 5 ל-5,000', true);
+            if (!(Number(n.ageMin) >= 18 && Number(n.ageMax) <= 65 && Number(n.ageMin) <= Number(n.ageMax))) return I().toast('הגילים צריכים להיות בין 18 ל-65', true);
+            if (n.end && n.end < window.ElyaAudience.today()) return I().toast('תאריך הסיום כבר עבר', true);
+        }
+        if (!confirm(fresh ? `ליצור קמפיין ווטסאפ חדש "${n.name}" (₪${n.budget} ליום, גילאי ${n.ageMin}-${n.ageMax}) ואת המודעה בתוכו?\n${window.ElyaAudience.summary(n)}\n\nהכול נוצר מושהה ולא עולה כסף עד שתפעיל.` : 'ליצור את המודעה במטא?\n\nהיא נוצרת מושהית ולא עולה כסף עד שתפעיל.')) return;
+        const step = t => { A.publishing = t; if (A.view === 'edit') renderEdit(); };
+        try {
+            step('שומר…');
+            if (!await save(null, true)) { A.publishing = false; renderEdit(); return; }
+            step('מעלה את הקובץ…');
+            const up = window.ElyaAdFile.upload;
+            let m = A.media;
+            if (!m) { const r = await fetch(d.image); if (!r.ok) throw new Error('לא הצלחתי לקרוא את התמונה'); const b = await r.blob(); m = { blob: b, ext: 'jpg', type: b.type || 'image/jpeg' }; }
+            const isVideo = String(m.type).startsWith('video');
+            const url = await up(m.blob, m.ext, m.type), thumb = isVideo ? await up(m.thumb, 'jpg', 'image/jpeg') : '';
+            if (fresh) {
+                step('יוצר קמפיין חדש…');
+                const r = await meta({ action: 'campaign', goal: 'whatsapp', name: n.name, budget: Number(n.budget), ageMin: Number(n.ageMin), ageMax: Number(n.ageMax), ...window.ElyaAudience.fields(n) });
+                if (r.endSaved === false) I().toast('הקמפיין נוצר, אבל תאריך הסיום לא נשמר. אפשר לקבוע אותו בניהול', true);
+                d.adsetId = r.adsetId; delete d.newCamp; A.targets = null;
+                await save(null, true);
+            }
+            step(isVideo ? 'מטא מעבדת את הסרטון… (עד דקה וחצי)' : 'יוצר במטא…');
+            const r = await meta({ action: 'create', dest: 'whatsapp', adsetId: d.adsetId, name: d.name || d.headline, media: isVideo ? 'video' : 'image', url, thumb, message: d.text, headline: d.headline, greeting: d.greeting });
+            d.metaAdId = r.adId;
+            await save(null, true);
+            I().toast('המודעה נוצרה במטא, מושהית');
+        } catch (e) { I().toast(e.message || 'היצירה נכשלה', true); }
+        A.publishing = false;
+        if (A.view === 'edit') renderEdit();
+    }
 
     function renderEdit() {
         const d = A.draft;
@@ -130,15 +197,19 @@
             <label class="ads-lab">ההודעה המוכנה של הלקוח <small>ככה הבוט מזהה מאיזו מודעה הוא הגיע</small><input class="shop-field" data-ads-f="greeting" maxlength="120" value="${esc(d.greeting)}"></label>
             <label class="ads-lab">מה הבוט יגיד קודם<textarea class="shop-field" data-ads-f="hint" rows="2" maxlength="300">${esc(d.hint)}</textarea></label>
             ${pics.length > 1 ? `<div class="ads-lab">תמונה מהאתר</div><div class="ads-pics">${pics.map(u => `<button data-ads-pic="${esc(u)}" class="${u === d.image ? 'on' : ''}"><img src="${esc(u)}" alt="" loading="lazy"></button>`).join('')}</div>` : ''}
+            <label class="ghost ads-file">${A.media ? '🔄 להחליף קובץ' : '📤 תמונה או סרטון מהטלפון'}<input type="file" accept="${window.ElyaAdFile.accept}" data-ads-file></label>
+            ${A.media ? '<button class="plain" data-ads-nofile>לחזור לתמונה מהאתר</button>' : ''}
+            <h3 class="ads-h">5. יוצרים את המודעה במטא</h3>
+            ${publishBox(d)}
             <div class="ads-actions">
                 <button class="primary" data-ads-save>${d.id ? 'שמירת השינויים' : 'שמירה כתבנית'}</button>
                 <button class="ghost" data-ads-copy>📋 העתקת הטקסטים</button>
                 <a class="ghost btnlink" href="${esc(testLink(d))}" target="_blank" rel="noopener">🔗 לנסות את ההודעה בווטסאפ</a>
                 <a class="ghost btnlink" href="https://adsmanager.facebook.com/" target="_blank" rel="noopener">📣 מנהל המודעות של Meta ↗</a>
-                <button class="ghost" disabled>🚀 פרסום ישיר מכאן · אחרי אימות העסק</button>
                 ${d.id ? '<button class="plain danger" data-ads-del>מחיקת התבנית</button>' : ''}
             </div>
-            <p class="muted small">שום דבר לא מתפרסם מכאן. במנהל המודעות בוחרים יעד "הודעות" ← ווטסאפ, מדביקים את הטקסטים ואת ההודעה המוכנה, ומעלים את התמונה.</p>` : ''}`, 'edit');
+            ` : ''}`, 'edit');
+        if (hasCopy(d) && A.targets === null) loadTargets();
     }
 
     function preview(d, pics) {
@@ -147,7 +218,7 @@
         return `<div class="ad-prev">
             <div class="ad-top"><span class="ad-logo"><img src="/images/logo.jpg" alt=""></span><span><b>Elyashop</b><small>ממומן · 🌐</small></span><span class="ad-dots">···</span></div>
             <p class="ad-text">${lines}</p>
-            <div class="ad-img">${pic ? `<img src="${esc(pic)}" alt="">` : '<span class="noimg">📷</span>'}</div>
+            <div class="ad-img${A.media ? ' own' : ''}">${A.media ? (String(A.media.type).startsWith('video') ? `<video src="${esc(A.media.url)}" controls playsinline muted></video>` : `<img src="${esc(A.media.url)}" alt="">`) : pic ? `<img src="${esc(pic)}" alt="">` : '<span class="noimg">📷</span>'}</div>
             <div class="ad-bar"><span><small>WHATSAPP</small><b>${esc(d.headline)}</b></span><span class="ad-cta"><svg width="15" height="15" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 2a10 10 0 0 0-8.6 15.1L2 22l5-1.3A10 10 0 1 0 12 2z"/></svg>שליחת הודעה</span></div>
         </div>
         <div class="ad-chat">
@@ -176,21 +247,22 @@
         if (!d.id || !d.name) d.name = v.name || v.headline;
     }
 
-    async function save(btn) {
+    async function save(btn, quiet) {
         const d = A.draft;
         if (!hasCopy(d)) { I().toast('חסרים כותרת, טקסט או הודעה מוכנה', true); return; }
         const g = d.greeting.replace(/[^\p{L}\p{N}]+/gu, ' ').trim().toLowerCase();
         const clash = A.list.find(t => t.id !== d.id && String(t.greeting || '').replace(/[^\p{L}\p{N}]+/gu, ' ').trim().toLowerCase() === g);
         if (clash) { I().toast(`להודעה המוכנה יש כבר תבנית: "${clash.name || clash.headline}". שנה אותה קצת כדי שהבוט ידע להבדיל`, true); return; }
-        btn.disabled = true;
+        if (btn) btn.disabled = true;
         const now = new Date().toISOString();
         const t = { id: d.id || 'ad' + Date.now().toString(36), name: d.name || d.headline, productIds: d.productIds, goal: d.goal, notes: d.notes,
-            headline: d.headline, text: d.text, greeting: d.greeting, hint: d.hint, image: d.image, created_at: d.created_at || now, updated_at: now };
+            headline: d.headline, text: d.text, greeting: d.greeting, hint: d.hint, image: d.image, adsetId: d.adsetId === 'new' ? '' : d.adsetId || '', metaAdId: d.metaAdId || '', created_at: d.created_at || now, updated_at: now };
         try {
             await saveList(list => d.id ? list.map(x => x.id === d.id ? t : x) : [t, ...list].slice(0, 40));
+            if (quiet) { Object.assign(d, t, { adsetId: d.adsetId }); return true; }
             I().toast(d.id ? 'נשמר' : 'התבנית נשמרה. הבוט יזהה לקוחות שמגיעים ממנה');
             openList();
-        } catch { I().toast('השמירה נכשלה', true); btn.disabled = false; }
+        } catch { I().toast('השמירה נכשלה', true); if (btn) btn.disabled = false; }
     }
     async function del() {
         const d = A.draft;
@@ -231,11 +303,24 @@
             else if (ds.adsWrite !== undefined) write(b);
             else if (ds.adsVer) { useVersion(Number(ds.adsVer)); renderEdit(); }
             else if (ds.adsPic) { A.draft.image = ds.adsPic; renderEdit(); }
+            else if (ds.adsTargets !== undefined) { A.targets = null; renderEdit(); }
+            else if (ds.adsPublish !== undefined) publish();
+            else if (ds.adsNofile !== undefined) { A.media = null; renderEdit(); }
             else if (ds.adsSave !== undefined) save(b);
             else if (ds.adsCopy !== undefined) copyTexts();
             else if (ds.adsDel !== undefined) del();
         });
+        sh.addEventListener('change', async e => {
+            const d = A.draft; if (!d) return;
+            if (e.target.matches('[data-ads-adset]')) { d.adsetId = e.target.value; renderEdit(); }
+            else if (e.target.matches('[data-ads-file]') && e.target.files[0]) {
+                try { const m = await window.ElyaAdFile.prepare(e.target.files[0]); if (A.draft === d) { A.media = m; renderEdit(); } }
+                catch (err) { I().toast(err.message || 'לא הצלחתי לפתוח את הקובץ', true); }
+            }
+        });
         sh.addEventListener('input', e => {
+            const nc = e.target.dataset && e.target.dataset.adsNc;
+            if (nc && A.draft) { (A.draft.newCamp || (A.draft.newCamp = {}))[nc] = e.target.type === 'number' ? Number(e.target.value) : e.target.value; return; }
             const f = e.target.dataset && e.target.dataset.adsF;
             if (f && A.draft) {
                 A.draft[f] = e.target.value;

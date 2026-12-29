@@ -499,3 +499,17 @@ body.tabs .tabbed .convs { padding-bottom: .5rem; }
 .ch-compose textarea { resize: none; border: 0; border-radius: 16px; padding: .6rem .9rem; background: var(--field); outline: none; line-height: 1.35; box-shadow: var(--shadow); font: inherit; color: inherit; }
 .ch-btns { display: flex; gap: .4rem; flex-wrap: wrap; }
 .ch-btns > * { flex: 1; justify-content: center; text-align: center; white-space: nowrap; }
+
+/* קהל, תאריך סיום וקובץ מהמכשיר למודעות */
+.sa-file, .ads-file { position: relative; overflow: hidden; display: inline-block; cursor: pointer; }
+.sa-file input, .ads-file input { position: absolute; inset: 0; opacity: 0; cursor: pointer; font-size: 0; }
+.sa-file:focus-within, .ads-file:focus-within { outline: 2px solid currentColor; outline-offset: 2px; }
+.sa-pimg.own img, .sa-pimg video, .ad-img.own img, .ad-img video { width: 100%; height: auto; max-height: 480px; aspect-ratio: auto; object-fit: contain; display: block; background: #000; }
+.aud-chips { margin: .3rem 0; align-items: center; }
+.aud-res { display: grid; gap: .25rem; margin-top: .3rem; max-height: 220px; overflow-y: auto; }
+.aud-res button { text-align: start; border: 1px solid #ddd; background: #fff; border-radius: 8px; padding: .5rem .6rem; font: inherit; cursor: pointer; }
+.ads .sa-lab { display: block; font-size: .85rem; font-weight: 600; margin-bottom: .6rem; }
+.ads .sa-lab input, .ads .sa-lab select { width: 100%; box-sizing: border-box; font: inherit; font-size: 16px; padding: .55rem .7rem; border: 1px solid #ddd; border-radius: 10px; background: #fff; }
+.ads .aud-chips { display: flex; flex-wrap: wrap; gap: .4rem; }
+.ads-nc-row { display: grid; grid-template-columns: repeat(3, 1fr); gap: .5rem; }
+.ads-done { background: #e6f4ea; border-radius: 10px; padding: .7rem .8rem; }

@@ -171,6 +171,17 @@
         chart(d);
     }
 
+    // תאריך סיום, עותק ומחיקה. מחיקה רק אחרי שעוצרים
+    const dayOf = iso => new Date(iso).toLocaleDateString('en-CA', { timeZone: 'Asia/Jerusalem' });
+    const endNote = o => o.endsAt ? ` <span class="ma-end">⏱ עד ${dayOf(o.endsAt).split('-').reverse().slice(0, 2).join('.')}</span>` : '';
+    function tools(kind, o) {
+        const at = `data-kind="${kind}" data-id="${esc(o.id)}" data-name="${esc(o.name)}" ${S.busy ? 'disabled' : ''}`;
+        return `<div class="ma-tools"><label class="small">לעצור לבד בסוף היום של <input type="date" min="${ymd(new Date())}" value="${o.endsAt ? dayOf(o.endsAt) : ''}" data-ma-end ${at}></label>
+            ${o.endsAt ? `<button type="button" class="linkish" data-ma-endx ${at}>בלי תאריך סיום</button>` : ''}
+            <button type="button" class="btn small" data-ma-copy ${at}>📄 שכפול</button>
+            ${o.on ? '<span class="muted small">כדי למחוק, קודם עוצרים</span>' : `<button type="button" class="btn small ma-del" data-ma-del ${at}>🗑 מחיקה</button>`}</div>`;
+    }
+
     function row(a) {
         const [stLbl, stCls] = STATUS[a.status] || [a.status ? a.status.toLowerCase() : '', ''];
         const open = S.open === a.id;
@@ -179,7 +190,7 @@
             <div class="ma-line">${sw('ad', a.id, a.on, a.name)}
             <button type="button" class="ma-head" data-ma-open="${esc(a.id)}" aria-expanded="${open}">
                 ${a.thumb ? `<img src="${esc(a.thumb)}" alt="" loading="lazy" referrerpolicy="no-referrer">` : '<span class="sa-noimg">📣</span>'}
-                <span class="ma-mid"><b>${esc(a.name)}</b><small><span class="ma-st ${stCls}">${esc(stLbl)}</span> ${esc(a.campaign)}</small></span>
+                <span class="ma-mid"><b>${esc(a.name)}</b><small><span class="ma-st ${stCls}">${esc(stLbl)}</span>${endNote(a)} ${esc(a.campaign)}</small></span>
                 <span class="ma-num"><b>${money(a.spend)}</b><small>${n0(a.impressions)} צפיות · ${n0(a.clicks)} לחיצות</small></span>
                 <span class="ma-num"><small>${results(a)}</small></span>
             </button></div>
@@ -198,6 +209,7 @@
                     ${a.spend && a.siteOrders ? `<span>עלות להזמנה <b>${money(a.spend / a.siteOrders)}</b></span>` : ''}
                 </div>
                 <p class="muted small">${esc(a.adset)}${a.created ? ` · נוצרה ${new Date(a.created).toLocaleDateString('he-IL')}` : ''}</p>
+                ${tools('ad', a)}
                 <a class="btn small" href="${esc(link)}" target="_blank" rel="noopener">לפתוח במנהל המודעות ↗</a>
             </div>` : ''}
         </div>`;
@@ -221,17 +233,19 @@
         return `<div class="ma-row ma-camp ${open ? 'open' : ''}">
             <div class="ma-line">${sw('campaign', cp.id, cp.on, cp.name)}
             <button type="button" class="ma-head ma-chead" data-ma-copen="${esc(cp.id)}" aria-expanded="${open}">
-                <span class="ma-mid"><b>${esc(cp.name)}</b><small>${stLabel(cp.status)} ${esc(OBJ[cp.objective] || '')}${cp.ads ? ` · ${cp.ads} מודעות` : ''}</small></span>
+                <span class="ma-mid"><b>${esc(cp.name)}</b><small>${stLabel(cp.status)}${endNote(cp)} ${esc(OBJ[cp.objective] || '')}${cp.ads ? ` · ${cp.ads} מודעות` : ''}</small></span>
                 <span class="ma-num"><b>${money(cp.spend)}</b><small>${n0(cp.impressions)} צפיות · ${n0(cp.clicks)} לחיצות</small></span>
                 <span class="ma-num"><small>${results(cp)}</small></span>
             </button></div>
             <div class="ma-cbud">${cp.budgetOn === 'campaign' ? budgetLine('campaign', cp) : (sets.length === 1 ? budgetLine('adset', sets[0]) : '')}${cpo ? `<span class="muted small">עלות להזמנה <b>${money(cpo)}</b></span>` : ''}</div>
             ${open ? `<div class="ma-more">
-                ${sets.length > 1 || (sets.length === 1 && cp.budgetOn === 'campaign') ? `<p class="ma-sub">קבוצות מודעות</p>${sets.map(x => `<div class="ma-subrow">${sw('adset', x.id, x.on, x.name)}<span class="ma-mid"><b>${esc(x.name)}</b><small>${stLabel(x.status)}</small></span>${cp.budgetOn === 'adset' ? budgetLine('adset', x) : ''}</div>`).join('')}` : ''}
+                ${sets.length > 1 || (sets.length === 1 && (cp.budgetOn === 'campaign' || !sets[0].on)) ? `<p class="ma-sub">קבוצות מודעות</p>${sets.map(x => `<div class="ma-subrow">${sw('adset', x.id, x.on, x.name)}<span class="ma-mid"><b>${esc(x.name)}</b><small>${stLabel(x.status)}</small></span>${cp.budgetOn === 'adset' && sets.length > 1 ? budgetLine('adset', x) : ''}</div>`).join('')}` : ''}
                 ${ads.length ? `<p class="ma-sub">מודעות</p>${ads.map(a => `<div class="ma-subrow">${sw('ad', a.id, a.on, a.name)}
                     ${a.thumb ? `<img src="${esc(a.thumb)}" alt="" loading="lazy" referrerpolicy="no-referrer">` : '<span class="sa-noimg">📣</span>'}
                     <span class="ma-mid"><b>${esc(a.name)}</b><small>${stLabel(a.status)} ${money(a.spend)} · ${n0(a.clicks)} לחיצות</small></span>
                     <span class="ma-num"><small>${results(a)}</small></span></div>`).join('')}` : ''}
+                ${cp.on && (sets.every(x => !x.on) || (ads.length && ads.every(a => !a.on))) ? '<p class="small ma-issue">הקמפיין דלוק, אבל בתוכו הכול כבוי ולכן שום דבר לא רץ. מפעילים כאן גם את הקבוצה וגם מודעה אחת לפחות.</p>' : ''}
+                ${tools('campaign', cp)}
                 <a class="btn small" href="https://adsmanager.facebook.com/adsmanager/manage/campaigns?act=${actDigits()}&selected_campaign_ids=${encodeURIComponent(cp.id)}" target="_blank" rel="noopener">לפתוח במנהל המודעות ↗</a>
             </div>` : ''}
         </div>`;
@@ -239,11 +253,11 @@
 
     // שינוי במטא: רק אחרי אישור, ואז טוענים מחדש
     const KIND = { campaign: 'הקמפיין', adset: 'קבוצת המודעות', ad: 'המודעה' };
-    async function change(body, okMsg) {
+    async function change(body, okMsg, action = 'set') {
         S.busy = true; render();
         let msg = '';
         try {
-            const { data, error } = await A().db.functions.invoke('meta-ads', { body: { action: 'set', ...body } });
+            const { data, error } = await A().db.functions.invoke('meta-ads', { body: { action, ...body } });
             msg = error ? (await error.context?.json?.().catch(() => null))?.error || error.message : (data?.ok ? '' : data?.error || 'השינוי לא נשמר');
         } catch (e) { msg = e.message || 'השינוי לא נשמר'; }
         S.busy = false;
@@ -258,6 +272,13 @@
         if (!root || root.dataset.bound) return;
         root.dataset.bound = '1';
         root.addEventListener('toggle', e => { if (e.target.classList?.contains('ma-fd')) S.funnel = e.target.open; }, true);
+        root.addEventListener('change', e => {
+            const i = e.target; if (i.dataset?.maEnd === undefined || !i.value) return;
+            if (i.value < ymd(new Date())) { A().toast('התאריך כבר עבר', true); return; }
+            const day = i.value.split('-').reverse().join('.');
+            if (!confirm(`לעצור לבד את ${KIND[i.dataset.kind]} "${i.dataset.name}" בסוף היום של ${day}?`)) { render(); return; }
+            change({ kind: i.dataset.kind, id: i.dataset.id, date: i.value }, `ייעצר לבד בסוף ${day}`, 'end');
+        });
         root.addEventListener('click', async e => {
             const b = e.target.closest('button'); if (!b || !root.contains(b)) return;
             const ds = b.dataset;
@@ -278,6 +299,15 @@
                 if (v === Number(ds.old)) { S.edit = null; render(); return; }
                 if (!confirm(`לשנות את התקציב היומי של ${KIND[ds.maBsave]} "${ds.name}" מ-${money(ds.old)} ל-${money(v)}?`)) return;
                 change({ kind: ds.maBsave, id: ds.id, dailyBudget: v }, 'התקציב עודכן במטא');
+            }
+            else if (ds.maEndx !== undefined) change({ kind: ds.kind, id: ds.id, date: null }, 'תאריך הסיום הוסר', 'end');
+            else if (ds.maCopy !== undefined) {
+                if (!confirm(`לשכפל את ${KIND[ds.kind]} "${ds.name}"?\n\nהעותק נוצר מושהה ולא עולה כסף עד שמפעילים אותו.`)) return;
+                change({ kind: ds.kind, id: ds.id }, ds.kind === 'campaign' ? 'נוצר עותק מושהה. כדי שירוץ מפעילים את הקמפיין, הקבוצה והמודעה' : 'נוצר עותק מושהה', 'copy');
+            }
+            else if (ds.maDel !== undefined) {
+                if (!confirm(`למחוק ממטא את ${KIND[ds.kind]} "${ds.name}"${ds.kind === 'campaign' ? ' ואת כל המודעות שבתוכו' : ''}?\n\nאי אפשר לשחזר. אם אולי תרצה אותה שוב, עדיף להשאיר מושהה.`)) return;
+                change({ kind: ds.kind, id: ds.id }, 'נמחק במטא', 'remove');
             }
             else if (ds.maCp !== undefined) {
                 try { await navigator.clipboard.writeText('utm_source=meta&utm_medium=paid&utm_content={{ad.id}}'); A().toast('הועתק'); }

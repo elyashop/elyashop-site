@@ -9,7 +9,7 @@
     const MAX_PRODUCTS = 3;
     const GOALS = [['launch', '✨ הכרת מוצר'], ['sale', '🏷️ מבצע'], ['trust', '🛠️ התקנה קלה'], ['shabbat', '🕯️ שבת']];
     const LANDINGS = [['product', 'לדף המוצר'], ['cart', 'לתשלום, עם המוצרים בסל'], ['home', 'לדף הבית']];
-    const FORMATS = [['photo', '📷 תמונה מהאתר'], ['flyer', '🖼️ פלייר'], ['video', '🎬 סרטון קצר']];
+    const FORMATS = [['photo', '📷 תמונה מהאתר'], ['flyer', '🖼️ פלייר'], ['video', '🎬 סרטון קצר'], ['own', '📤 קובץ שלי']];
     const DISCOUNTS = [0, 10, 15, 20];
     const S = { list: [], products: null, stats: {}, view: 'list', draft: null, versions: [], busy: false, loaded: false,
         media: null, making: false, targets: null, publishing: false, settings: null };
@@ -90,6 +90,8 @@
     }
     const newId = () => 'ad_' + Date.now().toString(36);
     const hasCopy = d => d.headline && d.text;
+    const isVid = d => d.format === 'video' || (d.format === 'own' && String(S.media ? S.media.type : d.mediaType || '').startsWith('video'));
+    const clearMedia = () => { if (S.draft.format !== 'own') S.media = null; };   // קובץ שהועלה לא תלוי במוצר או בקוד
 
     // ---------- רשימה ----------
     async function openList() {
@@ -158,16 +160,17 @@
             ${hasCopy(d) ? `
             <div class="sa-grid">
                 <div><h3 class="sa-h">4. איך זה ייראה בפיד</h3>${preview(d, pics)}
-                    ${d.format !== 'photo' ? `<button type="button" class="btn small" data-sa-make ${S.making ? 'disabled' : ''}>${S.making ? (d.format === 'video' ? 'מכין סרטון… (כ-10 שניות)' : 'מכין…') : S.media && !S.media.saved ? '🔄 להכין מחדש' : d.format === 'video' ? '🎬 להכין את הסרטון' : '🖼️ להכין את הפלייר'}</button>` : ''}
+                    ${d.format === 'own' ? `<label class="btn small sa-file">${S.making ? 'מכין…' : S.media ? '🔄 להחליף קובץ' : '📤 לבחור תמונה או סרטון'}<input type="file" accept="${window.ElyaAdFile.accept}" data-sa-file ${S.making ? 'disabled' : ''}></label>
+                    <p class="muted small">סרטון עד 50 מגה. הכי טוב ריבוע או לאורך.</p>` : d.format !== 'photo' ? `<button type="button" class="btn small" data-sa-make ${S.making ? 'disabled' : ''}>${S.making ? (d.format === 'video' ? 'מכין סרטון… (כ-10 שניות)' : 'מכין…') : S.media && !S.media.saved ? '🔄 להכין מחדש' : d.format === 'video' ? '🎬 להכין את הסרטון' : '🖼️ להכין את הפלייר'}</button>` : ''}
                     ${S.imageIdea ? `<p class="muted small">💡 רעיון לתמונה: ${esc(S.imageIdea)}</p>` : ''}</div>
                 <div><h3 class="sa-h">5. אפשר לשנות</h3>
                     <label class="sa-lab">שם התבנית (רק בשבילך)<input data-sa-f="name" maxlength="40" value="${esc(d.name)}"></label>
-                    ${isStore(d) && d.format !== 'photo' ? `<label class="sa-lab">כותרת על ה${d.format === 'video' ? 'סרטון' : 'פלייר'}, שורה 1<input data-sa-f="line1" maxlength="40" value="${esc(d.line1 || storeLines(d)[0])}"></label>
+                    ${isStore(d) && ['flyer', 'video'].includes(d.format) ? `<label class="sa-lab">כותרת על ה${d.format === 'video' ? 'סרטון' : 'פלייר'}, שורה 1<input data-sa-f="line1" maxlength="40" value="${esc(d.line1 || storeLines(d)[0])}"></label>
                     <label class="sa-lab">שורה 2<input data-sa-f="line2" maxlength="40" value="${esc(d.line2 || storeLines(d)[1])}"></label>` : ''}
                     <label class="sa-lab">הטקסט הראשי<textarea data-sa-f="text" rows="4" maxlength="500">${esc(d.text)}</textarea></label>
                     <label class="sa-lab">כותרת <small data-sa-n="headline">${d.headline.length}/40</small><input data-sa-f="headline" maxlength="60" value="${esc(d.headline)}"></label>
                     <label class="sa-lab">תיאור קצר מתחת לכותרת <small data-sa-n="description">${(d.description || '').length}/30</small><input data-sa-f="description" maxlength="60" value="${esc(d.description)}"></label>
-                    ${pics.length > 1 ? `<div class="sa-lab">תמונה מהאתר</div><div class="sa-pics">${pics.map(u => `<button type="button" data-sa-pic="${esc(u)}" class="${u === d.image ? 'on' : ''}"><img src="${esc(img(u))}" alt="" loading="lazy"></button>`).join('')}</div>` : ''}
+                    ${pics.length > 1 && d.format !== 'own' ? `<div class="sa-lab">תמונה מהאתר</div><div class="sa-pics">${pics.map(u => `<button type="button" data-sa-pic="${esc(u)}" class="${u === d.image ? 'on' : ''}"><img src="${esc(img(u))}" alt="" loading="lazy"></button>`).join('')}</div>` : ''}
                 </div>
             </div>
             <h3 class="sa-h">6. יוצרים את המודעה במטא</h3>
@@ -199,7 +202,7 @@
             const { data, error } = await A().db.functions.invoke('meta-ads', { body: { action: 'targets' } });
             const msg = error ? (await error.context?.json?.().catch(() => null))?.error || error.message : data?.error;
             if (msg) throw new Error(msg);
-            S.targets = data.adsets || [];
+            S.targets = (data.adsets || []).filter(x => !x.whatsapp);
         } catch (e) { S.targets = { error: e.message || 'לא הצלחתי לטעון את הקמפיינים ממטא' }; }
         if (S.view === 'edit') renderEdit();
     }
@@ -213,7 +216,8 @@
                 <label class="sa-lab">מגיל<input data-sa-nc="ageMin" type="number" min="18" max="65" value="${esc(n.ageMin)}" inputmode="numeric"></label>
                 <label class="sa-lab">עד גיל<input data-sa-nc="ageMax" type="number" min="18" max="65" value="${esc(n.ageMax)}" inputmode="numeric"></label>
             </div>
-            <p class="muted small">כל ישראל. הקמפיין נוצר מושהה, וגם אחרי שמפעילים אותו הוא לא יוציא יותר מ-₪${esc(n.budget)} ביום.</p>
+            ${window.ElyaAudience.html(n)}
+            <p class="muted small">הקמפיין נוצר מושהה, וגם אחרי שמפעילים אותו הוא לא יוציא יותר מ-₪${esc(n.budget)} ביום.</p>
         </div>`;
     }
     function publishBox(d) {
@@ -225,17 +229,18 @@
             <button type="button" class="btn primary" data-sa-replace ${S.publishing || !can ? 'disabled' : ''}>${S.publishing ? esc(S.publishing) : fresh ? '🔄 להחליף את התמונה והטקסט במודעה הקיימת' : '🔄 להחליף את הטקסט במודעה הקיימת'}</button>
             <p class="muted small">${fresh
                 ? 'מה שכאן נכנס לאותה מודעה במטא, עם אותו מספר ואותן תוצאות. היא נשארת פועלת או מושהית כמו שהיא ובאותו תקציב, ומטא בודקת אותה שוב לפני שהשינוי מופיע.'
+                : d.format === 'own' ? 'התמונה או הסרטון הנוכחיים נשארים. כדי להחליף גם אותם, בוחרים קובץ חדש למעלה, ליד התצוגה.'
                 : 'התמונה הנוכחית נשארת. שינית את הכותרות על ה' + (d.format === 'video' ? 'סרטון' : 'פלייר') + '? קודם מכינים אותו מחדש (למעלה, ליד התצוגה), ואז גם התמונה מתחלפת.'}</p>`;
         }
         const T = S.targets;
         if (T === null || T === 'loading') return '<p class="muted small">טוען את הקמפיינים ממטא…</p>';
         if (T.error) return `<p class="muted small">${esc(T.error)}</p><button type="button" class="btn small" data-sa-targets>לנסות שוב</button>`;
-        if (!d.adsetId || (d.adsetId !== 'new' && !T.some(x => x.id === d.adsetId))) d.adsetId = T.length ? T[0].id : 'new';
+        if (!S.publishing && (!d.adsetId || (d.adsetId !== 'new' && !T.some(x => x.id === d.adsetId)))) d.adsetId = T.length ? T[0].id : 'new';
         const ready = d.format === 'photo' ? !!d.image : !!(S.media && S.media.blob || S.media && S.media.saved);
         return `<label class="sa-lab">לאיזה קמפיין להכניס?<select data-sa-adset>${T.map(x => `<option value="${esc(x.id)}" ${x.id === d.adsetId ? 'selected' : ''}>${esc(x.campaign)} · ${esc(x.name)}${x.on ? '' : ' (מושהה)'}</option>`).join('')}<option value="new" ${d.adsetId === 'new' ? 'selected' : ''}>➕ קמפיין חדש</option></select></label>
             ${d.adsetId === 'new' ? newCampBox(d) : ''}
             <button type="button" class="btn primary" data-sa-publish ${S.publishing || !ready ? 'disabled' : ''}>${S.publishing ? esc(S.publishing) : '📣 ליצור את המודעה במטא'}</button>
-            <p class="muted small">${ready ? 'המודעה נוצרת מושהית ולא עולה כסף עד שמפעילים אותה. התמונה או הסרטון, הקישור לאתר והסימון שמראה בהזמנות מאיזו מודעה הלקוח הגיע, נכנסים לבד.' : d.format === 'video' ? 'קודם מכינים את הסרטון (למעלה, ליד התצוגה).' : 'קודם מכינים את הפלייר (למעלה, ליד התצוגה).'}</p>`;
+            <p class="muted small">${ready ? 'המודעה נוצרת מושהית ולא עולה כסף עד שמפעילים אותה. התמונה או הסרטון, הקישור לאתר והסימון שמראה בהזמנות מאיזו מודעה הלקוח הגיע, נכנסים לבד.' : d.format === 'own' ? 'קודם בוחרים תמונה או סרטון (למעלה, ליד התצוגה).' : d.format === 'video' ? 'קודם מכינים את הסרטון (למעלה, ליד התצוגה).' : 'קודם מכינים את הפלייר (למעלה, ליד התצוגה).'}</p>`;
     }
     const newCode = pct => 'ELYA' + pct + Array.from(crypto.getRandomValues(new Uint8Array(3)), b => 'ABCDEFGHJKMNPQRSTUVWXYZ23456789'[b % 31]).join('');
     function studioOpts(d) {
@@ -281,15 +286,10 @@
         S.making = false;
         if (S.view === 'edit') renderEdit();
     }
-    async function upload(blob, ext, type) {
-        const db = A().db;
-        const path = `ads/${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}.${ext}`;
-        const { error } = await db.storage.from('product-images').upload(path, blob, { contentType: type, cacheControl: '31536000' });
-        if (error) throw new Error('העלאת הקובץ נכשלה');
-        return db.storage.from('product-images').getPublicUrl(path).data.publicUrl;
-    }
+    const upload = (...a) => window.ElyaAdFile.upload(...a);
     async function publish() {
         const d = S.draft;
+        if (d.newCamp && d.adsetId === 'new' && d.newCamp.end && d.newCamp.end < window.ElyaAudience.today()) { toast('תאריך הסיום כבר עבר', true); return; }
         const T = Array.isArray(S.targets) ? S.targets : [];
         const fresh = d.adsetId === 'new', nc = d.newCamp || {};
         const set = fresh ? { campaign: nc.name } : T.find(x => x.id === d.adsetId);
@@ -302,7 +302,7 @@
         }
         if (d.discount && !/^[A-Z0-9]{4,20}$/.test(d.code || '')) { toast('קוד ההנחה צריך 4 עד 20 אותיות באנגלית או מספרים', true); return; }
         if (!confirm(fresh
-            ? `ליצור קמפיין חדש "${nc.name}" (${nc.goal === 'traffic' ? 'כניסות לאתר' : 'מכירות באתר'}, ₪${nc.budget} ליום, גילאי ${nc.ageMin}-${nc.ageMax}) ואת המודעה בתוכו?\n\nהכול ייווצר מושהה ולא יעלה כסף עד שתפעיל.${d.discount && !d.couponMade ? `\nקוד ההנחה ${d.code} (${d.discount}%) ייווצר בקופונים.` : ''}`
+            ? `ליצור קמפיין חדש "${nc.name}" (${nc.goal === 'traffic' ? 'כניסות לאתר' : 'מכירות באתר'}, ₪${nc.budget} ליום, גילאי ${nc.ageMin}-${nc.ageMax}) ואת המודעה בתוכו?\n${window.ElyaAudience.summary(nc)}\n\nהכול ייווצר מושהה ולא יעלה כסף עד שתפעיל.${d.discount && !d.couponMade ? `\nקוד ההנחה ${d.code} (${d.discount}%) ייווצר בקופונים.` : ''}`
             : `ליצור את המודעה במטא, בקמפיין "${set.campaign}"?\n\nהיא תיווצר מושהית ולא תעלה כסף עד שתפעיל אותה.${d.discount && !d.couponMade ? `\nקוד ההנחה ${d.code} (${d.discount}%) ייווצר בקופונים.` : ''}`)) return;
         const step = t => { S.publishing = t; renderEdit(); };
         try {
@@ -319,9 +319,10 @@
             }
             if (fresh) {
                 step('יוצר קמפיין חדש…');
-                const r = await A().db.functions.invoke('meta-ads', { body: { action: 'campaign', name: nc.name, goal: nc.goal, budget: Number(nc.budget), ageMin: Number(nc.ageMin), ageMax: Number(nc.ageMax) } });
+                const r = await A().db.functions.invoke('meta-ads', { body: { action: 'campaign', name: nc.name, goal: nc.goal, budget: Number(nc.budget), ageMin: Number(nc.ageMin), ageMax: Number(nc.ageMax), ...window.ElyaAudience.fields(nc) } });
                 const m = r.error ? (await r.error.context?.json?.().catch(() => null))?.error || r.error.message : r.data?.error;
                 if (m) throw new Error(m);
+                if (r.data.endSaved === false) toast('הקמפיין נוצר, אבל תאריך הסיום לא נשמר. אפשר לקבוע אותו ברשימה למעלה', true);
                 d.adsetId = r.data.adsetId; delete d.newCamp;
                 await save(null, true);
                 S.targets = null;
@@ -331,10 +332,10 @@
             if (d.format === 'photo') {
                 const r = await fetch(img(d.image)); if (!r.ok) throw new Error('לא הצלחתי לקרוא את התמונה');
                 const b = await r.blob(); url = await upload(b, 'jpg', b.type || 'image/jpeg');
-            } else if (S.media && S.media.saved) { url = d.mediaUrl; thumb = d.thumbUrl || ''; media = d.format === 'video' ? 'video' : 'image'; }
+            } else if (S.media && S.media.saved) { url = d.mediaUrl; thumb = d.thumbUrl || ''; media = isVid(d) ? 'video' : 'image'; }
             else {
                 url = await upload(S.media.blob, S.media.ext, S.media.type);
-                if (d.format === 'video') { media = 'video'; thumb = await upload(S.media.thumb, 'jpg', 'image/jpeg'); }
+                if (isVid(d)) { media = 'video'; thumb = await upload(S.media.thumb, 'jpg', 'image/jpeg'); }
             }
             step(media === 'video' ? 'מטא מעבדת את הסרטון… (עד דקה וחצי)' : 'יוצר במטא…');
             const link = new URL(linkOf(d)); ['utm_source', 'utm_medium'].forEach(k => link.searchParams.delete(k));
@@ -344,6 +345,7 @@
             if (msg) throw new Error(msg);
             d.metaAdId = data.adId; d.mediaUrl = url; d.thumbUrl = thumb; d.mediaType = media === 'video' ? 'video/mp4' : 'image/jpeg';
             await save(null, true);
+            if (S.media) S.media = { url, type: d.mediaType, saved: true };
             toast('המודעה נוצרה במטא, מושהית. מפעילים אותה בלשונית למעלה');
             if (window.ElyaMetaAds) window.ElyaMetaAds.reload();
         } catch (e) { toast(e.message || 'היצירה נכשלה', true); }
@@ -362,7 +364,7 @@
             step('שומר…');
             await save(null, true);
             step('מעלה את המודעה…');
-            let media = d.format === 'video' ? 'video' : 'image', url, thumb = '';
+            let media = isVid(d) ? 'video' : 'image', url, thumb = '';
             if (d.format === 'photo') {
                 const r = await fetch(img(d.image)); if (!r.ok) throw new Error('לא הצלחתי לקרוא את התמונה');
                 const b = await r.blob(); url = await upload(b, 'jpg', b.type || 'image/jpeg');
@@ -396,7 +398,7 @@
         return `<div class="sa-prev">
             <div class="sa-ptop"><span class="sa-logo"><img src="/images/logo.jpg" alt=""></span><span><b>Elyashop</b><small>ממומן · 🌐</small></span><span class="sa-dots">···</span></div>
             <p class="sa-ptext">${esc(d.text).replace(/\n/g, '<br>')}</p>
-            <div class="sa-pimg">${visual || (d.format !== 'photo' ? `<span class="sa-noimg sa-wait">${d.format === 'video' ? '🎬 הסרטון יופיע כאן' : '🖼️ הפלייר יופיע כאן'}</span>` : pic ? `<img src="${esc(img(pic))}" alt="">` : '<span class="sa-noimg">📷</span>')}</div>
+            <div class="sa-pimg${d.format === 'own' ? ' own' : ''}">${visual || (d.format !== 'photo' ? `<span class="sa-noimg sa-wait">${d.format === 'own' ? '📤 הקובץ שלך יופיע כאן' : d.format === 'video' ? '🎬 הסרטון יופיע כאן' : '🖼️ הפלייר יופיע כאן'}</span>` : pic ? `<img src="${esc(img(pic))}" alt="">` : '<span class="sa-noimg">📷</span>')}</div>
             <div class="sa-pbar"><span><small>ELYASHOP.NET</small><b>${esc(d.headline)}</b>${d.description ? `<small class="sa-pdesc">${esc(d.description)}</small>` : ''}</span><span class="sa-cta">לקנייה</span></div>
         </div>`;
     }
@@ -471,7 +473,7 @@
                 else if (d.productIds.length >= MAX_PRODUCTS) { toast(`עד ${MAX_PRODUCTS} מוצרים במודעה`, true); return; }
                 else d.productIds.push(id);
                 if (d.image && !d.productIds.map(byId).filter(Boolean).flatMap(picsOf).includes(d.image)) d.image = '';
-                if (!d.metaAdId) S.media = null;
+                if (!d.metaAdId) clearMedia();
                 keepNotes(); renderEdit();
             }
             else if (ds.saGoal) { S.draft.goal = ds.saGoal; keepNotes(); renderEdit(); }
@@ -480,7 +482,7 @@
             else if (ds.saDisc !== undefined) {
                 const d = S.draft;
                 if (d.metaAdId) { toast('המודעה כבר נוצרה במטא. למבצע אחר פותחים מודעה חדשה', true); return; }
-                d.discount = Number(ds.saDisc); d.code = d.discount ? newCode(d.discount) : ''; d.couponMade = false; S.media = null; keepNotes(); renderEdit();
+                d.discount = Number(ds.saDisc); d.code = d.discount ? newCode(d.discount) : ''; d.couponMade = false; clearMedia(); keepNotes(); renderEdit();
             }
             else if (ds.saMake !== undefined) { keepNotes(); make(); }
             else if (ds.saTargets !== undefined) { S.targets = null; renderEdit(); }
@@ -493,12 +495,21 @@
             else if (ds.saCp) copy(ds.saCp);
             else if (ds.saDel !== undefined) del();
         });
-        root.addEventListener('change', e => { if (e.target.matches('[data-sa-adset]') && S.draft) { S.draft.adsetId = e.target.value; renderEdit(); } if (e.target.matches('[data-sa-nc]') && S.draft) { const n = S.draft.newCamp || (S.draft.newCamp = {}); n[e.target.dataset.saNc] = e.target.type === 'number' ? Number(e.target.value) : e.target.value; if (e.target.dataset.saNc !== 'name') renderEdit(); } if (e.target.matches('[data-sa-code]') && S.draft) { keepNotes(); renderEdit(); } });
+        root.addEventListener('change', async e => {
+            if (e.target.matches('[data-sa-file]') && S.draft) {
+                const file = e.target.files[0], d = S.draft; if (!file) return;
+                keepNotes(); S.making = true; renderEdit();
+                try { const m = await window.ElyaAdFile.prepare(file); if (S.draft === d) S.media = m; }
+                catch (err) { toast(err.message || 'לא הצלחתי לפתוח את הקובץ', true); }
+                S.making = false; if (S.view === 'edit' && S.draft === d) renderEdit();
+                return;
+            }
+            if (e.target.matches('[data-sa-adset]') && S.draft) { S.draft.adsetId = e.target.value; renderEdit(); } if (e.target.matches('[data-sa-nc]') && S.draft) { const n = S.draft.newCamp || (S.draft.newCamp = {}); n[e.target.dataset.saNc] = e.target.type === 'number' ? Number(e.target.value) : e.target.value; if (e.target.dataset.saNc !== 'name') renderEdit(); } if (e.target.matches('[data-sa-code]') && S.draft) { keepNotes(); renderEdit(); } });
         root.addEventListener('input', e => {
             if (e.target.matches('[data-sa-code]') && S.draft && !S.draft.couponMade) {
                 const v = e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, '');
                 if (v !== e.target.value) e.target.value = v;
-                S.draft.code = v; S.media = null;
+                S.draft.code = v; clearMedia();
                 return;
             }
             const f = e.target.dataset && e.target.dataset.saF;
