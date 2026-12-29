@@ -7,7 +7,7 @@
     const $$ = (s, r = document) => Array.from(r.querySelectorAll(s));
     const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
     const VAPID_PUBLIC = 'BGDrclNBxqhxkeJMMCO5kFMe1NB0X2_gKNHnciKCn7qVflDz4rSUzqyjSrOICIbyo4xmwIMYoSjNCYQLMynNF8M';
-    const KINDS = [['handoff', '🙋 הבוט מעביר אליך שיחה'], ['wa_msg', '💬 כל הודעה חדשה מלקוח'], ['cart', '🛒 לקוח מהאתר הוסיף לסל ולא הזמין'], ['order', '📦 הזמנה חדשה באתר'], ['paid', '💳 התקבל תשלום'], ['parcel', '🚚 עדכון על משלוחים']];
+    const KINDS = [['handoff', '🙋 הבוט מעביר אליך שיחה'], ['wa_msg', '💬 כל הודעה חדשה מלקוח'], ['cart', '🛒 לקוח מהאתר הוסיף לסל ולא הזמין'], ['order', '📦 הזמנה חדשה באתר'], ['paid', '💳 התקבל תשלום'], ['parcel', '🚚 עדכון על משלוחים'], ['stock', '⚠️ הוזמן מוצר שחסר במלאי']];
     const ua = navigator.userAgent;
     const isIOS = /iPad|iPhone|iPod/.test(ua) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
     const isAndroid = /Android/.test(ua);

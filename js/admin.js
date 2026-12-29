@@ -257,6 +257,42 @@
                 ${!ok && /^https?:\/\//.test(url) ? ` <a class="btn small" href="${esc(url)}" target="_blank" rel="noopener noreferrer">לאליאקספרס ↗</a>` : ''} <a class="btn small" href="stock#${ok ? 'coming' : 'order'}" target="_blank" rel="noopener">למלאי ↗</a></div>`;
         }).join('');
     }
+    // ---------- מוצר חסר: הודעה מוכנה ללקוח. לא נשלחת לבד. אותו נוסח גם ב-supabase/44_delay_message.sql ----------
+    const DELAY_MARK = '⏳ הלקוח עודכן על זמן האספקה';
+    const needsDelayMsg = o => supply(o).length > 0 && !String(o.admin_notes || '').includes(DELAY_MARK);
+    const delayText = (o, d) => `שלום ${String(o.customer_name || '').trim().split(/\s+/)[0]}, לגבי הזמנה ${o.order_number} מ-Elyashop: האספקה תיקח יותר מהרגיל, עד ${d ? d.split('-').reverse().slice(0, 2).map(Number).join('.') : '[תאריך]'}. אם זה מתאים לך, לא צריך לעשות כלום. אם לא, אפשר לבטל${o.payment_status === 'paid' ? ' ולקבל החזר מלא' : ''}.`;
+    function delayHtml(o) {
+        if (!needsDelayMsg(o)) return '';
+        return `<div class="delay-box"><b>✍️ הודעה מוכנה ללקוח על זמן האספקה</b> <span class="muted small">לא נשלחה</span>
+            <label class="small">עד איזה תאריך להבטיח? <input type="date" data-delay-date></label>
+            <textarea data-delay-text rows="4" aria-label="ההודעה ללקוח">${esc(delayText(o))}</textarea>
+            <div class="order-actions"><button type="button" class="btn small primary" data-delay-wa>💬 לפתוח בוואטסאפ</button><button type="button" class="btn small" data-delay-copy>📋 העתקה</button><button type="button" class="btn small" data-delay-done>כבר עדכנתי אותו ✓</button></div></div>`;
+    }
+    document.addEventListener('input', e => {
+        if (!e.target.matches('[data-delay-date]')) return;
+        const o = state.orders.find(x => String(x.id) === e.target.closest('.order').dataset.id);
+        e.target.closest('.delay-box').querySelector('[data-delay-text]').value = delayText(o, e.target.value);
+    });
+    document.addEventListener('click', async e => {
+        const b = e.target.closest('[data-delay-wa],[data-delay-copy],[data-delay-done]'); if (!b) return;
+        const box = b.closest('.delay-box'), o = state.orders.find(x => String(x.id) === b.closest('.order').dataset.id), text = box.querySelector('[data-delay-text]').value.trim(), day = box.querySelector('[data-delay-date]').value;
+        if (b.matches('[data-delay-done]')) {
+            await busy(b, async () => {
+                const note = `${DELAY_MARK} ${new Date().toLocaleDateString('he-IL', { day: 'numeric', month: 'numeric' })}${day ? `, עד ${day.split('-').reverse().slice(0, 2).map(Number).join('.')}` : ''}`;
+                const cur = await db.from('orders').select('admin_notes').eq('id', o.id).maybeSingle();
+                if (cur.error) return fail(cur.error, 'הסימון');
+                const notes = [cur.data?.admin_notes, note].filter(Boolean).join('\n');
+                const { error } = await db.from('orders').update({ admin_notes: notes }).eq('id', o.id);
+                if (error) return fail(error, 'הסימון');
+                o.admin_notes = notes; const n = b.closest('.order').querySelector('[data-notes]'); if (n) n.value = notes;
+                box.remove(); toast('סומן שהלקוח עודכן');
+            });
+            return;
+        }
+        if (/\[תאריך\]/.test(text)) { toast('צריך לבחור תאריך קודם', true); box.querySelector('[data-delay-date]').focus(); return; }
+        if (b.matches('[data-delay-wa]')) { window.open(waLink(o.phone, text), '_blank', 'noopener'); toast('ההודעה נפתחה בוואטסאפ. אחרי ששלחת, לסמן "כבר עדכנתי אותו"'); return; }
+        try { await navigator.clipboard.writeText(text); toast('ההודעה הועתקה'); } catch (_) { toast('לא הצלחתי להעתיק', true); }
+    });
     function orderHtml(o, compact) {
         return `
         <div class="order s-${esc(o.status)}" data-id="${o.id}">
@@ -290,6 +326,7 @@
             ${window.ElyaShipper ? window.ElyaShipper.box(o) : ''}
             ${payRow(o)}
             ${supplyHtml(o)}
+            ${delayHtml(o)}
             ${statusLogHtml(o)}
             ${messagesHtml(o)}
             <div class="order-editor" hidden></div>
@@ -834,6 +871,7 @@
             [cnt('new'), 'הזמנות חדשות לאשר', 'orange', 'orders', 'new'],
             [cnt('confirmed'), 'ממתינות לתשלום', 'blue', 'orders', 'confirmed'],
             [cnt('paid'), 'שולמו, צריך לשלוח', 'green', 'orders', 'paid'],
+            [state.orders.filter(needsDelayMsg).length, 'לקוחות לעדכן שמוצר מתעכב', 'orange', 'orders', ''],
             [short, 'הזמנות שצריך להזמין להן מהספק', 'red', 'orders', ''],
             [onWay, 'הזמנות שמחכות לסחורה שבדרך', 'blue', 'orders', ''],
             [state.pendingReviews || 0, 'ביקורות לאישור', 'purple', 'settings:reviews', null]
