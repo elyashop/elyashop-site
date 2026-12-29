@@ -188,6 +188,22 @@
     }
     const readForm = (card, f) => card.querySelectorAll('.shipper-box [data-shp]').forEach(i => { f[i.dataset.shp] = i.value.trim(); });
 
+    // המחיר מחושב בשרת ברקע ונשמר, והטלפון רק שואל אם הוא מוכן. ניתוק קצר לא מפיל את הבקשה.
+    async function askPrice(body, tick) {
+        const job = crypto.randomUUID(), t0 = Date.now(), send = () => invoke({ ...body, job });
+        let sent = false, tries = 0, last = 0, bad = null;
+        const start = () => { tries++; last = Date.now(); send().then(() => { sent = true; }, e => { if (e.data || !/Failed to send|fetch|network/i.test(e.message)) bad = e; }); };
+        start();
+        while (Date.now() - t0 < 110000) {
+            await new Promise(r => setTimeout(r, 1500));
+            tick(Math.round((Date.now() - t0) / 1000));
+            if (bad) throw bad;
+            const { data } = await A().db.from('shipper_quotes').select('result').eq('id', job).maybeSingle();
+            if (data && data.result) { if (data.result.ok === false) throw Object.assign(new Error(data.result.error || 'שגיאה'), { data: data.result }); return data.result; }
+            if (!data && !sent && tries < 3 && Date.now() - last > 8000) start(); // הבקשה לא הגיעה לשרת. אותו מספר, אז אין כפילות
+        }
+        throw new Error('Shipper לא עונה כרגע. כדאי לנסות שוב בעוד כמה דקות. כלום לא הוזמן ולא חויב.');
+    }
     async function quote(btn) {
         const { card, id, o } = orderOf(btn), f = forms.get(id);
         if (!o || !f) return;
@@ -197,7 +213,7 @@
             btn.textContent = 'מבקש מחיר…';
             try {
                 const box = {}; ['length', 'width', 'height', 'weight'].forEach(k => { if (Number(f[k]) > 0) box[k] = Number(f[k]); });
-                const r = await invoke({ action: 'quote', orderId: id, box, to: { city: f.city, street: f.street, street2: f.street2 } });
+                const r = await askPrice({ action: 'quote', orderId: id, box, to: { city: f.city, street: f.street, street2: f.street2 } }, s => { btn.textContent = `מבקש מחיר… ${s} שנ'`; });
                 if (!r.shipmentId || !(r.rates || []).length) return renderForm(card, o, f, 'Shipper לא החזיר מחירים לכתובת הזאת. כדאי לבדוק שהעיר והרחוב כתובים נכון.');
                 f.q = r;
                 f.rate = (r.rates.find(isPost) || r.rates[0]).id;

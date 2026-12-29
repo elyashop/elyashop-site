@@ -3,6 +3,8 @@
 // saved in the Shipper account; the admin asks for a confirmation with the exact price before calling it.
 // POST { action: "status" }            -> { ok, configured, from } : is SHIPPER_TOKEN set, and is the pickup address filled in
 // POST { action: "quote", orderId, box?, to? } -> { ok, shipmentId, rates: [...], to, pickup } (to: {city,street,street2} corrects the address; box: {length,width,height,weight} for this parcel) : prices from the carriers for this order (Israel to Israel).
+//      With job (a new uuid) it answers { ok, pending } at once, works in the background and writes the answer to shipper_quotes,
+//      because the carriers can take long and a phone drops a long request.
 //      Shipper keeps the request as a draft shipment in the account; nothing is booked or paid.
 // POST { action: "book", orderId, shipmentId, rateId, amount, date, from, to, instructions, again? }
 //   -> { ok, booked, ... } : books the chosen rate with a pickup and charges. The price is read again from Shipper and must equal
@@ -29,6 +31,14 @@ Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: cors });
   if (req.method !== "POST") return json({ error: "method not allowed" }, 405);
   const auth = req.headers.get("Authorization") ?? "";
+  // The database (x-push-key) may only ask for a price, to check that Shipper answers. It can never book.
+  const key = req.headers.get("x-push-key");
+  if (key) {
+    if (key !== (await admin.rpc("_push_secret", { p_name: "push_key" })).data) return json({ error: "forbidden" }, 403);
+    const b = await req.json().catch(() => ({}));
+    if (b.action !== "quote") return json({ error: "forbidden" }, 403);
+    return json(await startQuote(env("SHIPPER_TOKEN"), await config(), b));
+  }
   if (!auth.startsWith("Bearer ")) return json({ error: "צריך להתחבר" }, 401);
   let anonKey = env("SUPABASE_ANON_KEY");
   if (!anonKey) { try { anonKey = Object.values(JSON.parse(env("SUPABASE_PUBLISHABLE_KEYS") || "{}"))[0] as string; } catch { /* ignore */ } }
@@ -43,6 +53,7 @@ Deno.serve(async (req) => {
     const token = env("SHIPPER_TOKEN");
     if (body.action === "status") return json({ ok: true, configured: !!token, from: !!(cfg.city && cfg.street) });
     if (!token) return json({ ok: false, setup: true, error: "Shipper עוד לא מחובר: צריך ליצור אפליקציה באתר של Shipper ולשים את המפתח ב-Supabase בשם SHIPPER_TOKEN." });
+    if (body.action === "quote" && body.job) return json(await startQuote(token, cfg, body));
     if (body.action === "quote") return json(await quote(token, cfg, body.orderId, body.box, body.to));
     if (body.action === "book") return json(await book(token, body));
     if (body.action === "track") return json(await track(token, body.orderId));
@@ -68,12 +79,17 @@ async function order(id: unknown) {
 // GET, POST /shipments (a price request) and, only from book(), POST /transactions (books and charges).
 async function call(method: "GET" | "POST", path: string, token: string, body?: unknown, charge = false) {
   if (method !== "GET" && path !== "/shipments" && !(charge && path === "/transactions")) throw new Error("blocked");
+  const t0 = Date.now(), slow = method === "POST" && !charge;
   const res = await fetch(API + path, {
     method,
     headers: { Authorization: `Bearer ${token}`, Accept: "application/json", ...(body ? { "Content-Type": "application/json" } : {}) },
     body: body ? JSON.stringify(body) : undefined,
-    signal: AbortSignal.timeout(charge ? 90_000 : 30_000),
+    signal: AbortSignal.timeout(charge ? 90_000 : slow ? 75_000 : 20_000),
+  }).catch((e) => {
+    console.log("[shipper]", method, path.split("?")[0], "no answer after", Date.now() - t0, "ms", String(e));
+    throw charge ? e : new Error("Shipper לא עונה כרגע. כדאי לנסות שוב בעוד כמה דקות. כלום לא הוזמן ולא חויב.");
   });
+  if (Date.now() - t0 > 3000 || slow) console.log("[shipper]", method, path.split("?")[0], res.status, Date.now() - t0, "ms");
   const j = await res.json().catch(() => ({}));
   if (res.status === 401) throw Object.assign(new Error("Shipper לא מכיר את המפתח. צריך לבדוק את SHIPPER_TOKEN ב-Supabase."), { status: 401 });
   if (!res.ok) {
@@ -96,6 +112,18 @@ async function settings() {
 }
 const num = (v: unknown, d: number) => { const x = Number(v); return Number.isFinite(x) && x > 0 ? Math.round(x * 1000) / 1000 : d; };
 
+async function startQuote(token: string, cfg: Record<string, any>, b: any) {
+  const id = String(b.job ?? "");
+  if (!/^[0-9a-f-]{36}$/i.test(id) || !Number.isFinite(Number(b.orderId))) return { ok: false, error: "bad job" };
+  const { error } = await admin.from("shipper_quotes").insert({ id, order_id: Number(b.orderId) });
+  if (error) return error.code === "23505" ? { ok: true, pending: true } : { ok: false, error: error.message };
+  const work = quote(token, cfg, b.orderId, b.box, b.to)
+    .catch((e) => ({ ok: false, error: String((e as Error)?.message ?? e) }))
+    .then((result) => admin.from("shipper_quotes").update({ result, done_at: new Date().toISOString() }).eq("id", id));
+  const rt = (globalThis as any).EdgeRuntime;
+  if (rt?.waitUntil) rt.waitUntil(work); else await work;
+  return { ok: true, pending: true };
+}
 async function quote(token: string, cfg: Record<string, any>, orderId: unknown, box?: Record<string, unknown>, dest?: Record<string, unknown>) {
   if (!cfg.city || !cfg.street) return { ok: false, needsFrom: true, error: "חסרה כתובת האיסוף שלך ל-Shipper. ממלאים אותה בהגדרות, בחלק של המשלוח." };
   const o = await order(orderId);
@@ -122,6 +150,7 @@ async function quote(token: string, cfg: Record<string, any>, orderId: unknown, 
     customs_declaration: { currency: "ILS", items: [{ description: "Smart home products", quantity: Math.max(1, qty), item_weight: weight, item_value: Math.max(1, Number(o.items_total) || 1), origin_country_code: "IL" }] },
     unit_of_measurement: "metric", parcels_type: "COMMODITY", currency: "ILS", has_insurance: false,
   };
+  const pickup = lastPickup(token); // read while the carriers are asked for prices
   let s: any;
   try { s = await call("POST", "/shipments", token, req); }
   catch (e) {
@@ -141,7 +170,7 @@ async function quote(token: string, cfg: Record<string, any>, orderId: unknown, 
     to: { city: at.city_name ?? city, street: at.street_1 ?? street, street2 },
     // Shipper keeps the apartment only if it comes back in the answer. The admin shows a warning when it does not.
     street2Kept: !street2 || [at.street_1, at.street_2, at.street_3].some((x: unknown) => String(x ?? "").includes(street2)),
-    pickup: await lastPickup(token),
+    pickup: await pickup,
   };
 }
 
