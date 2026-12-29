@@ -13,6 +13,7 @@
     const STATUS = { new: 'חדשה', confirmed: 'אושרה', paid: 'שולמה', shipped: 'נשלחה', delivered: 'נמסרה', cancelled: 'בוטלה' };
     const CONTENT_FIELDS = [
         ['announcement', 'פס הודעה בראש האתר', 'wide'],
+        ['promo', 'פס מבצע מודגש (כתום, מתחת לפס ההודעה)', 'wide'], ['promoUntil', 'פס המבצע נעלם אחרי', '', 'date'],
         ['heroBadge', 'תגית מעל הכותרת'], ['heroTitle', 'כותרת ראשית — שורה 1'], ['heroTitle2', 'כותרת ראשית — שורה 2'],
         ['heroText', 'טקסט פתיחה', 'wide', 'textarea'],
         ['shabbatTitle', 'כותרת אזור השבת'], ['shabbatText', 'טקסט אזור השבת', 'wide', 'textarea'],
@@ -1329,7 +1330,7 @@
             <label class="${wide || ''}">${esc(label)}
                 ${type === 'textarea'
                     ? `<textarea data-c="${k}" rows="3">${esc(state.content[k] || '')}</textarea>`
-                    : `<input data-c="${k}" value="${esc(state.content[k] || '')}">`}
+                    : `<input data-c="${k}"${type === 'date' ? ' type="date"' : ''} value="${esc(state.content[k] || '')}">`}
             </label>`).join('');
         $('#faq-editor').innerHTML = (state.faq || []).map(faqRow).join('');
         $('#testimonials-editor').innerHTML = (state.testimonials || []).map(testimonialRow).join('');

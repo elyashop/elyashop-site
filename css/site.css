@@ -53,6 +53,7 @@ button, input, select, textarea { font: inherit; color: inherit; }
 
 /* פס הודעה וכותרת */
 .announce { background: var(--green); color: #fff; text-align: center; padding: 8px 16px; font-size: 15px; font-weight: 600; }
+.announce-promo { background: var(--honey); color: var(--ink-strong); text-align: center; padding: 10px 16px; font-family: 'Rubik', 'Assistant', sans-serif; font-size: 18px; font-weight: 800; letter-spacing: .2px; }
 .site-header { background: #fff; border-bottom: 1px solid var(--line); position: sticky; top: 0; z-index: 40; }
 .header-row { display: flex; align-items: center; gap: 24px; padding: 12px 24px; max-width: var(--wrap); margin: 0 auto; }
 .brand { display: flex; align-items: center; gap: 10px; text-decoration: none; color: var(--ink); }

@@ -253,6 +253,14 @@
             if (E.cart.length !== before) { E.saveCart(); E.toast('חלק מהפריטים בסל כבר לא זמינים והוסרו'); }
         },
 
+        // פס מבצע בצבע אחר מתחת לפס ההודעה. נעלם לבד אחרי היום שבשדה promoUntil (שעון ישראל).
+        promoOn(c) {
+            const t = String(c.promo || '').trim();
+            if (!t) return false;
+            const until = String(c.promoUntil || '').trim();
+            if (!/^\d{4}-\d{2}-\d{2}$/.test(until)) return true;
+            try { return new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Jerusalem' }).format(new Date()) <= until; } catch (e) { return true; }
+        },
         // ---------- כותרת ותחתית ----------
         renderChrome(active) {
             const c = E.content, s = E.settings;
@@ -261,6 +269,7 @@
             E.html(E.$('#site-header'), `
                 <a class="skip-link" href="#main">דילוג לתוכן</a>
                 ${c.announcement ? `<div class="announce">${E.esc(c.announcement)}</div>` : ''}
+                ${E.promoOn(c) ? `<div class="announce-promo">${E.esc(c.promo)}</div>` : ''}
                 <header class="site-header">
                     <div class="header-row">
                         <button type="button" class="icon-btn menu-btn" aria-label="תפריט" aria-expanded="false" aria-controls="main-nav">
