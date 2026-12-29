@@ -88,6 +88,7 @@
         if (c.name.length < 2) return fail('נא למלא שם מלא', $('#f-name'));
         if (!/^(0|972)\d{8,9}$/.test(c.phone.replace(/\D/g, ''))) return fail('נא למלא מספר טלפון תקין', $('#f-phone'));
         if (c.email && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(c.email)) return fail('כתובת האימייל לא תקינה', $('#f-email'));
+        if (!$('#receipt-consent').hidden && $('#f-receipt').checked && !c.email) return fail('כדי לקבל את הקבלה במייל צריך למלא כתובת אימייל', $('#f-email'));
         if (d === 'delivery' && c.city.length < 2) return fail('נא למלא עיר', $('#f-city'));
         if (d === 'delivery' && c.street.length < 2) return fail('נא למלא רחוב ומספר בית', $('#f-street'));
         if (!$('#f-terms').checked) return fail('יש לאשר את התקנון ומדיניות ההחזרות', $('#f-terms'));

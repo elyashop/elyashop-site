@@ -5,14 +5,9 @@
 //                              { action: "preview" }                -> a signed sample PDF, base64
 //                              { action: "send", number, consent } -> sends an existing receipt
 import { Buffer } from "node:buffer";
+import { buildPdf, loadFonts } from "./pdf.ts";
+import { makeKey, sign } from "./sign.ts";
 import { createClient } from "npm:@supabase/supabase-js@2";
-import { PDFDocument, rgb } from "npm:pdf-lib@1.17.1";
-import fontkit from "npm:@pdf-lib/fontkit@1.1.1";
-import bidiFactory from "npm:bidi-js@1.0.3";
-import forge from "npm:node-forge@1.3.1";
-import { pdflibAddPlaceholder } from "npm:@signpdf/placeholder-pdf-lib@3.2.4";
-import { SignPdf } from "npm:@signpdf/signpdf@3.2.4";
-import { P12Signer } from "npm:@signpdf/signer-p12@3.2.4";
 
 const env = (k: string) => Deno.env.get(k) ?? "";
 const db = createClient(env("SUPABASE_URL"), env("SUPABASE_SERVICE_ROLE_KEY"), { auth: { persistSession: false } });
@@ -23,101 +18,6 @@ const cors = {
 };
 const json = (b: unknown, status = 200) => new Response(JSON.stringify(b), { status, headers: { ...cors, "Content-Type": "application/json" } });
 const secret = async (name: string) => (await db.rpc("_receipt_secret", { p_name: name })).data as string | null;
-
-const VIA: Record<string, string> = { sumit: "כרטיס אשראי", max: "כרטיס אשראי", card_phone: "כרטיס אשראי", bit: "ביט", paybox: "פייבוקס", transfer: "העברה בנקאית", cash: "מזומן" };
-const money = (n: unknown) => "₪" + Number(n).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-const day = (d: string) => new Date(d).toLocaleDateString("he-IL", { timeZone: "Asia/Jerusalem" });
-
-const bidi = bidiFactory();
-// PDF text is drawn left to right, so Hebrew lines are reordered for display first
-const visual = (s: string) => bidi.getReorderedString(s, bidi.getEmbeddingLevels(s, "rtl"));
-
-let fonts: Promise<Uint8Array[]> | null = null;
-const loadFonts = () => fonts ??= Promise.all(["regular", "bold"].map(async (n) => {
-  const r = await fetch(`https://www.elyashop.net/fonts/receipt-${n}.ttf`);
-  if (!r.ok) throw new Error("טעינת הגופן נכשלה");
-  return new Uint8Array(await r.arrayBuffer());
-})).catch((e) => { fonts = null; throw e; });
-
-export async function buildPdf(r: any, files: Uint8Array[], sample = false) {
-  const pdf = await PDFDocument.create();
-  pdf.registerFontkit(fontkit);
-  const [reg, bold] = await Promise.all(files.map((f) => pdf.embedFont(f, { subset: false })));
-  // the lines are already in display order; stop fontkit from reversing Hebrew a second time
-  for (const f of [reg, bold]) {
-    const k = (f as any).embedder.font, layout = k.layout.bind(k);
-    k.layout = (t: string, feats?: any) => layout(t, feats, undefined, undefined, "ltr");
-  }
-  const known = new Set(reg.getCharacterSet());
-  const clean = (s: unknown) => [...String(s ?? "").replace(/\s+/g, " ")].filter((c) => known.has(c.codePointAt(0)!)).join("");
-  let page = pdf.addPage([595.28, 841.89]);
-  const R = 545, L = 50, ink = rgb(0.14, 0.2, 0.23);
-  let y = 790;
-  const text = (s: unknown, o: { x?: number; size?: number; b?: boolean; left?: boolean; color?: any } = {}) => {
-    const f = o.b ? bold : reg, size = o.size ?? 12, v = visual(clean(s));
-    page.drawText(v, { x: o.left ? (o.x ?? L) : (o.x ?? R) - f.widthOfTextAtSize(v, size), y, size, font: f, color: o.color ?? ink });
-  };
-  const wrap = (s: string, width: number, size: number) => {
-    const out: string[] = []; let line = "";
-    for (const w of clean(s).split(" ")) {
-      const t = line ? line + " " + w : w;
-      if (line && reg.widthOfTextAtSize(t, size) > width) { out.push(line); line = w; } else line = t;
-    }
-    return [...out, line];
-  };
-  const rule = (w = 0.7) => page.drawLine({ start: { x: L, y }, end: { x: R, y }, thickness: w, color: ink });
-  const room = (h: number) => { if (y < h) { page = pdf.addPage([595.28, 841.89]); y = 790; } };
-
-  text(r.issuer.name, { size: 18, b: true }); text(`קבלה ${r.number}`, { size: 20, b: true, left: true }); y -= 20;
-  text("Elyashop"); text(`תאריך: ${day(r.issued_at)}`, { left: true }); y -= 16;
-  text(`עוסק פטור ${r.issuer.businessId}`); text(sample ? "דוגמה, לא קבלה" : r.printed_at ? "העתק" : "מקור", { left: true, b: true }); y -= 16;
-  if (r.issuer.address) text(r.issuer.address);
-  text("מסמך ממוחשב", { left: true, b: true, size: 14 }); y -= 14; rule(1.5); y -= 28;
-  text(`התקבל מאת: ${r.customer_name}`, { b: true }); y -= 17;
-  if (r.customer_address) for (const l of wrap(`כתובת: ${r.customer_address}`, 480, 12)) { text(l); y -= 17; }
-  text(`עבור: הזמנה ${r.order_number}`); y -= 32;
-  text("פירוט", { b: true }); text("כמות", { b: true, x: 175 }); text("סכום", { b: true, left: true }); y -= 7; rule(); y -= 18;
-  const row = (name: string, qty: string, sum: string) => {
-    const lines = wrap(name, 340, 12); room(90 + lines.length * 16);
-    text(qty, { x: 175 }); text(sum, { left: true });
-    for (const l of lines) { text(l); y -= 16; }
-    y -= 4;
-  };
-  for (const i of r.items ?? []) row(`${i.name}${i.option ? " · " + i.option : ""}`, String(i.qty), money(i.price * i.qty));
-  if (Number(r.shipping)) row("משלוח", "1", money(r.shipping));
-  if (Number(r.discount)) row("הנחה", "", "-" + money(r.discount));
-  y += 8; rule(); y -= 22;
-  text('סה"כ התקבל', { size: 15, b: true }); text(money(r.amount), { size: 15, b: true, left: true }); y -= 30;
-  text(`אמצעי תשלום: ${VIA[r.via] ?? r.via}`); y -= 40;
-  text("המסמך חתום בחתימה אלקטרונית. החתימה מאפשרת לזהות כל שינוי בקובץ.", { size: 10 });
-  pdf.setTitle(sample ? "דוגמה" : `קבלה ${r.number}`); pdf.setAuthor(r.issuer.name); pdf.setCreator("Elyashop");
-  return pdf;
-}
-
-export async function makeKey(businessId: string) {
-  // WebCrypto makes the key quickly; forge only wraps it in a certificate
-  const pair = await crypto.subtle.generateKey({ name: "RSASSA-PKCS1-v1_5", modulusLength: 2048, publicExponent: new Uint8Array([1, 0, 1]), hash: "SHA-256" }, true, ["sign", "verify"]);
-  const pem = (label: string, b: ArrayBuffer) => `-----BEGIN ${label}-----\n${Buffer.from(b).toString("base64").replace(/(.{64})/g, "$1\n").trimEnd()}\n-----END ${label}-----`;
-  const priv = forge.pki.privateKeyFromPem(pem("PRIVATE KEY", await crypto.subtle.exportKey("pkcs8", pair.privateKey)));
-  const cert = forge.pki.createCertificate();
-  cert.publicKey = forge.pki.publicKeyFromPem(pem("PUBLIC KEY", await crypto.subtle.exportKey("spki", pair.publicKey)));
-  cert.serialNumber = "01" + forge.util.bytesToHex(forge.random.getBytesSync(8));
-  cert.validity.notBefore = new Date();
-  cert.validity.notAfter = new Date(Date.now() + 10 * 365 * 864e5);
-  // Latin letters only: Hebrew in the certificate name breaks verification in some PDF readers. The Hebrew name is on the receipt itself.
-  const attrs = [{ name: "commonName", value: `Elyashop ${businessId}` }, { name: "organizationName", value: "Elyashop" }, { type: "2.5.4.5", value: businessId }] as any;
-  cert.setSubject(attrs); cert.setIssuer(attrs);
-  cert.setExtensions([{ name: "basicConstraints", cA: false }, { name: "keyUsage", digitalSignature: true, nonRepudiation: true, critical: true }]);
-  cert.sign(priv, forge.md.sha256.create());
-  const p12 = forge.pkcs12.toPkcs12Asn1(priv, [cert], "elyashop", { algorithm: "aes256", count: 2048 });
-  return forge.util.encode64(forge.asn1.toDer(p12).getBytes());
-}
-
-export async function sign(pdf: any, p12: string) {
-  pdflibAddPlaceholder({ pdfDoc: pdf, reason: "Receipt", contactInfo: "elyashop.service@gmail.com", name: "Elyashop", location: "Israel", signatureLength: 8192 });
-  const bytes = await pdf.save({ useObjectStreams: false });
-  return await new SignPdf().sign(Buffer.from(bytes), new P12Signer(Buffer.from(p12, "base64"), { passphrase: "elyashop" }));
-}
 
 async function isAdmin(req: Request) {
   const auth = req.headers.get("Authorization") ?? "";
@@ -158,7 +58,7 @@ async function send(number: number) {
   return { ok: true, email: ok.email };
 }
 
-if (import.meta.main) Deno.serve(async (req) => {
+Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: cors });
   if (req.method !== "POST") return json({ error: "method not allowed" }, 405);
   try {
