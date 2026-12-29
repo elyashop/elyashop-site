@@ -44,7 +44,7 @@
                 <label>מספר הקבלה הראשונה<input id="rc-start" type="number" min="1" step="1" value="${esc(priv.startNumber || 41207)}" ${list.length ? 'disabled title="כבר יצאו קבלות, אי אפשר לשנות"' : ''}></label>
                 <p class="wide muted small">הפרטים מופיעים רק על הקבלה, לא באתר.</p>
                 <h3 class="wide form-sec">2. הפעלה</h3>
-                ${chk('rc-cpa', priv.cpaApproved, 'רואה החשבון אישר לי להשתמש במערכת הזו')}
+                ${chk('rc-cpa', priv.cpaApproved, 'בדקתי מול רשות המסים או יועץ מס שמותר לי להשתמש במערכת הזו')}
                 <label>מתחיל בתאריך<input id="rc-from" type="date" value="${esc(set.ownReceiptsFrom || '2027-01-01')}"></label>
                 ${chk('rc-on', set.ownReceipts, '<b>להפיק קבלות מהמערכת של החנות</b>')}
                 <p class="wide muted small">ביום המעבר צריך גם לסמן ב-SUMIT, בהגדרות מודול סליקת אשראי, "הפקת מסמכי טיוטה בלבד". אחרת על תשלום באשראי ייצאו שתי קבלות.</p>
@@ -55,7 +55,7 @@
                     <button type="button" class="btn small" id="rc-letter">העתקת מכתב לפקיד השומה</button>
                 </div>
                 <label>תאריך שליחת המכתב בדואר רשום<input id="rc-letterdate" type="date" value="${esc(priv.letterDate || '')}"></label>
-                ${chk('rc-bit', priv.emailBit, 'רואה החשבון אישר לשלוח במייל גם על ביט ופייבוקס')}
+                ${chk('rc-bit', priv.emailBit, 'בדקתי מול רשות המסים או יועץ מס שמותר לשלוח במייל גם על ביט ופייבוקס')}
                 ${chk('rc-mail', set.receiptEmail, '<b>לשלוח קבלות חתומות במייל</b>')}
                 <button class="btn primary" type="submit" id="rc-save">שמירה</button>
             </form>
@@ -73,7 +73,7 @@
         if (!list.length) p.startNumber = Math.max(1, parseInt($('#rc-start').value, 10) || 41207);
         const on = $('#rc-on').checked, mail = $('#rc-mail').checked, from = $('#rc-from').value || '2027-01-01';
         if (on && (!p.issuerName || !p.businessId)) return toast('כדי להדליק צריך שם ומספר עוסק', true);
-        if (on && !p.cpaApproved) return toast('כדי להדליק צריך לסמן שרואה החשבון אישר', true);
+        if (on && !p.cpaApproved) return toast('כדי להדליק צריך לסמן שבדקת מול רשות המסים או יועץ מס', true);
         if (mail && !on) return toast('קודם מדליקים את הקבלות של החנות', true);
         if (mail && !p.signCreatedAt) return toast('כדי לשלוח במייל צריך קודם ליצור חתימה דיגיטלית', true);
         if (mail && (!p.letterDate || p.letterDate > new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Jerusalem' }))) return toast('כדי לשלוח במייל צריך למלא מתי נשלח המכתב לפקיד השומה', true);
