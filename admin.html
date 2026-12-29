@@ -7,7 +7,7 @@
     <link rel="icon" href="favicon.ico" sizes="any">
     <title>ניהול — Elyashop</title>
     <link href="https://fonts.googleapis.com/css2?family=Rubik:wght@500;600;700&family=Assistant:wght@400;600;700&display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="css/admin.css?v=202612290200">
+    <link rel="stylesheet" href="css/admin.css?v=202612290230">
 </head>
 <body>
     <!-- התחברות -->
@@ -215,6 +215,8 @@
                                 <label>רוחב (ס"מ)<input id="sh-width" type="number" min="1" step="1" placeholder="20"></label>
                                 <label>גובה (ס"מ)<input id="sh-height" type="number" min="1" step="1" placeholder="10"></label>
                                 <label>משקל (ק"ג)<input id="sh-weight" type="number" min="0.1" step="0.1" placeholder="1"></label>
+                                <label>תוספת לכל מידה בשביל האריזה (ס"מ)<input id="sh-pad" type="number" min="0" step="0.5" placeholder="2"></label>
+                                <label>משקל חומרי האריזה (ק"ג)<input id="sh-tare" type="number" min="0" step="0.05" placeholder="0.1"></label>
                             </div>
                             <button type="button" class="btn" id="sh-save">💾 שמור פרטי Shipper</button>
                         </div>
@@ -334,7 +336,8 @@
     <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.min.js"></script>
     <script src="js/config.js?v=202612071500"></script>
     <script src="js/mfa.js?v=202612082330"></script>
-    <script src="js/admin-shipper.js?v=202612290200"></script>
+    <script src="js/pack.js?v=202612290230"></script>
+    <script src="js/admin-shipper.js?v=202612290230"></script>
     <script src="js/admin-range.js?v=202612181700"></script>
     <script src="js/admin.js?v=202612181700"></script>
     <script src="js/admin-ad-studio.js?v=202612172420"></script>

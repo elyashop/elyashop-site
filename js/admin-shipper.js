@@ -60,6 +60,82 @@
         forms.set(id, f);
         f.q = null;
         renderForm(card, o, f);
+        if (!f.items) loadPack(card, o, f);
+    }
+
+    // ---------- גודל ומשקל אוטומטיים, לפי מידות הקופסה של כל מוצר ----------
+    async function loadPack(card, o, f) {
+        const db = A().db, lines = (o.items || []).map(i => ({ vid: i.variant_id, name: i.name + (i.option && i.option !== 'דגם סטנדרטי' ? ' · ' + i.option : ''), qty: Number(i.qty) || 1 }));
+        const ids = [...new Set(lines.map(l => l.vid).filter(Boolean))];
+        let pr = [];
+        if (ids.length) {
+            const { data, error } = await db.from('variant_private').select('variant_id,pack_l,pack_w,pack_h,pack_g').in('variant_id', ids);
+            if (error) { f.packNote = 'לא הצלחתי לטעון את מידות המוצרים. צריך למלא את החבילה ידנית.'; return repaint(card, o, f); }
+            pr = data || [];
+        }
+        const m = new Map(pr.map(x => [x.variant_id, x]));
+        f.items = lines.map(l => { const x = m.get(l.vid) || {}; return { ...l, l: x.pack_l, w: x.pack_w, h: x.pack_h, g: x.pack_g }; });
+        repaint(card, o, f, true);
+    }
+    // מצייר מחדש בלי לאבד מה שהוקלד, ורק אם עדיין נמצאים בשלב הכתובת
+    function repaint(card, o, f, calc) {
+        if (f.q || !card.querySelector('[data-shipper-quote]')) return;
+        const typed = f.byHand;
+        readForm(card, f);
+        if (calc && !typed) calcBox(f);
+        renderForm(card, o, f);
+    }
+    const known = x => x.l > 0 && x.w > 0 && x.h > 0 && x.g > 0;
+    function calcBox(f) {
+        f.auto = false;
+        if (!f.items || !f.items.length || !f.items.every(known)) return;
+        const b = window.ElyaPack && window.ElyaPack.pack(f.items, { pad: boxDefaults.pad === '' ? undefined : boxDefaults.pad, tare: boxDefaults.tare === '' ? undefined : boxDefaults.tare });
+        if (b) { Object.assign(f, b); f.auto = true; f.byHand = false; }
+    }
+    function packHtml(f) {
+        if (f.packNote) return `<p class="small shp-warn">⚠️ ${e2(f.packNote)}</p>`;
+        if (!f.items) return '<p class="small muted">מחשב את גודל החבילה…</p>';
+        const seen = new Set(), miss = f.items.filter(x => x.vid && !known(x) && !seen.has(x.vid) && seen.add(x.vid)), free = f.items.filter(x => !x.vid);
+        const units = f.items.reduce((a, x) => a + x.qty, 0);
+        return `${f.auto ? `<p class="small shp-ok">✓ חושב לפי ${units === 1 ? 'הקופסה של המוצר' : units + ' הקופסאות שבהזמנה'}, כולל חומרי אריזה.</p>`
+            : f.byHand && !miss.length && !free.length ? '<p class="small muted">מילאת את הגודל בעצמך. <button type="button" class="link" data-shipper-recalc>לחשב לפי המוצרים</button></p>' : ''}
+            ${miss.length ? `<div class="shp-miss"><p class="small shp-warn">📏 חסרות מידות. מודדים את הקופסה פעם אחת, וזה נשמר לתמיד${miss.length > 1 ? '' : ' לכל הדגמים של המוצר'}:</p>
+                ${miss.map(x => `<div class="shp-pk" data-vid="${e2(x.vid)}"><b class="small">${e2(x.name)}</b><span class="shp-size small">${[['l', 'אורך'], ['w', 'רוחב'], ['h', 'גובה']].map(([k, l]) => `<label>${l} <input type="number" inputmode="decimal" min="0.5" max="150" step="0.1" data-pk="${k}" value="${e2(x[k])}"></label>`).join(' ')} ס"מ <label>משקל <input type="number" inputmode="numeric" min="1" max="30000" step="1" data-pk="g" value="${e2(x.g)}"></label> גרם</span></div>`).join('')}
+                <button type="button" class="btn small" data-shipper-pack>💾 לשמור ולחשב</button></div>` : ''}
+            ${free.length ? `<p class="small shp-warn">⚠️ לא נכלל בחישוב: ${e2(free.map(x => x.name).join(', '))}. צריך למלא את גודל החבילה ידנית.</p>` : ''}`;
+    }
+    async function savePack(btn) {
+        const { card, id, o } = orderOf(btn), f = forms.get(id);
+        if (!o || !f || !f.items) return;
+        const got = [];
+        for (const row of card.querySelectorAll('.shp-pk')) {
+            const v = {}; row.querySelectorAll('[data-pk]').forEach(i => { v[i.dataset.pk] = Number(i.value); });
+            if (!Object.values(v).some(x => x > 0)) continue; // שורה ריקה: מדלגים
+            if (![v.l, v.w, v.h].every(x => x >= 0.5 && x <= 150) || !(v.g >= 1 && v.g <= 30000)) return A().toast('צריך אורך, רוחב וגובה בס"מ ומשקל בגרם', true);
+            got.push({ vid: row.dataset.vid, ...v, g: Math.round(v.g) });
+        }
+        if (!got.length) return A().toast('צריך למלא מידות ומשקל', true);
+        await A().busy(btn, async () => {
+            const db = A().db;
+            // אותה קופסה לכל הדגמים של המוצר, חוץ מדגם שכבר נמדד בעצמו
+            const a = await db.from('product_variants').select('id,product_id').in('id', got.map(x => x.vid));
+            if (a.error) return A().fail(a.error, 'שמירת המידות');
+            const s = await db.from('product_variants').select('id,product_id').in('product_id', [...new Set(a.data.map(x => x.product_id))]);
+            if (s.error) return A().fail(s.error, 'שמירת המידות');
+            const p = await db.from('variant_private').select('variant_id,pack_g').in('variant_id', s.data.map(x => x.id));
+            if (p.error) return A().fail(p.error, 'שמירת המידות');
+            const has = new Set(p.data.filter(x => x.pack_g).map(x => x.variant_id)), rows = new Map(), now = new Date().toISOString();
+            const put = (vid, x) => rows.set(vid, { variant_id: vid, pack_l: x.l, pack_w: x.w, pack_h: x.h, pack_g: x.g, updated_at: now });
+            for (const x of got) { const pid = a.data.find(y => y.id === x.vid)?.product_id; s.data.filter(y => y.product_id === pid && !has.has(y.id) && !rows.has(y.id)).forEach(y => put(y.id, x)); }
+            got.forEach(x => put(x.vid, x)); // מה שנמדד במפורש גובר
+            const { error } = await db.from('variant_private').upsert([...rows.values()]);
+            if (error) return A().fail(error, 'שמירת המידות');
+            f.items.forEach(i => { const x = rows.get(i.vid); if (x) Object.assign(i, { l: x.pack_l, w: x.pack_w, h: x.pack_h, g: x.pack_g }); });
+            // הזמנות אחרות שכבר נפתחו ייטענו מחדש עם המידות החדשות
+            forms.forEach((v, k) => { if (k !== id) v.items = null; });
+            readForm(card, f); f.byHand = false; calcBox(f); renderForm(card, o, f);
+            A().toast('המידות נשמרו');
+        });
     }
     function renderForm(card, o, f, msg) {
         const n = (k, l, step) => `<label>${l} <input type="number" min="${step}" step="${step}" data-shp="${k}" value="${e2(f[k])}"></label>`;
@@ -76,6 +152,7 @@
                 <label>דירה, קומה, כניסה<input data-shp="street2" maxlength="35" value="${e2(String(f.street2).slice(0, 35))}"></label>
             </div>
             ${String(f.street2).length > 35 ? `<p class="small shp-warn">⚠️ ההערה של הלקוח ארוכה מ-35 תווים. צריך להשאיר בשדה רק את הדירה והקומה: ${e2(f.street2)}</p>` : ''}
+            ${packHtml(f)}
             <div class="shp-size small">חבילה: ${n('length', 'אורך', 1)} ${n('width', 'רוחב', 1)} ${n('height', 'גובה', 1)} ס"מ ${n('weight', 'משקל', 0.1)} ק"ג</div>
             ${msg ? `<p class="small shp-err">${e2(msg)}</p>` : ''}
             <div class="order-actions"><button type="button" class="btn small primary" data-shipper-quote>להמשיך למחיר</button>${outLink}<button type="button" class="btn small" data-shipper-close>סגירה</button></div>
@@ -192,6 +269,9 @@
 
     document.addEventListener('click', async e => {
         const q = e.target.closest('[data-shipper-quote]'); if (q) { e.preventDefault(); quote(q); return; }
+        const pk = e.target.closest('[data-shipper-pack]'); if (pk) { e.preventDefault(); savePack(pk); return; }
+        const rc = e.target.closest('[data-shipper-recalc]');
+        if (rc) { const { card, id, o } = orderOf(rc), f = forms.get(id); readForm(card, f); calcBox(f); renderForm(card, o, f); return; }
         const fm = e.target.closest('[data-shipper-form]'); if (fm) { e.preventDefault(); openForm(fm); return; }
         const bk = e.target.closest('[data-shipper-book]'); if (bk) { e.preventDefault(); book(bk); return; }
         const cl = e.target.closest('[data-shipper-close]'); if (cl) { const b = cl.closest('.shipper-box'); b.hidden = true; b.innerHTML = ''; return; }
@@ -204,6 +284,11 @@
         }
     });
 
+    // מי שמשנה את הגודל ידנית: לא דורסים לו
+    document.addEventListener('input', e => {
+        const i = e.target.closest('.shipper-box [data-shp]'); if (!i || !['length', 'width', 'height', 'weight'].includes(i.dataset.shp)) return;
+        const f = forms.get(orderOf(i).id); if (f) { f.byHand = true; f.auto = false; const ok = i.closest('.shipper-box').querySelector('.shp-ok'); if (ok) ok.remove(); }
+    });
     // בחירת חברת משלוחים אחרת מעדכנת את הסכום בכפתור
     document.addEventListener('change', e => {
         const i = e.target.closest('.shipper-box [data-shp="rate"]'); if (!i) return;
@@ -213,7 +298,7 @@
     });
 
     // ---------- הגדרות: כתובת האיסוף וגודל החבילה (רק למנהל, לא מוצג באתר) ----------
-    const F = ['city', 'street', 'length', 'width', 'height', 'weight'];
+    const F = ['city', 'street', 'length', 'width', 'height', 'weight', 'pad', 'tare'];
     async function loadSettings() {
         const host = document.getElementById('shipper-settings');
         if (!host || !A()) return;
@@ -233,6 +318,7 @@
         const val = {};
         F.forEach(k => { const el = document.getElementById('sh-' + k); val[k] = el ? el.value.trim() : ''; });
         ['length', 'width', 'height', 'weight'].forEach(k => { val[k] = Number(val[k]) > 0 ? Number(val[k]) : ''; });
+        ['pad', 'tare'].forEach(k => { val[k] = val[k] !== '' && Number(val[k]) >= 0 ? Number(val[k]) : ''; }); // כאן גם 0 הוא תשובה
         if (val.street && !/\d/.test(val.street)) { A().toast('ברחוב צריך גם מספר בית, למשל: הרצל 12', true); return; }
         A().busy(e.target, async () => {
             const { error } = await A().db.from('site_config').upsert({ key: 'shipper', value: val, updated_at: new Date().toISOString() });

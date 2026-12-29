@@ -534,3 +534,6 @@ a.todo-item { color: inherit; text-decoration: none; }
 .shp-rates2 input{width:auto}
 .shp-warn{color:#8a5a00}
 .shp-err{color:#c53030}
+.shp-ok{color:#2E6B4A}
+.shp-miss{border:1px dashed #d8c9ae;border-radius:8px;padding:8px;margin:6px 0}
+.shp-pk{margin:6px 0}
