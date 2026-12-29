@@ -2,12 +2,13 @@
 // Public endpoint.
 //   POST { action: "send", session, text, page? } -> { messages: [...new], cart?: [{variant_id, qty}], waiting? }
 //   POST { action: "poll", session, after }       -> { messages: [...replies with id > after] }
+//   POST { action: "retry", session, cart? }      -> the AI tries the visitor's last message once more (after { retry: true })
 //   POST { action: "contact", session, kind: "save"|"fit", phone, note?, name?, page?, cart? } -> { messages }
 //        The visitor left a number from a button in the chat (save my cart / free compatibility check).
 // Conversations are stored like WhatsApp chats, with phone = "web:<session>", so they show up in the chats app,
 // and the owner can answer from there (the reply appears in the site chat).
 import { createClient } from "npm:@supabase/supabase-js@2";
-import { buildSystemPrompt, callGemini, DEFAULT_CONFIG, parseModelJson, toGeminiContents, type BotConfig, type HistoryRow } from "./logic.ts";
+import { buildSystemPrompt, callGeminiFast, DEFAULT_CONFIG, parseModelJson, toGeminiContents, type BotConfig, type HistoryRow } from "./logic.ts";
 
 const env = (k: string) => Deno.env.get(k) ?? "";
 const db = createClient(env("SUPABASE_URL"), env("SUPABASE_SERVICE_ROLE_KEY"), { auth: { persistSession: false } });
@@ -68,7 +69,17 @@ Deno.serve(async (req) => {
     return json({ messages: [inMsg, outMsg].filter(Boolean).map(out) });
   }
 
-  const text = String(b.text ?? "").trim().slice(0, 800);
+  // "retry": Google's AI didn't answer the visitor's last message in time; the site asks once more, without a new message.
+  const isRetry = b.action === "retry";
+  let retryOf: any = null;
+  if (isRetry) {
+    const { data: last } = await db.from("wa_messages").select("id,direction,body,meta,created_at").eq("phone", phone).order("id", { ascending: false }).limit(1).maybeSingle();
+    // Only for an unanswered message of the last few minutes, and only once per message.
+    if (!last || last.direction !== "in" || last.meta?.retried || Date.now() - new Date(last.created_at).getTime() > 180_000) return json({ messages: [] });
+    retryOf = last;
+    await db.from("wa_messages").update({ meta: { ...(last.meta ?? {}), retried: true } }).eq("id", last.id);
+  }
+  const text = isRetry ? String(retryOf.body ?? "") : String(b.text ?? "").trim().slice(0, 800);
   if (!text) return json({ error: "bad request" }, 400);
 
   const [{ data: botRow }, { data: siteRow }, { data: s }, { data: conv }] = await Promise.all([
@@ -91,16 +102,19 @@ Deno.serve(async (req) => {
     db.from("wa_messages").select("id", { count: "exact", head: true }).eq("phone", phone).eq("direction", "in").gte("created_at", hourAgo),
     db.from("wa_messages").select("id", { count: "exact", head: true }).like("phone", "web:%").eq("direction", "in").gte("created_at", dayAgo),
   ]);
-  if ((mine ?? 0) >= PER_SESSION_HOUR) return tmp(`כתבת הרבה הודעות בזמן קצר 🙂 נמשיך בוואטסאפ? ${wa}`);
-  if ((all ?? 0) >= SITE_DAY) return tmp(fallback);
+  if (!isRetry && (mine ?? 0) >= PER_SESSION_HOUR) return tmp(`כתבת הרבה הודעות בזמן קצר 🙂 נמשיך בוואטסאפ? ${wa}`);
+  if (!isRetry && (all ?? 0) >= SITE_DAY) return tmp(fallback);
 
   const now = new Date().toISOString();
   const curName = conv?.name && conv.name !== DEFAULT_NAME ? conv.name : "";
   const useName = curName || given;
-  if (conv) await db.from("wa_conversations").update({ last_customer_at: now, updated_at: now, ...(!curName && given ? { name: given } : {}) }).eq("phone", phone);
-  else await db.from("wa_conversations").insert({ phone, name: given || DEFAULT_NAME, last_customer_at: now, updated_at: now });
-  const { data: inMsg } = await db.from("wa_messages").insert({ phone, direction: "in", body: text, meta: { via: "site", page, ...(sentCart ? { site_cart: sentCart } : {}) } }).select("id,direction,body").single();
-  const msgs: any[] = inMsg ? [out(inMsg)] : [];
+  const msgs: any[] = [];
+  if (!isRetry) {
+    if (conv) await db.from("wa_conversations").update({ last_customer_at: now, updated_at: now, ...(!curName && given ? { name: given } : {}) }).eq("phone", phone);
+    else await db.from("wa_conversations").insert({ phone, name: given || DEFAULT_NAME, last_customer_at: now, updated_at: now });
+    const { data: inMsg } = await db.from("wa_messages").insert({ phone, direction: "in", body: text, meta: { via: "site", page, ...(sentCart ? { site_cart: sentCart } : {}) } }).select("id,direction,body").single();
+    if (inMsg) msgs.push(out(inMsg));
+  }
 
   // The owner took over this chat: no AI, the owner answers from the chats app.
   if (conv?.mode === "human" && conv.human_until && new Date(conv.human_until) > new Date()) {
@@ -155,7 +169,9 @@ ${(products ?? []).map((p: any) => `${p.id} = ${p.name}`).join("\n")}
 ${variants.join("\n")}`;
 
   const history = ((hist ?? []) as HistoryRow[]).reverse();
-  const r = await callGemini(env("GEMINI_API_KEY"), [cfg.model, cfg.fallbackModel], {
+  // A visitor on the site leaves after ~30 seconds: ask more models in parallel when the first ones are slow,
+  // and give up after 22s so the site can show "one moment" and ask once more.
+  const r = await callGeminiFast(env("GEMINI_API_KEY"), [cfg.model, cfg.fallbackModel], {
     systemInstruction: { parts: [{ text: system }] },
     contents: toGeminiContents(history),
     generationConfig: {
@@ -172,7 +188,7 @@ ${variants.join("\n")}`;
         required: ["reply", "handoff"],
       },
     },
-  }, { deadlineMs: 40_000, log: (...a) => console.log("[site-chat]", ...a) });
+  }, { deadlineMs: 22_000, hedgeMs: 6_000, log: (...a) => console.log("[site-chat]", ...a) });
 
   let j: any = null;
   if (r.ok) {
@@ -180,7 +196,14 @@ ${variants.join("\n")}`;
     const parsed = parseModelJson(raw);
     if (parsed) { try { j = { ...JSON.parse(raw.trim().replace(/^```(?:json)?/i, "").replace(/```$/, "")), ...parsed }; } catch { j = parsed; } }
   }
-  let reply = j?.reply || fallback;
+  // No answer on the first try, from a site version that can ask again: tell it to, instead of giving up.
+  if (!j && !isRetry && b.canRetry === true) {
+    console.log("[site-chat] no AI answer, the site will retry", session);
+    return json({ messages: msgs, retry: true });
+  }
+  // The AI didn't answer twice: the question goes to the team, and their answer shows up here in the chat.
+  const gaveUp = `סליחה על העיכוב 🙏 העברתי את השאלה שלך לצוות שלנו, והתשובה תופיע כאן בצ'אט. אפשר גם לכתוב לנו בוואטסאפ: ${wa}`;
+  let reply = j?.reply || (isRetry ? gaveUp : fallback);
   const handoff = j ? !!j.handoff : true;
   const cart = (Array.isArray(j?.cart) ? j.cart : [])
     .map((c: any) => ({ variant_id: String(c.variant_id ?? ""), qty: Math.max(1, Math.min(20, Number(c.qty) || 1)) }))
@@ -211,3 +234,4 @@ ${variants.join("\n")}`;
 
   return json({ messages: msgs, cart });
 });
+

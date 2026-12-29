@@ -358,7 +358,7 @@
             // צ'אט באתר (לא בעמודי תשלום/מעקב, כדי לא להפריע)
             if (!/checkout|paid|slip|track|review|\/u(\.html)?$/.test(location.pathname)) {
                 const sc = document.createElement('script');
-                sc.src = '/js/chat.js?v=202612211830'; sc.defer = true;
+                sc.src = '/js/chat.js?v=202612291030'; sc.defer = true;
                 document.body.appendChild(sc);
             }
             try {

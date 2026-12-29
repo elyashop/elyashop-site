@@ -7,7 +7,6 @@ export type Incoming = {
   messageId: string;
   type: string;            // text | audio | image | interactive | button | ...
   text: string;            // text, caption, or button title ("" if none)
-  replyId?: string;        // id of the button or list row the customer tapped
   mediaId?: string;
   mimeType?: string;
 };
@@ -26,7 +25,6 @@ export type BotConfig = {
   handoffMessage: string;
   capReachedMessage: string;
   productUrl?: string;     // e.g. "https://www.elyashop.net/product/{id}"
-  testPhones?: string[];   // test mode: when set, the bot answers only these numbers
 };
 
 export const DEFAULT_CONFIG: BotConfig = {
@@ -68,20 +66,17 @@ export function parseWebhook(body: any): Event[] {
           let text = "";
           let mediaId: string | undefined;
           let mimeType: string | undefined;
-          let replyId: string | undefined;
           switch (m.type) {
             case "text": text = m.text?.body ?? ""; break;
             case "button": text = m.button?.text ?? ""; break;
             case "interactive":
-              text = m.interactive?.button_reply?.title ?? m.interactive?.list_reply?.title ?? "";
-              replyId = m.interactive?.button_reply?.id ?? m.interactive?.list_reply?.id;
-              break;
+              text = m.interactive?.button_reply?.title ?? m.interactive?.list_reply?.title ?? ""; break;
             case "audio": mediaId = m.audio?.id; mimeType = m.audio?.mime_type; break;
             case "image": mediaId = m.image?.id; mimeType = m.image?.mime_type; text = m.image?.caption ?? ""; break;
             case "video": text = m.video?.caption ?? ""; break;
             case "document": text = m.document?.caption ?? ""; break;
           }
-          out.push({ kind: "message", waId, name: names.get(waId) ?? "", messageId: m.id, type: m.type, text, replyId, mediaId, mimeType });
+          out.push({ kind: "message", waId, name: names.get(waId) ?? "", messageId: m.id, type: m.type, text, mediaId, mimeType });
         }
       } else if (change?.field === "smb_message_echoes") {
         // Coexistence: a message the owner sent from the WhatsApp Business app.
@@ -201,7 +196,7 @@ ${cfg.productUrl ? "- כשאתה ממליץ על מוצר מסוים או כשה
 - ביטול עסקה: עד ${known("returnDays")} יום מקבלת המוצר לפי חוק הגנת הצרכן. אחריות: ${known("warranty")}.
 - אימייל: ${known("email")}
 
-מוצרים (המחירים בשקלים וכוללים מע"מ):
+מוצרים (המחירים בשקלים, והם המחיר הסופי לתשלום — אין שום תוספת):
 ${productLines}
 
 שאלות נפוצות:
@@ -309,4 +304,63 @@ export async function callGemini(
     await new Promise((r) => setTimeout(r, 800 * (round + 1)));
   }
   return { ok: false, error: lastErr };
+}
+
+
+// The site chat can't keep a visitor waiting. Ask the first two models at once; if neither has answered after
+// hedgeMs, ask the next two as well, without dropping the first ones (a slow answer is still welcome). A model that
+// fails right away (busy, unknown) makes room for the next one at once. The first good answer wins.
+export async function callGeminiFast(
+  apiKey: string, models: string[], body: unknown, opts: { deadlineMs?: number; hedgeMs?: number; log?: (...a: unknown[]) => void } = {},
+): Promise<{ ok: true; json: any; model: string } | { ok: false; error: string }> {
+  const deadline = Date.now() + (opts.deadlineMs ?? 22_000);
+  const hedge = opts.hedgeMs ?? 6_000;
+  const list = [...new Set([...models, ...BACKUP_MODELS].filter(Boolean))];
+  const ctrl = new AbortController();
+  let lastErr = "";
+  const one = async (model: string): Promise<{ ok: true; json: any; model: string } | { ok: false; err: string }> => {
+    const t = Date.now();
+    try {
+      const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`, {
+        method: "POST", signal: ctrl.signal,
+        headers: { "Content-Type": "application/json", "x-goog-api-key": apiKey },
+        body: JSON.stringify(withThinking(model, body)),
+      });
+      const j = await res.json().catch(() => ({}));
+      if (res.ok && j?.candidates?.length) { opts.log?.("gemini ok", model, Date.now() - t, "ms"); return { ok: true, json: j, model }; }
+      const err = j?.error?.message ?? `HTTP ${res.status}`;
+      opts.log?.("gemini error", model, res.status, Date.now() - t, "ms", String(err).slice(0, 160));
+      return { ok: false, err };
+    } catch (e) {
+      if (!ctrl.signal.aborted) opts.log?.("gemini fetch failed", model, Date.now() - t, "ms", String(e).slice(0, 120));
+      return { ok: false, err: String(e) };
+    }
+  };
+  return await new Promise((resolve) => {
+    let done = false, inFlight = 0, next = 0;
+    let wave: ReturnType<typeof setTimeout> | undefined;
+    const finish = (r: { ok: true; json: any; model: string } | { ok: false; error: string }) => {
+      if (done) return;
+      done = true; clearTimeout(wave); clearTimeout(killer); ctrl.abort(); resolve(r);
+    };
+    const killer = setTimeout(() => finish({ ok: false, error: lastErr || "timeout" }), Math.max(1000, deadline - Date.now()));
+    const launch = () => {
+      if (done) return;
+      clearTimeout(wave);
+      const pair = list.slice(next, next + 2);
+      next += pair.length;
+      if (!pair.length) { if (!inFlight) finish({ ok: false, error: lastErr || "no model answered" }); return; }
+      for (const model of pair) {
+        inFlight++;
+        one(model).then((r) => {
+          inFlight--;
+          if (r.ok) return finish(r);
+          lastErr = r.err || lastErr;
+          if (!inFlight) launch();   // everything asked so far failed: ask the next ones now
+        });
+      }
+      if (next < list.length) wave = setTimeout(launch, hedge);
+    };
+    launch();
+  });
 }

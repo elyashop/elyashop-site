@@ -299,9 +299,14 @@
         }
         return added;
     }
-    async function api(body) {
-        const res = await fetch(API, { method: 'POST', headers: { 'Content-Type': 'application/json', apikey: cfg.SUPABASE_KEY }, body: JSON.stringify({ session: S.id, ...body }) });
-        return res.json();
+    async function api(body, ms) {
+        // ms: give up on the request after this long (a visitor won't wait much more than half a minute).
+        const ctl = ms && window.AbortController ? new AbortController() : null;
+        const kill = ctl ? setTimeout(() => ctl.abort(), ms) : 0;
+        try {
+            const res = await fetch(API, { method: 'POST', headers: { 'Content-Type': 'application/json', apikey: cfg.SUPABASE_KEY }, body: JSON.stringify({ session: S.id, ...body }), ...(ctl ? { signal: ctl.signal } : {}) });
+            return await res.json();
+        } finally { clearTimeout(kill); }
     }
     async function send(text) {
         text = String(text || '').trim();
@@ -311,13 +316,33 @@
         S.msgs.push(temp); save();
         ta.value = ''; ta.style.height = 'auto';
         render(!S.owner);
+        // The answer is taking a while: say so, and keep the typing dots going.
+        const hold = { id: 0, from: 'bot', text: 'רגע, אני בודק לך 🙂' };
+        const holdTimer = setTimeout(() => { if (busy && !S.owner) { S.msgs.push(hold); render(true); } }, 8000);
+        const dropHold = () => { clearTimeout(holdTimer); const i = S.msgs.indexOf(hold); if (i >= 0) S.msgs.splice(i, 1); };
         try {
             if (E.loadCart) E.loadCart();
             const cart = (E.cart || []).slice(0, 30).map(i => ({ variant_id: i.variant_id, qty: i.qty }));
-            const j = await api({ action: 'send', text, name: S.name, page: location.pathname, cart });
+            let j;
+            try {
+                j = await api({ action: 'send', text, name: S.name, page: location.pathname, cart, canRetry: true }, 26000);
+            } catch (err) {
+                // No answer within 26 seconds: the message may already be saved, so ask the server to answer it once more.
+                j = { messages: [], retry: true };
+            }
             S.msgs.splice(S.msgs.indexOf(temp), 1);
             addMsgs(j.messages);
             if (!j.messages?.length) S.msgs.push(temp);
+            if (j.retry) {
+                if (!S.msgs.includes(hold)) { clearTimeout(holdTimer); S.msgs.push(hold); }
+                render(true);
+                let r = null;
+                try { r = await api({ action: 'retry', cart }, 26000); } catch { /* handled below */ }
+                dropHold();
+                if (r && r.messages && r.messages.length) { addMsgs(r.messages); j.cart = r.cart; }
+                else S.msgs.push({ id: 0, from: 'bot', text: `סליחה על העיכוב 🙏 התשובה תופיע כאן בצ'אט בעוד רגע. אפשר גם לכתוב לנו בוואטסאפ: ${E.waLink('היי, יש לי שאלה')}` });
+            }
+            dropHold();
             const added = applyCart(j.cart);
             if (added.length) {
                 const last = S.msgs[S.msgs.length - 1];
@@ -325,6 +350,7 @@
                 E.track && E.track('chat_add_to_cart', { items: added.length });
             }
         } catch {
+            dropHold();
             S.msgs.push({ id: 0, from: 'bot', text: `סליחה, משהו השתבש 🙏 אפשר לכתוב לנו בוואטסאפ: ${E.waLink('היי, יש לי שאלה')}` });
         }
         save();
