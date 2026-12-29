@@ -9,7 +9,7 @@
     const n0 = v => Math.round(Number(v) || 0).toLocaleString('he-IL');
     const ymd = d => d.toLocaleDateString('en-CA', { timeZone: 'Asia/Jerusalem' });
     const box = () => document.getElementById('ga-body');
-    const S = { cache: new Map(), loading: false, setup: false, want: '' };
+    const S = { cache: new Map(), setup: false, want: 0 };
 
     const PAGES = { '/': 'דף הבית', '/shop': 'החנות', '/checkout': 'קופה', '/paid': 'אחרי תשלום', '/track': 'מעקב הזמנה', '/page': 'עמוד מידע', '/review': 'כתיבת ביקורת' };
     const DEV = { mobile: '📱 טלפון', desktop: '💻 מחשב', tablet: 'טאבלט' };
@@ -53,25 +53,22 @@
     async function load(force) {
         if (!box()) return;
         const p = period(), key = p.from + p.to;
+        // רק הבקשה האחרונה מוצגת: תשובה של תקופה קודמת שמגיעה באיחור לא דורסת את הבחירה הנוכחית
+        const my = ++S.want;
         if (!force && S.cache.has(key)) return render(S.cache.get(key));
-        S.want = key;
-        if (S.loading) return;
-        S.loading = true;
         box().innerHTML = '<p class="muted">טוען מ-Google Analytics…</p>';
         try {
             const { data, error } = await A().db.functions.invoke('ga-report', { body: p });
             const msg = error ? (await error.context?.json?.().catch(() => null))?.error || error.message : '';
             if (msg) throw new Error(msg);
+            if (data?.ok) S.cache.set(key, data);
+            if (my !== S.want) return;
             if (data?.setup) { S.setup = true; return renderSetup(data.missing || []); }
             if (!data?.ok) throw new Error(data?.error || 'לא התקבלו נתונים');
-            S.cache.set(key, data);
             render(data);
         } catch (e) {
+            if (my !== S.want) return;
             box().innerHTML = `<p class="muted">לא הצלחתי לטעון מ-Google Analytics. ${esc(e.message || '')}</p><button type="button" class="btn small" data-ga-reload>לנסות שוב</button>`;
-        } finally {
-            S.loading = false;
-            const p2 = period();
-            if (S.want && S.want !== p2.from + p2.to) load();
         }
     }
 
