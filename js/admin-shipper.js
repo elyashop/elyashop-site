@@ -83,12 +83,12 @@
         const ids = [...new Set(lines.map(l => l.vid).filter(Boolean))];
         let pr = [];
         if (ids.length) {
-            const { data, error } = await db.from('variant_private').select('variant_id,pack_l,pack_w,pack_h,pack_g').in('variant_id', ids);
+            const { data, error } = await db.from('variant_private').select('variant_id,pack_l,pack_w,pack_h,pack_g,pack_est').in('variant_id', ids);
             if (error) { f.packNote = 'לא הצלחתי לטעון את מידות המוצרים. צריך למלא את החבילה ידנית.'; return repaint(card, o, f); }
             pr = data || [];
         }
         const m = new Map(pr.map(x => [x.variant_id, x]));
-        f.items = lines.map(l => { const x = m.get(l.vid) || {}; return { ...l, l: x.pack_l, w: x.pack_w, h: x.pack_h, g: x.pack_g }; });
+        f.items = lines.map(l => { const x = m.get(l.vid) || {}; return { ...l, l: x.pack_l, w: x.pack_w, h: x.pack_h, g: x.pack_g, est: !!x.pack_est }; });
         repaint(card, o, f, true);
     }
     // מצייר מחדש בלי לאבד מה שהוקלד, ורק אם עדיין נמצאים בשלב הכתובת
@@ -109,14 +109,21 @@
     function packHtml(f) {
         if (f.packNote) return `<p class="small shp-warn">⚠️ ${e2(f.packNote)}</p>`;
         if (!f.items) return '<p class="small muted">מחשב את גודל החבילה…</p>';
-        const seen = new Set(), miss = f.items.filter(x => x.vid && !known(x) && !seen.has(x.vid) && seen.add(x.vid)), free = f.items.filter(x => !x.vid);
+        const once = fn => { const seen = new Set(); return f.items.filter(x => x.vid && fn(x) && !seen.has(x.vid) && seen.add(x.vid)); };
+        const miss = once(x => !known(x)), est = f.items.some(x => x.vid && known(x) && x.est), rows = f.editPack ? once(() => true) : miss, free = f.items.filter(x => !x.vid);
         const units = f.items.reduce((a, x) => a + x.qty, 0);
-        return `${f.auto ? `<p class="small shp-ok">✓ חושב לפי ${units === 1 ? 'הקופסה של המוצר' : units + ' הקופסאות שבהזמנה'}, כולל חומרי אריזה.</p>`
+        return `${f.auto ? `<p class="small shp-ok">✓ חושב לפי ${units === 1 ? 'הקופסה של המוצר' : units + ' הקופסאות שבהזמנה'}, כולל חומרי אריזה. ${wrap(f)}</p>`
             : f.byHand && !miss.length && !free.length ? '<p class="small muted">מילאת את הגודל בעצמך. <button type="button" class="link" data-shipper-recalc>לחשב לפי המוצרים</button></p>' : ''}
-            ${miss.length ? `<div class="shp-miss"><p class="small shp-warn">📏 חסרות מידות. מודדים את הקופסה פעם אחת, וזה נשמר לתמיד${miss.length > 1 ? '' : ' לכל הדגמים של המוצר'}:</p>
-                ${miss.map(x => `<div class="shp-pk" data-vid="${e2(x.vid)}"><b class="small">${e2(x.name)}</b><span class="shp-size small">${[['l', 'אורך'], ['w', 'רוחב'], ['h', 'גובה']].map(([k, l]) => `<label>${l} <input type="number" inputmode="decimal" min="0.5" max="150" step="0.1" data-pk="${k}" value="${e2(x[k])}"></label>`).join(' ')} ס"מ <label>משקל <input type="number" inputmode="numeric" min="1" max="30000" step="1" data-pk="g" value="${e2(x.g)}"></label> גרם</span></div>`).join('')}
+            ${!f.editPack && f.items.some(x => x.vid && known(x)) ? `<p class="small${est ? ' shp-warn' : ' muted'}">${est ? 'המידות של חלק מהמוצרים הן הערכה. כשהקופסה ביד, כדאי למדוד ולשקול פעם אחת. ' : ''}<button type="button" class="link" data-shipper-editpack>📏 לעדכן מידות</button></p>` : ''}
+            ${rows.length ? `<div class="shp-miss"><p class="small shp-warn">${miss.length ? '📏 חסרות מידות. מודדים את הקופסה פעם אחת, וזה נשמר לתמיד:' : '📏 כותבים את מה שנמדד. זה מתעדכן בכל הדגמים מאותו סוג:'}</p>
+                ${rows.map(x => `<div class="shp-pk" data-vid="${e2(x.vid)}"><b class="small">${e2(x.name)}${known(x) && x.est ? ' (הערכה)' : ''}</b><span class="shp-size small">${[['l', 'אורך'], ['w', 'רוחב'], ['h', 'גובה']].map(([k, l]) => `<label>${l} <input type="number" inputmode="decimal" min="0.5" max="150" step="0.1" data-pk="${k}" value="${e2(x[k])}"></label>`).join(' ')} ס"מ <label>משקל <input type="number" inputmode="numeric" min="1" max="30000" step="1" data-pk="g" value="${e2(x.g)}"></label> גרם</span></div>`).join('')}
                 <button type="button" class="btn small" data-shipper-pack>💾 לשמור ולחשב</button></div>` : ''}
             ${free.length ? `<p class="small shp-warn">⚠️ לא נכלל בחישוב: ${e2(free.map(x => x.name).join(', '))}. צריך למלא את גודל החבילה ידנית.</p>` : ''}`;
+    }
+    // באיזו אריזה להשתמש, לפי הנפח: מעטפה קטנה מכילה מתג אחד, גדולה (28×20) בערך 5 מתגים
+    function wrap(f) {
+        const vol = f.items.reduce((a, x) => a + x.l * x.w * x.h * x.qty, 0), n = f.items.reduce((a, x) => a + x.qty, 0), sw = 12.5 * 7.7 * 4.4;
+        return `הצעה לאריזה: <b>${n === 1 && vol <= sw + 1 ? 'מעטפה מרופדת קטנה' : vol <= sw * 5 ? 'מעטפה מרופדת גדולה' : 'קרטון'}</b>.`;
     }
     async function savePack(btn) {
         const { card, id, o } = orderOf(btn), f = forms.get(id);
@@ -136,15 +143,22 @@
             if (a.error) return A().fail(a.error, 'שמירת המידות');
             const s = await db.from('product_variants').select('id,product_id').in('product_id', [...new Set(a.data.map(x => x.product_id))]);
             if (s.error) return A().fail(s.error, 'שמירת המידות');
-            const p = await db.from('variant_private').select('variant_id,pack_g').in('variant_id', s.data.map(x => x.id));
+            const p = await db.from('variant_private').select('variant_id,pack_l,pack_w,pack_h,pack_g,pack_est').not('pack_g', 'is', null);
             if (p.error) return A().fail(p.error, 'שמירת המידות');
-            const has = new Set(p.data.filter(x => x.pack_g).map(x => x.variant_id)), rows = new Map(), now = new Date().toISOString();
-            const put = (vid, x) => rows.set(vid, { variant_id: vid, pack_l: x.l, pack_w: x.w, pack_h: x.h, pack_g: x.g, updated_at: now });
+            const same = (x, l, w, h, g) => Number(x.pack_l) === Number(l) && Number(x.pack_w) === Number(w) && Number(x.pack_h) === Number(h) && Number(x.pack_g) === Number(g);
+            // שורה שנשארה כמו שהייתה לא נחשבת מדידה
+            for (let i = got.length - 1; i >= 0; i--) { const o0 = p.data.find(x => x.variant_id === got[i].vid); if (o0 && same(o0, got[i].l, got[i].w, got[i].h, got[i].g)) got.splice(i, 1); }
+            if (!got.length) { readForm(card, f); f.editPack = false; renderForm(card, o, f); return A().toast('לא השתנה כלום'); }
+            const has = new Set(p.data.filter(x => !x.pack_est).map(x => x.variant_id)), rows = new Map(), now = new Date().toISOString();
+            const put = (vid, x) => rows.set(vid, { variant_id: vid, pack_l: x.l, pack_w: x.w, pack_h: x.h, pack_g: x.g, pack_est: false, updated_at: now });
             for (const x of got) { const pid = a.data.find(y => y.id === x.vid)?.product_id; s.data.filter(y => y.product_id === pid && !has.has(y.id) && !rows.has(y.id)).forEach(y => put(y.id, x)); }
+            // אותה הערכה = אותו סוג קופסה (למשל לבן ושחור), אז מדידה אחת מספיקה לכולם
+            for (const x of got) { const o0 = p.data.find(y => y.variant_id === x.vid); if (o0 && o0.pack_est) p.data.filter(y => y.pack_est && !rows.has(y.variant_id) && same(y, o0.pack_l, o0.pack_w, o0.pack_h, o0.pack_g)).forEach(y => put(y.variant_id, x)); }
             got.forEach(x => put(x.vid, x)); // מה שנמדד במפורש גובר
             const { error } = await db.from('variant_private').upsert([...rows.values()]);
             if (error) return A().fail(error, 'שמירת המידות');
-            f.items.forEach(i => { const x = rows.get(i.vid); if (x) Object.assign(i, { l: x.pack_l, w: x.pack_w, h: x.pack_h, g: x.pack_g }); });
+            f.items.forEach(i => { const x = rows.get(i.vid); if (x) Object.assign(i, { l: x.pack_l, w: x.pack_w, h: x.pack_h, g: x.pack_g, est: false }); });
+            f.editPack = false;
             // הזמנות אחרות שכבר נפתחו ייטענו מחדש עם המידות החדשות
             forms.forEach((v, k) => { if (k !== id) v.items = null; });
             readForm(card, f); f.byHand = false; calcBox(f); renderForm(card, o, f);
@@ -286,6 +300,8 @@
         const pk = e.target.closest('[data-shipper-pack]'); if (pk) { e.preventDefault(); savePack(pk); return; }
         const rc = e.target.closest('[data-shipper-recalc]');
         if (rc) { const { card, id, o } = orderOf(rc), f = forms.get(id); readForm(card, f); calcBox(f); renderForm(card, o, f); return; }
+        const ep = e.target.closest('[data-shipper-editpack]');
+        if (ep) { const { card, id, o } = orderOf(ep), f = forms.get(id); readForm(card, f); f.editPack = true; renderForm(card, o, f); return; }
         const fm = e.target.closest('[data-shipper-form]'); if (fm) { e.preventDefault(); openForm(fm); return; }
         const bk = e.target.closest('[data-shipper-book]'); if (bk) { e.preventDefault(); book(bk); return; }
         const cl = e.target.closest('[data-shipper-close]'); if (cl) { const b = cl.closest('.shipper-box'); b.hidden = true; b.innerHTML = ''; return; }
