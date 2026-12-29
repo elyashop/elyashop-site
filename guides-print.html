@@ -70,6 +70,7 @@ ol,ul{padding-inline-start:10px;margin:1px 0} li{margin:0.5px 0} p{margin:2px 0}
     <h1>הדפסת הוראות</h1>
     <div class="card" id="list">טוען…</div>
     <div class="go"><button id="print">🖨️ הדפסה</button><span id="sum"></span></div>
+    <div class="card" id="share" style="margin-top:12px;display:none"></div>
     <div class="tip">כל דף A4 לרוחב מכיל 3 הוראות. בחלון ההדפסה: לרוחב, גודל 100% (לא "התאם לדף"), בלי כותרות עליונות ותחתונות.</div>
 </div>
 <div id="sheets"></div>
@@ -92,6 +93,16 @@ ol,ul{padding-inline-start:10px;margin:1px 0} li{margin:0.5px 0} p{margin:2px 0}
     $('#list').innerHTML = guides.map(g => `<div class="row2"><span>${esc(g.title)}</span><span class="qty">
         <button data-k="${g.key}" data-d="-1" aria-label="פחות">−</button><input data-k="${g.key}" type="number" min="0" value="${qty[g.key]}">
         <button data-k="${g.key}" data-d="1" aria-label="יותר">+</button></span></div>`).join('');
+    const { data: lk } = await db.from('guides_links').select('token').limit(1);
+    if (lk && lk.length) {
+        const url = location.origin + '/guides?k=' + lk[0].token;
+        $('#share').style.display = 'block';
+        $('#share').innerHTML = `<b>קישור ללקוחות (גרסה לטלפון ולמחשב):</b><div style="display:flex;gap:8px;margin-top:6px;align-items:center;flex-wrap:wrap">
+            <input id="share-url" readonly value="${url}" style="flex:1;min-width:200px;font:inherit;padding:6px 8px;border:1px solid #ccc;border-radius:8px;direction:ltr">
+            <button id="share-copy" style="font:inherit;border:none;border-radius:8px;padding:7px 14px;background:#2E6B4A;color:#fff;cursor:pointer">העתקה</button>
+            <a href="${url}" target="_blank">פתיחה</a></div>`;
+        $('#share-copy').onclick = async () => { try { await navigator.clipboard.writeText(url); $('#share-copy').textContent = 'הועתק ✓'; } catch (e) { $('#share-url').select(); } };
+    }
     const byKey = {}; guides.forEach(g => byKey[g.key] = g.html);
     async function frag(k) { return byKey[k] || ''; }
     let n = 0;
