@@ -7,7 +7,7 @@
     const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
     const money = n => '₪' + Number(n).toLocaleString('he-IL', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
     const day = d => new Date(d).toLocaleDateString('he-IL', { timeZone: 'Asia/Jerusalem' });
-    const VIA = { sumit: 'כרטיס אשראי', card_phone: 'כרטיס אשראי', bit: 'ביט', paybox: 'פייבוקס', transfer: 'העברה בנקאית', cash: 'מזומן' };
+    const VIA = { sumit: 'כרטיס אשראי', max: 'כרטיס אשראי', card_phone: 'כרטיס אשראי', bit: 'ביט', paybox: 'פייבוקס', transfer: 'העברה בנקאית', cash: 'מזומן' };
     const msg = t => { $('#root').innerHTML = `<div class="msg">${t}</div>`; $('.bar').style.display = 'none'; };
 
     function html(r) {
@@ -16,7 +16,7 @@
         return `<section class="rc">
             <div class="head">
                 <div><b>${esc(s.name)}</b><br>Elyashop<br>עוסק פטור ${esc(s.businessId)}${s.address ? `<br>${esc(s.address)}` : ''}</div>
-                <div class="title"><b>קבלה ${esc(r.number)}</b>תאריך: ${esc(day(r.issued_at))}<br><span class="kind" id="kind">${r.printed_at ? 'העתק' : 'מקור'}</span></div>
+                <div class="title"><b>קבלה ${esc(r.number)}</b>תאריך: ${esc(day(r.issued_at))}<br><span class="kind" id="kind">${r.printed_at || r.emailed_at ? 'העתק' : 'מקור'}</span></div>
             </div>
             ${r.cancelled_at ? `<div class="void">מבוטלת · ${esc(day(r.cancelled_at))} · ${esc(r.cancel_reason)}</div>` : ''}
             <p>התקבל מאת: <b>${esc(r.customer_name)}</b>${r.customer_address ? `<br>כתובת: ${esc(r.customer_address)}` : ''}<br>עבור: הזמנה ${esc(r.order_number)}</p>

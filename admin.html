@@ -109,7 +109,6 @@
                     </form>
                 </div>
                 <div class="card"><div class="card-head"><h2>הוצאות</h2><span class="muted small" id="ex-count"></span></div><div id="ex-list"></div></div>
-                <div class="card" id="rc-card"><div class="card-head"><h2>🧾 קבלות ללקוחות</h2><span class="muted small" id="rc-state"></span></div><div id="rc-body"></div></div>
             </section>
 
             <!-- הזמנות -->
@@ -183,7 +182,7 @@
 
             <!-- הגדרות -->
             <section data-panel="settings" hidden>
-                <nav class="subtabs" id="subtabs" aria-label="חלקי ההגדרות"><button type="button" data-sub="store" class="on"><span aria-hidden="true">🏪</span>החנות</button><button type="button" data-sub="content"><span aria-hidden="true">📝</span>תוכן האתר</button><button type="button" data-sub="reviews"><span aria-hidden="true">⭐</span>ביקורות<b class="nav-badge" data-badge="reviews" hidden></b></button><button type="button" data-sub="messages"><span aria-hidden="true">✉️</span>הודעות ללקוח</button><button type="button" data-sub="account"><span aria-hidden="true">🔐</span>חשבון</button></nav>
+                <nav class="subtabs" id="subtabs" aria-label="חלקי ההגדרות"><button type="button" data-sub="store" class="on"><span aria-hidden="true">🏪</span>החנות</button><button type="button" data-sub="content"><span aria-hidden="true">📝</span>תוכן האתר</button><button type="button" data-sub="reviews"><span aria-hidden="true">⭐</span>ביקורות<b class="nav-badge" data-badge="reviews" hidden></b></button><button type="button" data-sub="messages"><span aria-hidden="true">✉️</span>הודעות ללקוח</button><button type="button" data-sub="payments"><span aria-hidden="true">🧾</span>קבלות וסליקה</button><button type="button" data-sub="account"><span aria-hidden="true">🔐</span>חשבון</button></nav>
                 <div class="subpanel" data-subpanel="store">
                 <div class="card">
                     <h2>פרטי החנות</h2>
@@ -299,6 +298,10 @@
                     <div class="btns-row"><button class="btn small" id="add-template">+ תבנית</button> <button class="btn primary" id="save-templates">💾 שמירת התבניות</button></div>
                 </div>
                 </div>
+                <div class="subpanel" data-subpanel="payments" hidden>
+                <div class="card" id="rc-card"><div class="card-head"><h2>🧾 קבלות ללקוחות</h2><span class="muted small" id="rc-state"></span></div><div id="rc-body"></div></div>
+                <div class="card" id="mx-card"><div class="card-head"><h2>💳 סליקה דרך MAX</h2><span class="muted small" id="mx-state"></span></div><div id="mx-body"></div></div>
+                </div>
                 <div class="subpanel" data-subpanel="account" hidden>
                 <div class="card">
                     <h2>🔐 אימות דו-שלבי</h2>
@@ -340,7 +343,7 @@
     <script src="js/pack.js?v=202612290230"></script>
     <script src="js/admin-shipper.js?v=202612291045"></script>
     <script src="js/admin-range.js?v=202612181700"></script>
-    <script src="js/admin.js?v=202612291130"></script>
+    <script src="js/admin.js?v=202612291230"></script>
     <script src="js/admin-ad-studio.js?v=202612172420"></script>
     <script src="js/ad-tools.js?v=202612290230"></script>
     <script src="js/admin-ads.js?v=202612290230"></script>
@@ -349,6 +352,6 @@
     <script src="js/admin-campaigns.js?v=202612262200"></script>
     <script src="js/admin-carts.js?v=202612211830"></script>
     <script src="js/expenses.js?v=202612130030"></script>
-    <script src="js/receipts.js?v=202612291100"></script>
+    <script src="js/receipts.js?v=202612291230"></script>
 </body>
 </html>

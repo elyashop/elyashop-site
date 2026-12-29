@@ -112,6 +112,9 @@
         if ($('#f-marketing') && $('#f-marketing').checked) {
             try { await E.db.rpc('marketing_optin', { p_order: data.order_number, p_phone: c.phone }); } catch (e) { /* not critical */ }
         }
+        if ($('#f-receipt') && $('#f-receipt').checked && c.email) {
+            try { await E.db.rpc('receipt_consent', { p_order: data.order_number, p_phone: c.phone }); } catch (e) { /* not critical */ }
+        }
         E.track('purchase', { transaction_id: data.order_number, currency: 'ILS', value: Number(data.total), shipping: Number(data.shipping),
             coupon: data.coupon_code || undefined,
             items: data.items.map(i => ({ item_id: i.sku || i.variant_id, item_name: i.name, item_variant: i.option, price: Number(i.price), quantity: i.qty })) });
@@ -168,6 +171,7 @@
                 }
             } catch (_) { /* לא מנהל */ }
         }
+        if (s.receiptEmail && window.ELYA_OWN_RECEIPTS && window.ELYA_OWN_RECEIPTS(s)) $('#receipt-consent').hidden = false;
         $$('input[name="pay"]').forEach(r => r.addEventListener('change', render));
         if (s.pickupEnabled) { $('#pickup-choice').hidden = false; $('#pickup-note').textContent = s.pickupAddress || ''; }
         $$('input[name="delivery"]').forEach(r => r.addEventListener('change', () => {

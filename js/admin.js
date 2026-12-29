@@ -135,7 +135,7 @@
     // ---------- לשוניות ----------
     // לשוניות שעברו: וואטסאפ ולקוחות לאפליקציה; תבניות, תוכן האתר וביקורות לתוך ההגדרות
     const MOVED = { whatsapp: 'inbox', customers: 'inbox#crm', messages: 'settings:messages', content: 'settings:content', reviews: 'settings:reviews' };
-    const SUBS = { store: 'החנות', content: 'תוכן האתר', reviews: 'ביקורות', messages: 'הודעות ללקוח', account: 'חשבון' };
+    const SUBS = { store: 'החנות', content: 'תוכן האתר', reviews: 'ביקורות', messages: 'הודעות ללקוח', payments: 'קבלות וסליקה', account: 'חשבון' };
     let curSub = 'store';
     function showSub(sub) {
         if (!SUBS[sub]) sub = 'store';
@@ -311,7 +311,7 @@
     function payRow(o) {
         if (o.payment_status === 'paid') {
             const i = o.payment_info || {};
-            return `<div class="small">שולם ${esc(fmtDate(o.paid_at))}${o.payment_id ? ` · מזהה תשלום ב-SUMIT: ${esc(o.payment_id)}` : ''}${i.last4 ? ` · כרטיס ${esc(i.last4)}` : ''}${o.payment_method === 'card' && !i.own_receipt && !i.no_receipt ? ' · הקבלה הופקה אוטומטית ב-SUMIT' : ''}${i.document_number ? ` · קבלה ${esc(i.document_number)}` : ''}${i.own_receipt ? ` · <a href="receipt?n=${esc(i.document_number)}" target="_blank" rel="noopener">צפייה והדפסה</a>` : ''}${i.receipt_url ? ` · <a href="${esc(i.receipt_url)}" target="_blank" rel="noopener">צפייה בקבלה</a>` : ''}${i.silent ? ' · סומן ידנית, בלי SUMIT' : i.no_receipt ? (ownRec() ? ` · <button type="button" class="btn small" data-own-receipt="${esc(i.via)}">🧾 הפקת קבלה</button>` : ' · <b style="color:#c53030">בלי קבלה – להפיק ב-SUMIT</b>') : ''}</div>`;
+            return `<div class="small">שולם ${esc(fmtDate(o.paid_at))}${o.payment_id ? ` · מזהה תשלום: ${esc(o.payment_id)}` : ''}${i.last4 ? ` · כרטיס ${esc(i.last4)}` : ''}${o.payment_method === 'card' && !i.own_receipt && !i.no_receipt ? ' · הקבלה הופקה אוטומטית ב-SUMIT' : ''}${i.document_number ? ` · קבלה ${esc(i.document_number)}` : ''}${i.own_receipt ? ` · <a href="receipt?n=${esc(i.document_number)}" target="_blank" rel="noopener">צפייה והדפסה</a>` : ''}${i.receipt_url ? ` · <a href="${esc(i.receipt_url)}" target="_blank" rel="noopener">צפייה בקבלה</a>` : ''}${i.silent ? ' · סומן ידנית, בלי SUMIT' : i.no_receipt ? (ownRec() ? ` · <button type="button" class="btn small" data-own-receipt="${esc(i.via)}">🧾 הפקת קבלה</button>` : ' · <b style="color:#c53030">בלי קבלה – להפיק ב-SUMIT</b>') : ''}</div>`;
         }
         if (o.status === 'cancelled') return '';
         return `<div class="order-actions">
