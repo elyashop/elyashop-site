@@ -237,6 +237,26 @@
         if (o.source === 'whatsapp') return '<span class="pill src-meta" title="הלקוח הזמין דרך הסל שהבוט בווטסאפ הכין לו">💬 ווטסאפ</span>';
         return `<span class="badge" title="מקור הגעה">${esc(o.source)}</span>`;
     }
+    // מה חסר להזמנה עכשיו (לפי המלאי הנוכחי), ומה כבר בדרך מהספק
+    function supply(o) {
+        if (!['new', 'confirmed', 'paid'].includes(o.status)) return [];
+        const vm = new Map((state.products || []).flatMap(p => (p.product_variants || []).map(v => [v.id, v])));
+        const seen = new Set();
+        return (o.items || []).flatMap(i => {
+            const v = vm.get(i.variant_id);
+            if (!v || seen.has(v.id) || v.stock == null || v.stock >= 0) return [];
+            seen.add(v.id);
+            const inc = Number((v._priv || {}).incoming) || 0;
+            return [{ i, v, inc, ok: inc >= -v.stock }];
+        });
+    }
+    function supplyHtml(o) {
+        return supply(o).map(({ i, v, inc, ok }) => {
+            const pr = v._priv || {}, url = pr.supplier_url ? (pr.ali_id ? `https://www.aliexpress.com/item/${pr.ali_id}.html` : pr.supplier_url) : '';
+            return `<div class="small supply ${ok ? 'coming' : 'need'}">${ok ? '🚚' : '⚠️'} <b>${esc(i.name)}${i.option && i.option !== 'דגם סטנדרטי' ? ' · ' + esc(i.option) : ''}</b>: ${ok ? `חסר במלאי, ${inc} בדרך מהספק` : `חסר במלאי, צריך להזמין מהספק${inc ? ` (רק ${inc} בדרך)` : ''}`}
+                ${!ok && /^https?:\/\//.test(url) ? ` <a class="btn small" href="${esc(url)}" target="_blank" rel="noopener noreferrer">לאליאקספרס ↗</a>` : ''} <a class="btn small" href="stock#${ok ? 'coming' : 'order'}" target="_blank" rel="noopener">למלאי ↗</a></div>`;
+        }).join('');
+    }
     function orderHtml(o, compact) {
         return `
         <div class="order s-${esc(o.status)}" data-id="${o.id}">
@@ -269,7 +289,7 @@
             </div>
             ${window.ElyaShipper ? window.ElyaShipper.box(o) : ''}
             ${payRow(o)}
-            ${Array.isArray(o.stock_alert) && o.stock_alert.some(a => a.kind === 'short') ? `<div class="small" style="color:#c53030;font-weight:700">⚠️ חסר במלאי: ${o.stock_alert.filter(a => a.kind === 'short').map(a => esc(a.name + ' · ' + a.option)).join(', ')}</div>` : ''}
+            ${supplyHtml(o)}
             ${statusLogHtml(o)}
             ${messagesHtml(o)}
             <div class="order-editor" hidden></div>
@@ -794,12 +814,13 @@
         $('#chart-note').textContent = r.label;
         // לטיפול עכשיו
         const cnt = st => state.orders.filter(o => o.status === st).length;
-        const short = state.orders.filter(o => ['new', 'confirmed', 'paid'].includes(o.status) && Array.isArray(o.stock_alert) && o.stock_alert.some(a => a.kind === 'short')).length;
+        const short = state.orders.filter(o => supply(o).some(x => !x.ok)).length, onWay = state.orders.filter(o => { const s = supply(o); return s.length && s.every(x => x.ok); }).length;
         const todo = [
             [cnt('new'), 'הזמנות חדשות לאשר', 'orange', 'orders', 'new'],
             [cnt('confirmed'), 'ממתינות לתשלום', 'blue', 'orders', 'confirmed'],
             [cnt('paid'), 'שולמו, צריך לשלוח', 'green', 'orders', 'paid'],
-            [short, 'הזמנות עם מוצר שחסר במלאי', 'red', 'orders', ''],
+            [short, 'הזמנות שצריך להזמין להן מהספק', 'red', 'orders', ''],
+            [onWay, 'הזמנות שמחכות לסחורה שבדרך', 'blue', 'orders', ''],
             [state.pendingReviews || 0, 'ביקורות לאישור', 'purple', 'settings:reviews', null]
         ];
         const chats = state.waitingChats || 0;
@@ -818,6 +839,7 @@
         const tracked = state.products.reduce((a, p) => a + p.product_variants.filter(v => v.stock !== null && v.stock !== undefined).length, 0);
         $('#stock-watch').innerHTML = ls.length ? ls.slice(0, 8).map(({ p, v }) => `<div class="mini-row"><span>${esc(p.name)} · ${esc(v.option)}</span><b style="color:${v.stock <= 0 ? 'var(--red)' : '#8A5A0B'}">${v.stock}</b></div>`).join('') + (ls.length > 8 ? `<p class="muted small">ועוד ${ls.length - 8}</p>` : '')
             : `<p class="muted">${tracked ? 'אין מוצרים במלאי נמוך 👍' : 'עוד לא הזנת מלאי לאף דגם. אפשר בלשונית מוצרים.'}</p>`;
+        $('#stock-watch').insertAdjacentHTML('beforeend', '<p style="margin:.6rem 0 0"><a class="btn small" href="stock#order" target="_blank" rel="noopener">🛒 מה להזמין מאליאקספרס ↗</a></p>');
 
         // פילוח לפי סטטוס (כל הזמנים)
         $('#status-split').innerHTML = Object.entries(STATUS).map(([k, v]) => `<div class="mini-row"><span class="pill ${k}">${v}</span><b>${cnt(k)}</b></div>`).join('')
@@ -840,6 +862,7 @@
         state.products = data.map(p => ({ ...p, _open: wasOpen.has(p.id), product_variants: p.product_variants.sort((a, b) => a.sort_order - b.sort_order)
             .map(v => ({ ...v, _priv: pmap.get(v.id) || {} })) }));
         renderProducts();
+        if (state.orders && !document.querySelector('#orders-list .order-editor:not([hidden]), #orders-list .composer:not([hidden]), #orders-list .shipper-box:not([hidden])')) renderOrders();
     }
     function variantRow(v) {
         return `
@@ -1146,7 +1169,8 @@
             Object.defineProperty(v, '_priv', { enumerable: false, value: {
                 supplier_url: g('supplier_url').value.trim() || null,
                 cost: g('cost').value.trim() === '' ? null : Number(g('cost').value),
-                incoming: Math.max(0, parseInt(g('incoming').value, 10) || 0) } });
+                incoming: Math.max(0, parseInt(g('incoming').value, 10) || 0),
+                ali_id: (g('supplier_url').value.trim() || null) === (((p.product_variants || []).find(x => x.id === v.id) || {})._priv || {}).supplier_url ? ((((p.product_variants || []).find(x => x.id === v.id) || {})._priv || {}).ali_id ?? null) : null } });
             return v;
         });
         if (!rows.length) { toast('מוצר צריך לפחות אפשרות אחת', true); return; }

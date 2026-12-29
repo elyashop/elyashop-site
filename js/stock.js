@@ -15,6 +15,7 @@
     const PACE_LONG = 730;   // שנתיים: קצב בסיסי
     const PACE_SHORT = 90;   // שלושה חודשים: תופס עלייה במכירות מהר
     const CYCLE = 7;         // הזמנה מרוכזת פעם בשבוע
+    const BUY_KEY = 'elya-buy';
     const MODES = { keep: 'מחזיקים במלאי', order: 'הזמנה מראש', off: 'לא מזמינים יותר' };
 
     const S = {
@@ -25,6 +26,9 @@
         extra: new Set(),     // מוצרים שהוספת ידנית
         openId: null,         // המוצר שפתוח בדף המוצר
         editLink: false,      // מצב שינוי קישור בדף המוצר
+        buy: null,            // קנייה מודרכת באליאקספרס: { list:[{id,qty,st}], i, no }
+        recv: null,           // הזמנה שמסמנים בה מה הגיע
+        edit: null,           // הזמנה שעורכים בה מספר הזמנה ומעקב
         share: null,          // קישור ששותף מאפליקציה אחרת (אליאקספרס)
     };
 
@@ -90,9 +94,38 @@
     }
     async function saveLink(ids, url) {
         const now = new Date().toISOString();
-        const { error } = await db.from('variant_private').upsert(ids.map(id => ({ variant_id: id, supplier_url: url || null, updated_at: now })));
+        const { error } = await db.from('variant_private').upsert(ids.map(id => ({ variant_id: id, supplier_url: url || null, ali_id: null, updated_at: now })));
         if (error) { fail(error, 'שמירת הקישור'); return false; }
         return true;
+    }
+
+    // קישורים קצרים (a.aliexpress.com) הופכים ברקע לקישור ישיר, שנפתח באפליקציה על המוצר עצמו.
+    // הקישור המקורי נשאר שמור. נשמר רק מספר מוצר שהגיע מההפניה של אליאקספרס, לא ניחוש מתוך הדף.
+    const TRY_KEY = 'elya-ali-tried';
+    let resolving = false;
+    async function directAll() {
+        if (resolving) return;
+        resolving = true;
+        try {
+            let tried = {}; try { tried = JSON.parse(localStorage.getItem(TRY_KEY) || '{}') || {}; } catch (_) { /* ignore */ }
+            const by = new Map();
+            for (const r of S.rows) { const u = r.pr.supplier_url; if (u && !r.aliId && isAli(u) && !(Date.now() - (tried[u] || 0) < 3 * DAY)) by.set(u, [...(by.get(u) || []), r.id]); }
+            let n = 0;
+            for (const [u, ids] of by) {
+                let ok = false;
+                try {
+                    const { data, error } = await db.functions.invoke('ali-link', { body: { url: u } });
+                    if (!error && data && data.ok && data.via === 'redirect') {
+                        // רק אם הקישור לא השתנה בינתיים
+                        const w = await db.from('variant_private').update({ ali_id: data.id }).in('variant_id', ids).eq('supplier_url', u);
+                        ok = !w.error;
+                    }
+                } catch (_) { /* נשאר הקישור הקצר */ }
+                if (ok) n++; else tried[u] = Date.now();
+            }
+            try { localStorage.setItem(TRY_KEY, JSON.stringify(tried)); } catch (_) { /* ignore */ }
+            if (n) await load();
+        } finally { resolving = false; }
     }
 
     // ---------- כניסה ----------
@@ -106,7 +139,9 @@
         $('#app').hidden = false;
         const t = location.hash.slice(1);
         if (['order', 'coming', 'items'].includes(t)) S.tab = t;
+        try { S.buy = JSON.parse(localStorage.getItem(BUY_KEY) || 'null'); } catch (_) { S.buy = null; }
         await load();
+        directAll();
         if (S.share && !S.share.shown) openShare();
     }
     function showLogin(msg) {
@@ -144,12 +179,13 @@
         const lead = S.measuredLead || Number(S.set.leadDays) || 14;
 
         // מכירות לכל דגם מכל ההזמנות (אתר, וואטסאפ, ידני)
-        const now = Date.now(), sold = new Map();
+        const now = Date.now(), sold = new Map(), openOrders = new Map(); // דגם → מספרי הזמנות פתוחות של לקוחות
         for (const o of ords.data || []) {
             const age = (now - new Date(o.created_at)) / DAY;
             for (const l of Array.isArray(o.items) ? o.items : []) {
                 if (!l || !l.variant_id) continue;
                 const q = Number(l.qty) || 0;
+                if (['new', 'confirmed', 'paid'].includes(o.status) && q > 0) openOrders.set(l.variant_id, [...(openOrders.get(l.variant_id) || []), o.order_number]);
                 const s = sold.get(l.variant_id) || { all: 0, long: 0, short: 0, last: null, orders: 0 };
                 s.all += q; s.orders += 1;
                 if (age <= PACE_LONG) s.long += q;
@@ -202,8 +238,10 @@
                     pr, s, rate, auto, mode, min, target, defMin, defTarget, counted, stock, incoming, net, waiting, uncovered, need, status,
                     loose: Math.max(0, incoming - (inPo.get(v.id) || 0)),
                     cost: pr.cost != null ? Number(pr.cost) : (lastCost.get(v.id) ?? null),
-                    supplier: directLink(pr.supplier_url),
-                    aliId: aliId(pr.supplier_url),
+                    supplier: pr.supplier_url && pr.ali_id ? aliUrl(pr.ali_id) : directLink(pr.supplier_url),
+                    aliId: aliId(pr.supplier_url) || (pr.supplier_url && pr.ali_id) || null,
+                    pick: pr.ali_option || '',
+                    who: [...new Set(openOrders.get(v.id) || [])],
                     daysLeft: rate > 0 && stock > 0 ? stock / rate : null,
                 });
             }
@@ -211,6 +249,7 @@
         render();
         if (S.openId && !$('#item').hidden) renderItemSheet();
         if (S.share && !$('#share').hidden) renderShare();
+        if (!$('#buy').hidden && S.buy && !$('#buy-box').contains(document.activeElement)) renderBuy();
     }
 
     // ---------- תאריכים ----------
@@ -255,8 +294,11 @@
         const rank = { wait: 0, buy: 1 };
         return out.sort((a, b) => (rank[a.r.status] ?? 2) - (rank[b.r.status] ?? 2) || b.r.rate - a.r.rate);
     }
+    const whoOf = r => r.waiting > 0 && r.who.length ? ` · ${r.who.map(esc).join(', ')}` : '';
+    // כפתור שפותח את המוצר אצל הספק
+    const openBtn = (r, cls = 'btn sm ali') => r.supplier ? `<a class="${cls}" href="${esc(r.supplier)}" target="_blank" rel="noopener noreferrer">${isAli(r.supplier) ? 'לאליאקספרס' : 'לספק'} ↗</a>` : `<button type="button" class="btn sm" data-link-for="${esc(r.id)}">+ קישור לספק</button>`;
     function reason(r) {
-        if (r.uncovered > 0) return `<div class="why red">לקוח מחכה ל-${r.uncovered}${r.incoming ? ` (עוד ${r.incoming} כבר בדרך)` : ''}</div>`;
+        if (r.uncovered > 0) return `<div class="why red">לקוח מחכה ל-${r.uncovered}${r.incoming ? ` (עוד ${r.incoming} כבר בדרך)` : ''}${whoOf(r)}</div>`;
         if (r.mode === 'keep' && r.need > 0) return `<div class="why amber">${r.counted ? `במלאי ${r.stock}` : 'לא נספר'}${r.incoming ? ` + ${r.incoming} בדרך` : ''}. מחזיקים לפחות ${r.min}, ממלאים עד ${r.target}</div>`;
         if (r.need > 0) return `<div class="why amber">הוזמן ע"י לקוחות: ${r.need}</div>`;
         return '<div class="why">הוספת ידנית</div>';
@@ -284,9 +326,10 @@
                 <div class="row${on ? '' : ' off'}" data-id="${esc(r.id)}">
                     <img src="${esc(r.img)}" alt="" loading="lazy" onerror="this.src='images/placeholder.svg'" data-open="${esc(r.id)}">
                     <div><div class="name" data-open="${esc(r.id)}">${title(r)}</div>${reason(r)}
-                        <div class="sub">${r.cost != null ? `${money(r.cost)} ליחידה` : 'אין עלות שמורה'}${r.supplier ? ` · <a href="${esc(r.supplier)}" target="_blank" rel="noopener noreferrer">לספק ↗</a>` : ' · אין קישור לספק'}</div></div>
+                        <div class="sub">${r.cost != null ? `${money(r.cost)} ליחידה` : 'אין עלות שמורה'}${r.pick ? ` · לבחור שם: <b dir="auto">${esc(r.pick)}</b>` : ''}</div></div>
                     <input type="checkbox" class="chk" data-on ${on ? 'checked' : ''} aria-label="להזמין">
                     <div class="extra"><span class="step"><button type="button" data-dec aria-label="פחות">−</button><input type="number" min="0" max="999" value="${qty}" data-qty aria-label="כמות"><button type="button" data-inc aria-label="יותר">+</button></span>
+                    ${openBtn(r)}
                     ${r.cost != null ? `<span class="muted small">${money(r.cost * qty)}</span>` : ''}</div>
                 </div>`).join('');
         }
@@ -304,18 +347,26 @@
             html += `<div class="sum">
                 <div class="tot"><span>${on.length} מוצרים · ${units} יחידות</span><b>${money(total)} <span class="muted small">(≈$${Math.round(usd)})</span></b></div>
                 <p class="note">${missing ? `ל-${missing} מוצרים אין עלות שמורה, אז הסכום חלקי. ` : ''}${vat} אומדן בלבד, בלי משלוח.</p>
-                <div class="acts"><button class="btn" id="copy-list">📋 להעתיק רשימה</button><button class="primary" id="mark-ordered">הזמנתי מהספק ✓</button></div>
+                <div class="acts"><button class="primary" id="buy-start">🛒 ${S.buy ? 'להמשיך בקנייה' : 'להתחיל קנייה באליאקספרס'}</button><button class="btn sm" id="copy-list">📋 העתקת הרשימה</button><button class="btn sm" id="mark-ordered">כבר הזמנתי ✓</button></div>
             </div>`;
         }
         box.innerHTML = html;
     }
 
+    const itName = it => esc(it.name) + (it.option && it.option !== 'דגם סטנדרטי' ? ` · ${esc(it.option)}` : '');
+    const codes = s => String(s || '').split(/[\s,;]+/).filter(x => /^[\w-]{5,40}$/.test(x)).slice(0, 10);
+    function openQty(p) {
+        const m = new Map();
+        for (const it of p.items || []) { const q = Number(it.qty) - Number(it.received || 0); if (q > 0) m.set(it.variant_id, { it, q: q + (m.get(it.variant_id)?.q || 0) }); }
+        return m;
+    }
     function renderComing() {
         const box = $('[data-panel="coming"]');
         const open = S.pos.filter(p => p.status === 'ordered');
         const lead = S.measuredLead || Number(S.set.leadDays) || 14;
-        const loose = S.rows.filter(r => r.loose > 0);
+        const loose = S.rows.filter(r => r.loose > 0), rowOf = new Map(S.rows.map(r => [r.id, r]));
         let html = '';
+        html += `<p class="muted small" style="margin:.1rem 0 .7rem"><a href="https://www.aliexpress.com/p/order/index.html" target="_blank" rel="noopener noreferrer">ההזמנות שלי באליאקספרס ↗</a></p>`;
         if (!open.length && !loose.length) html += `<div class="card"><div class="empty"><b>📦</b>אין כרגע סחורה בדרך.</div></div>`;
         for (const p of open) {
             const days = Math.floor((Date.now() - new Date(p.ordered_at)) / DAY);
@@ -324,9 +375,17 @@
             html += `<div class="card" data-po="${p.id}">
                 <div class="po-head"><h3>הזמנה מ-${fmtD(p.ordered_at)}${p.supplier ? ` · ${esc(p.supplier)}` : ''}</h3>
                 <span class="${late ? 'late' : 'muted'} small">${late ? `מאחרת: היה צפוי עד ${fmtD(eta)}` : `לפני ${days} ימים · צפוי עד ${fmtD(eta)}`}</span></div>
-                <ul class="po-items">${(p.items || []).map(it => `<li><span>${esc(it.name)}${it.option && it.option !== 'דגם סטנדרטי' ? ` · ${esc(it.option)}` : ''}</span><b>× ${Number(it.qty)}</b></li>`).join('')}</ul>
+                <ul class="po-items">${(p.items || []).map(it => { const r = rowOf.get(it.variant_id), g = Number(it.received || 0); return `<li><span>${r && r.supplier ? `<a href="${esc(r.supplier)}" target="_blank" rel="noopener noreferrer">${itName(it)}</a>` : itName(it)}${r && r.waiting > 0 && r.who.length ? ` <span class="why red">מחכים: ${r.who.map(esc).join(', ')}</span>` : ''}</span><b>${g ? `הגיעו ${g} מתוך ${Number(it.qty)}` : `× ${Number(it.qty)}`}</b></li>`; }).join('')}</ul>
                 ${p.note ? `<p class="muted small">${esc(p.note)}</p>` : ''}
-                <div class="acts" style="display:flex;gap:.5rem;flex-wrap:wrap"><button class="primary" data-receive="${p.id}" style="flex:1">הכל הגיע ✓</button><button class="btn danger" data-cancel="${p.id}">ביטול ההזמנה</button></div>
+                ${S.edit === p.id ? `<form class="po-edit" data-po-form="${p.id}">
+                    <label>מספר הזמנה באליאקספרס<input name="no" dir="ltr" maxlength="300" value="${esc(p.order_no || '')}" placeholder="אפשר כמה, עם פסיק ביניהם"></label>
+                    <label>מספר מעקב<input name="tr" dir="ltr" maxlength="300" value="${esc(p.tracking || '')}" placeholder="אפשר כמה, עם פסיק ביניהם"></label>
+                    <div class="link-acts"><button class="primary">שמירה</button><button type="button" class="btn" data-po-edit="">ביטול</button></div></form>`
+                : `<div class="po-meta small">${codes(p.order_no).map(c => `<a href="https://www.aliexpress.com/p/order/detail.html?orderId=${encodeURIComponent(c)}" target="_blank" rel="noopener noreferrer">הזמנה <span dir="ltr">${esc(c)}</span> ↗</a>`).join('')}${codes(p.tracking).map(c => `<a href="https://t.17track.net/en#nums=${encodeURIComponent(c)}" target="_blank" rel="noopener noreferrer">מעקב <span dir="ltr">${esc(c)}</span> ↗</a>`).join('')}<button type="button" class="linkish" data-po-edit="${p.id}">${p.order_no || p.tracking ? '✏️ עריכה' : '+ מספר הזמנה ומעקב'}</button></div>`}
+                ${S.recv === p.id ? `<form class="po-edit" data-recv-form="${p.id}"><p class="small" style="margin:0"><b>מה הגיע עכשיו?</b></p>
+                    ${[...openQty(p)].map(([vid, x]) => `<label class="po-q"><span>${itName(x.it)} <span class="muted">(מחכים ל-${x.q})</span></span><input type="number" inputmode="numeric" min="0" max="${x.q}" step="1" name="${esc(vid)}" value="0"></label>`).join('')}
+                    <div class="link-acts"><button class="primary">להכניס למלאי</button><button type="button" class="btn" data-recv="">ביטול</button></div></form>`
+                : `<div class="acts" style="display:flex;gap:.5rem;flex-wrap:wrap"><button class="primary" data-receive="${p.id}" style="flex:1">הכל הגיע ✓</button>${[...openQty(p).values()].reduce((a, x) => a + x.q, 0) > 1 ? `<button class="btn" data-recv="${p.id}">הגיע חלק</button>` : ''}<button class="btn danger" data-cancel="${p.id}">${(p.items || []).some(i => Number(i.received) > 0) ? 'השאר לא יגיע' : 'ביטול'}</button></div>`}
             </div>`;
         }
         if (loose.length) {
@@ -367,7 +426,7 @@
             <div data-open="${esc(r.id)}"><div class="name">${title(r)} <span class="go" aria-hidden="true">‹</span></div>
                 <div class="sub">${sold}${r.incoming ? ` · ${r.incoming} בדרך` : ''}${r.mode === 'keep' && r.daysLeft != null ? ` · ${left(r.daysLeft)}` : ''}</div></div>
             <span class="pill ${st}">${STATUS[st]}</span>
-            <div class="extra fields">
+            <div class="extra fields">${openBtn(r)}
                 <label>מלאי <input type="number" class="stock-in" data-stock value="${r.counted ? r.stock : ''}" placeholder="לא נספר" step="1"></label>
                 <select data-mode aria-label="מה עושים עם המוצר">
                     <option value="" ${!r.pr.stock_mode ? 'selected' : ''}>אוטומטי (${MODES[r.auto]})</option>
@@ -417,30 +476,25 @@
             const on = basket().filter(x => x.on);
             const units = on.reduce((a, x) => a + x.qty, 0);
             if (!confirm(`לסמן שהזמנת ${units} יחידות מהספק? הן יופיעו ב"בדרך" עד שתסמן שהגיעו.`)) return;
-            await busy(mo, async () => {
-                const items = on.map(({ r, qty }) => ({ variant_id: r.id, name: r.name, option: r.v.option, qty, cost: r.cost }));
-                const { error } = await db.rpc('po_create', { p_items: items, p_supplier: null, p_note: null });
-                if (error) return fail(error, 'שמירת ההזמנה');
-                S.qty.clear(); S.skip.clear(); S.extra.clear();
-                toast('ההזמנה נשמרה. מחכים לה ב"בדרך"');
-                await load();
-            });
+            await busy(mo, async () => { if (await createPo(on.map(({ r, qty }) => ({ r, qty })))) { clearBuy(); toast('ההזמנה נשמרה. מחכים לה ב"בדרך"'); await load(); } });
             return;
         }
         const rc = e.target.closest('[data-receive]');
         if (rc) {
-            if (!confirm('כל הסחורה בהזמנה הזאת הגיעה? הכמויות יעברו למלאי.')) return;
+            if (!confirm('כל מה שנשאר בהזמנה הזאת הגיע? הכמויות יעברו למלאי.')) return;
+            const ids = ((S.pos.find(p => p.id === Number(rc.dataset.receive)) || {}).items || []).map(i => i.variant_id);
             await busy(rc, async () => {
                 const { error } = await db.rpc('po_receive', { p_id: Number(rc.dataset.receive) });
                 if (error) return fail(error, 'קליטת הסחורה');
                 toast('הסחורה נקלטה במלאי');
                 await load();
+                ready(ids);
             });
             return;
         }
         const cc = e.target.closest('[data-cancel]');
         if (cc) {
-            if (!confirm('לבטל את ההזמנה? הכמויות יירדו מ"בדרך".')) return;
+            if (!confirm('לסגור את ההזמנה? מה שעוד לא הגיע יירד מ"בדרך". זה לא מבטל כלום באליאקספרס.')) return;
             await busy(cc, async () => {
                 const { error } = await db.rpc('po_cancel', { p_id: Number(cc.dataset.cancel) });
                 if (error) return fail(error, 'ביטול ההזמנה');
@@ -497,6 +551,132 @@
         if (e.target.id === 'items-q') { S.q = e.target.value; renderItems(); }
     });
 
+    // ---------- הזמנה מהספק ----------
+    async function createPo(list, orderNo) {
+        const items = list.map(({ r, qty }) => ({ variant_id: r.id, name: r.name, option: r.v.option, qty, cost: r.cost }));
+        const { data: id, error } = await db.rpc('po_create', { p_items: items, p_supplier: list.every(({ r }) => isAli(r.supplier)) ? 'AliExpress' : null, p_note: null });
+        if (error) { fail(error, 'שמירת ההזמנה'); return false; }
+        for (const { r } of list) { S.qty.delete(r.id); S.skip.delete(r.id); S.extra.delete(r.id); }
+        if (orderNo) {
+            const u = await db.from('purchase_orders').update({ order_no: orderNo }).eq('id', id);
+            if (u.error) fail(u.error, 'שמירת מספר ההזמנה (ההזמנה עצמה נשמרה)');
+        }
+        return true;
+    }
+    // אחרי שסחורה נקלטה: אילו הזמנות של לקוחות אפשר כנראה לשלוח
+    function ready(ids) {
+        const who = [...new Set(S.rows.filter(r => ids.includes(r.id) && r.stock >= 0).flatMap(r => r.who))];
+        if (who.length) alert(`הסחורה נקלטה. כדאי לבדוק אם אפשר לשלוח עכשיו: ${who.join(', ')}`);
+    }
+    document.addEventListener('click', e => {
+        const ed = e.target.closest('[data-po-edit]');
+        if (ed) { S.edit = Number(ed.dataset.poEdit) || null; S.recv = null; renderComing(); return; }
+        const rv = e.target.closest('[data-recv]');
+        if (rv) { S.recv = Number(rv.dataset.recv) || null; S.edit = null; renderComing(); return; }
+        const lf = e.target.closest('[data-link-for]');
+        if (lf) { openItem(lf.dataset.linkFor); }
+    });
+    document.addEventListener('submit', async e => {
+        const pf = e.target.closest('[data-po-form]'), rf = e.target.closest('[data-recv-form]');
+        if (!pf && !rf) return;
+        e.preventDefault();
+        await busy(e.submitter, async () => {
+            if (pf) {
+                const no = pf.elements.no.value.trim(), tr = pf.elements.tr.value.trim();
+                if ((no && !codes(no).length) || (tr && !codes(tr).length)) return toast('המספר לא נראה תקין', true);
+                const { error } = await db.from('purchase_orders').update({ order_no: codes(no).join(', ') || null, tracking: codes(tr).join(', ') || null }).eq('id', Number(pf.dataset.poForm));
+                if (error) return fail(error, 'שמירת הפרטים');
+                S.edit = null; toast('נשמר'); await load(); return;
+            }
+            const q = {}; rf.querySelectorAll('input[type=number]').forEach(i => { const n = Math.max(0, Math.min(Number(i.max), parseInt(i.value, 10) || 0)); if (n) q[i.name] = n; });
+            if (!Object.keys(q).length) return toast('צריך לכתוב כמה הגיע', true);
+            const { data, error } = await db.rpc('po_receive_items', { p_id: Number(rf.dataset.recvForm), p_items: q });
+            if (error) return fail(error, 'קליטת הסחורה');
+            S.recv = null;
+            toast(data === 'received' ? 'הכל הגיע, ההזמנה נסגרה' : 'נקלט במלאי. השאר עדיין בדרך');
+            await load();
+            ready(Object.keys(q));
+        });
+    });
+
+    // ---------- קנייה מודרכת: מוצר אחרי מוצר, ואז תשלום אצלם וסימון כאן ----------
+    const NOTE_EN = 'Hello, please put the products inside an outer bag or carton. Please stick the shipping label and documents only on the outer packaging, with nothing stuck on the product box itself. Thank you!';
+    const saveBuy = () => { try { S.buy ? localStorage.setItem(BUY_KEY, JSON.stringify(S.buy)) : localStorage.removeItem(BUY_KEY); } catch (_) { /* ignore */ } };
+    function clearBuy() { S.buy = null; saveBuy(); $('#buy').hidden = true; }
+    const buyRows = () => S.buy.list.map(x => ({ ...x, r: S.rows.find(r => r.id === x.id) })).filter(x => x.r);
+    function startBuy() {
+        if (!S.buy) {
+            const on = basket().filter(x => x.on);
+            if (!on.length) return;
+            S.buy = { list: on.map(({ r, qty }) => ({ id: r.id, qty, st: '' })), i: 0, no: '' };
+            saveBuy();
+        }
+        $('#buy').hidden = false;
+        renderBuy();
+    }
+    function renderBuy() {
+        const b = S.buy, box = $('#buy-box'), all = buyRows();
+        if (!all.length) return clearBuy();
+        const step = all[b.i];
+        const head = t => `<div class="sheet-head"><h2>${t}</h2><button type="button" class="icon" data-buy="close" aria-label="סגירה">✕</button></div><div class="buy-bar"><i style="width:${Math.round(Math.min(b.i, all.length) / all.length * 100)}%"></i></div>`;
+        if (step) {
+            const r = step.r;
+            box.innerHTML = `${head(`מוצר ${b.i + 1} מתוך ${all.length}`)}
+                <div class="item-top"><img src="${esc(r.img)}" alt="" onerror="this.src='images/placeholder.svg'"><div><b>${title(r)}</b>${reason(r)}</div></div>
+                <div class="buy-qty"><span>כמות להזמין</span><span class="step"><button type="button" data-buy="dec" aria-label="פחות">−</button><input type="number" min="1" max="999" value="${step.qty}" id="buy-n" aria-label="כמות"><button type="button" data-buy="inc" aria-label="יותר">+</button></span></div>
+                <label>מה לבחור באליאקספרס (צבע, דגם)<input id="buy-pick" dir="auto" maxlength="120" value="${esc(r.pick)}" placeholder="למשל: White 3 gang, No Neutral"><small>כותבים פעם אחת, וזה נשמר לפעמים הבאות.</small></label>
+                ${r.supplier ? openBtn(r, 'primary big') : `<div class="banner amber">אין קישור לספק למוצר הזה.</div><button type="button" class="btn" data-link-for="${esc(r.id)}">+ להוסיף קישור</button>`}
+                <div class="link-acts"><button type="button" class="btn grow" data-buy="cart">הוספתי לסל ✓</button><button type="button" class="btn" data-buy="skip">לדלג</button></div>
+                ${b.i ? '<button type="button" class="linkish" data-buy="back">חזרה למוצר הקודם</button>' : ''}`;
+            return;
+        }
+        const got = all.filter(x => x.st === 'cart'), cost = got.filter(x => x.r.cost != null), sum = cost.reduce((a, x) => a + x.r.cost * x.qty, 0);
+        box.innerHTML = `${head('תשלום וסיום')}
+            ${got.length ? `<ul class="po-items">${got.map(x => `<li><span>${title(x.r)}${x.r.pick ? ` <span class="muted small" dir="auto">(${esc(x.r.pick)})</span>` : ''}</span><b>× ${x.qty}</b></li>`).join('')}</ul>
+            ${sum ? `<p class="muted small" style="margin:0">אומדן${cost.length < got.length ? ' חלקי' : ''}: ${money(sum)}, בלי משלוח.</p>` : ''}
+            <a class="primary big" href="https://www.aliexpress.com/p/shoppingcart/index.html" target="_blank" rel="noopener noreferrer">לסל ולתשלום באליאקספרס ↗</a>
+            <button type="button" class="btn" data-buy="note">📋 העתקת הערה למוכר (לא להדביק כלום על קופסת המוצר)</button>
+            <label>מספר הזמנה (לא חובה)<input id="buy-no" dir="ltr" maxlength="300" value="${esc(b.no)}" placeholder="אפשר כמה, עם פסיק ביניהם"></label>
+            <button type="button" class="primary" data-buy="done">שילמתי, לסמן שהוזמן ✓</button>
+            <p class="muted small" style="margin:0">את הקבלה אפשר להעלות אחר כך ב"הוצאות" בניהול. הכמויות לא ייספרו פעמיים.</p>` : '<div class="empty">לא סימנת אף מוצר כ"הוספתי לסל".</div>'}
+            <div class="link-acts"><button type="button" class="linkish" data-buy="back">חזרה למוצרים</button><button type="button" class="linkish" data-buy="reset">ביטול הקנייה</button></div>`;
+    }
+    async function savePick() {
+        const i = $('#buy-pick'), x = S.buy && buyRows()[S.buy.i];
+        if (!i || !x || i.value.trim() === x.r.pick) return;
+        const v = i.value.trim();
+        const { error } = await db.from('variant_private').upsert({ variant_id: x.id, ali_option: v || null, updated_at: new Date().toISOString() });
+        if (error) return fail(error, 'שמירת הבחירה');
+        x.r.pick = v; x.r.pr.ali_option = v || null;
+    }
+    const setQty = n => { const x = buyRows()[S.buy.i]; S.buy.list.find(y => y.id === x.id).qty = Math.max(1, Math.min(999, n || 1)); saveBuy(); };
+    document.addEventListener('click', async e => {
+        if (e.target.closest('#buy-start')) return startBuy();
+        if (e.target.id === 'buy') { $('#buy').hidden = true; render(); return; }
+        const el = e.target.closest('[data-buy]'); if (!el || !S.buy) return;
+        const act = el.dataset.buy, b = S.buy;
+        if (act === 'close') { savePick(); $('#buy').hidden = true; render(); return; }
+        if (act === 'dec' || act === 'inc') { setQty((parseInt($('#buy-n').value, 10) || 1) + (act === 'inc' ? 1 : -1)); $('#buy-n').value = buyRows()[b.i].qty; return; }
+        if (act === 'cart' || act === 'skip') {
+            await busy(el, async () => { await savePick(); b.list.find(y => y.id === buyRows()[b.i].id).st = act; b.i++; saveBuy(); });
+            renderBuy(); return;
+        }
+        if (act === 'back') { b.i = Math.max(0, Math.min(b.i, buyRows().length) - 1); saveBuy(); renderBuy(); return; }
+        if (act === 'reset') { if (confirm('לבטל את הקנייה? הרשימה תישאר, אבל הסימונים יימחקו.')) { clearBuy(); render(); } return; }
+        if (act === 'note') { try { await navigator.clipboard.writeText(NOTE_EN); toast('ההערה הועתקה, באנגלית'); } catch (_) { toast('לא הצלחתי להעתיק', true); } return; }
+        if (act === 'done') {
+            const got = buyRows().filter(x => x.st === 'cart'), no = $('#buy-no').value.trim();
+            if (no && !codes(no).length) return toast('מספר ההזמנה לא נראה תקין', true);
+            if (!got.length || !confirm(`לסמן ${got.reduce((a, x) => a + x.qty, 0)} יחידות כ"בדרך"?`)) return;
+            await busy(el, async () => {
+                if (!(await createPo(got, codes(no).join(', ')))) return;
+                clearBuy(); S.tab = 'coming'; toast('ההזמנה נשמרה ב"בדרך"'); await load();
+            });
+        }
+    });
+    document.addEventListener('change', e => { if (e.target.id === 'buy-pick') savePick(); if (e.target.id === 'buy-n') { setQty(parseInt(e.target.value, 10)); e.target.value = buyRows()[S.buy.i].qty; } });
+    document.addEventListener('input', e => { if (e.target.id === 'buy-no' && S.buy) { S.buy.no = e.target.value; saveBuy(); } });
+
     // ---------- דף מוצר ----------
     function siblings(r) { return S.rows.filter(x => x.p.id === r.p.id && x.id !== r.id); }
     function openItem(id) {
@@ -530,6 +710,7 @@
                     <div class="link-acts"><button class="primary">שמירת הקישור</button>${r.supplier ? '<button type="button" class="btn" data-cancel-link>ביטול</button>' : ''}</div>
                 </form>` : ''}
                 <p class="muted small">טיפ: באפליקציה של אליאקספרס לוחצים "שתף" על המוצר ובוחרים "מלאי". הקישור מגיע לכאן לבד.</p>
+                <label>מה לבחור באליאקספרס (צבע, דגם)<input id="item-pick" dir="auto" maxlength="120" value="${esc(r.pick)}" placeholder="למשל: White 3 gang, No Neutral"></label>
             </div>`;
     }
 
@@ -623,6 +804,7 @@
         if (e.target.id === 'share-q' && S.share) { S.share.q = e.target.value; renderShare(); }
     });
     document.addEventListener('change', e => {
+        if (e.target.id === 'item-pick' && S.openId) savePriv(S.openId, { ali_option: e.target.value.trim() || null });
         if (e.target.id === 'share-all' && S.share) S.share.all = e.target.checked;
     });
 
