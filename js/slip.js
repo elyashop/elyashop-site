@@ -65,5 +65,12 @@
         const sorted = ids.map(id => orders.find(o => o.id === id)).filter(Boolean);
         $('#count').textContent = `${sorted.length} תעודות משלוח`;
         $('#slips').innerHTML = sorted.map(o => slip(o, s)).join('');
+        // שם הקובץ בשמירה כ-PDF נלקח מכותרת הדף: מוסיפים את שם הלקוח
+        const clean = t => String(t || '').replace(/[\\/:*?"<>|#&'·]+/g, ' ').replace(/\s+/g, ' ').trim();
+        if (sorted.length === 1) document.title = clean(`תעודת משלוח ${sorted[0].order_number} ${sorted[0].customer_name}`);
+        else {
+            const names = sorted.map(o => clean(o.customer_name)).filter(Boolean);
+            document.title = clean(`תעודות משלוח ${names.slice(0, 3).join(', ')}${names.length > 3 ? ` ועוד ${names.length - 3}` : ''}`);
+        }
     })();
 })();

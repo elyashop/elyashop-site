@@ -40,7 +40,7 @@
         const { data: r, error } = await db.from('receipts').select('*').eq('number', n).maybeSingle();
         if (error) return msg('לא הצלחנו לטעון את הקבלה: ' + esc(error.message));
         if (!r) return msg('הקבלה לא נמצאה');
-        document.title = `קבלה ${r.number}`;
+        document.title = `קבלה ${r.number} ${String(r.customer_name || '').replace(/[\\/:*?"<>|#&'·]+/g, ' ').replace(/\s+/g, ' ').trim()}`.trim();
         $('#count').textContent = `קבלה ${r.number}`;
         $('#root').innerHTML = html(r);
         $('#print').addEventListener('click', async () => {
